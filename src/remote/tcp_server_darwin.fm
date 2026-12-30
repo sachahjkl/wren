@@ -1,0 +1,28 @@
+#+build darwin
+#module remote
+
+#import "wb:host"
+
+Tcp_Handler :: proc(user: rawptr, conn: u64, data: []byte) // The loop borrows data for the call.
+Tcp_On_Close :: proc(user: rawptr, conn: u64)
+
+tcp_running :: proc() -> bool { return tcp_worker.running }
+
+tcp_port :: proc() -> int { return tcp_worker.port }
+
+tcp_client_count :: proc() -> int { return tcp_worker_client_count() }
+
+// Start and stop outside the interface event loop.
+tcp_start :: proc(loop: ^host.Loop, port, max_clients: int, handler: Tcp_Handler, on_close: Tcp_On_Close, user: rawptr) -> string {
+	return tcp_worker_start(loop, port, max_clients, handler, on_close, user)
+}
+
+tcp_stop :: proc() { tcp_worker_stop() }
+
+tcp_send :: proc(id: u64, data: []byte) -> bool { return tcp_worker_send(id, data) }
+
+tcp_close_client :: proc(id: u64) { tcp_worker_close_client(id) }
+
+tcp_client_ids :: proc(allocator: Allocator = context.temp_allocator) -> []u64 {
+	return tcp_worker_client_ids(allocator)
+}

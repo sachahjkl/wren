@@ -176,14 +176,14 @@ Page_Scripts :: struct {
 
 // When the document's life cycle steps happened (loop clock, ms): measurements and tests.
 Script_Timing :: struct {
-	started_ms:    f64, // scripts_start (the document was parsed and adopted)
-	parsed_ms:     f64, // the reveal finished ("stop parsing")
-	dcl_ms:        f64, // DOMContentLoaded fired
-	dcl_end_ms:    f64, // its listeners returned
-	complete_ms:   f64, // readyState became complete
-	load_ms:       f64, // load fired
-	load_end_ms:   f64, // its listeners returned
-	paint_ms:      f64, // the shell painted it for the first time
+	started\  _ms: f64, // scripts_start (the document was parsed and adopted)
+	parsed\   _ms: f64, // the reveal finished ("stop parsing")
+	dcl\      _ms: f64, // DOMContentLoaded fired
+	dcl_end\  _ms: f64, // its listeners returned
+	complete\ _ms: f64, // readyState became complete
+	load\     _ms: f64, // load fired
+	load_end\ _ms: f64, // its listeners returned
+	paint\    _ms: f64, // the shell painted it for the first time
 	contentful_ms: f64, // ... with something to see: the first text, image or control
 	load_cycles:   u64, // the thread's processor time when load fired (base.thread_cycles)
 	load_guest_ns: i64, // ... and its time in the engine (wasm.guest_time: 0 unless measured)

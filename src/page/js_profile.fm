@@ -42,7 +42,7 @@ Js_Profile :: struct {
 js_profile_begin :: proc(p: ^Page, inst: ^wasm.Instance) {
 	if p.worker != nil do return
 	wasm_prefix := os.get_env("WREN_WASM_PROFILE", context.temp_allocator)
-	js_prefix   := os.get_env("WREN_JS_PROFILE", context.temp_allocator)
+	js\ _prefix := os.get_env("WREN_JS_PROFILE", context.temp_allocator)
 	if wasm_prefix == "" && js_prefix == "" do return
 	jp     := (memory.new(Js_Profile, context.allocator) or_else nil)
 	jp.inst = inst

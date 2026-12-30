@@ -5,7 +5,7 @@
 #import "std:collections"
 
 FOCUS_DELEGATE_MAX_DEPTH :: 64 // shadow hosts delegatesFocus goes through
-FOCUS_SCOPE_MAX_DEPTH :: 256 // focus navigation scopes expanded one inside the other
+FOCUS_SCOPE_MAX\  _DEPTH :: 256 // focus navigation scopes expanded one inside the other
 
 // Focus with shadow trees (HTML §6.6.3, §6.6.5): delegatesFocus and the sequential navigation order of focus
 // navigation scopes.

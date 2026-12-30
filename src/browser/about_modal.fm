@@ -13,8 +13,8 @@ lucide :: #import "trame:lucide"
 #import "wb:wasm"
 #import "std:memory"
 
-WREN_WEBSITE_URL :: "https://wren.froment.software/"
-WREN_RELEASES_URL :: "https://wren.froment.software/changelog/"
+WREN_WEBSITE\  _URL :: "https://wren.froment.software/"
+WREN_RELEASES\ _URL :: "https://wren.froment.software/changelog/"
 
 // Opens the About modal on the active window (browser.about, from the main menu or the command palette).
 about_modal_open :: proc(app: ^App) {

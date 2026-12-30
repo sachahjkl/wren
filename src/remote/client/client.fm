@@ -38,7 +38,7 @@ Context :: struct {
 }
 
 // How long a command tries to reach a Wren that runs (ms): by default, and at most with --timeout.
-CONNECT_WAIT_MS :: 300
+CONNECT_WAIT\    _MS :: 300
 CONNECT_WAIT_MOST_MS :: 5000
 
 // Options that take a value; every other `--name` must be in BOOL_OPTIONS.

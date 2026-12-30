@@ -1,0 +1,106 @@
+#+build darwin
+#module host
+
+#import "std:memory"
+#import "std:sync"
+#import "std:sys/darwin"
+#import "std:temporal"
+#import "std:testing"
+#import "std:threads"
+
+@(test)
+darwin_main_stack_bounds :: proc(t: ^testing.T) {
+	testing.expect(t, darwin.pthread_main_np() != 0, "test runs on the process main thread")
+	main_stack_ensure()
+	thread    := darwin.pthread\ _self()
+	low, high := thread_stack_bounds()
+	here      := uintptr(&low)
+	testing.expect(t, 0 < low && low < here && here < high, "the native bounds bracket the main stack address")
+	testing.expect_value(t, high, uintptr(darwin.pthread_get_stackaddr\ _np(thread)))
+	testing.expect_value(t, high - low, uintptr(darwin.pthread_get_stacksize\ _np(thread)))
+	again_low, again_high := thread_stack_bounds()
+	testing.expect(t, low == again_low && high == again_high, "the bounds stay valid after startup")
+}
+
+@(test)
+darwin_worker_stack_context_and_join :: proc(t: ^testing.T) {
+	// Distinguish the requested size from the standard library's default.
+	STACK_BYTES :: 2 * threads.THREAD_STACK_SIZE
+	// Give a loaded runner time to reach either handoff, but fail if the other side never signals.
+	HANDOFF_TIMEOUT :: 5 * temporal.Second
+	NAME :: "wren-darwin-test-worker"
+	// Darwin's pthread name limit, including its terminator.
+	NAME_BUFFER_BYTES :: 64
+
+	Probe :: struct {
+		started, release:   sync.Sema,
+		low, high, address: uintptr,
+		caller_allocator, caller_temp:      Allocator,
+		context_ok, temp_ok, finished_work: bool,
+	}
+	probe := Probe {caller_allocator = context.allocator, caller_temp = context.temp_allocator}
+	worker := thread_start(proc(data: rawptr) {
+			probe := (^Probe)(data)
+			probe.low, probe.high = thread_stack_bounds()
+			marker: byte
+			probe.address    = uintptr(&marker)
+			probe.context_ok = context.allocator.procedure == probe.caller_allocator.procedure &&
+			context.allocator.data == probe.caller_allocator.data
+			scratch      := memory.new(bool, context.temp_allocator) or_else nil
+			probe.temp_ok = scratch != nil && context.temp_allocator.data != probe.caller_temp.data
+			sync.sema_post(&probe.started)
+			probe.finished_work = sync.sema_wait_with_timeout(&probe.release, HANDOFF_TIMEOUT)
+		}, &probe, stack_bytes = STACK_BYTES, priority = .Below_Normal, name = NAME)
+	if !testing.expect(t, worker != nil, "the explicit stack request starts a worker") do return
+
+	if testing.expect(t, sync.sema_wait_with_timeout(&probe.started, HANDOFF_TIMEOUT), "the worker starts") {
+		testing.expect(t, !thread_finished(worker), "the worker has not finished while its release is pending")
+		name: [NAME_BUFFER_BYTES]byte
+		status := darwin.pthread_getname_np(worker.native.handle, raw_data(name[:]), len(name))
+		testing.expect(t, status == 0 && string(name[:len(NAME)]) == NAME && name[len(NAME)] == 0, "Darwin reports the worker name")
+	}
+	sync.sema_post(&probe.release)
+	thread_join(worker)
+
+	testing.expect(t, probe.finished_work, "the join publishes the worker's result")
+	testing.expect(t, probe.low < probe.address && probe.address < probe.high, "the native bounds bracket the worker stack address")
+	testing.expect_value(t, probe.high - probe.low, uintptr(STACK_BYTES))
+	testing.expect(t, probe.context_ok, "the worker inherits the caller's allocator")
+	testing.expect(t, probe.temp_ok, "the worker has its own temporary allocator")
+}
+
+@(test)
+darwin_rejects_an_invalid_worker_stack :: proc(t: ^testing.T) {
+	// A one-byte reservation cannot hold even one stack page.
+	INVALID_STACK_BYTES :: 1
+	ran    := false
+	worker := thread_start(proc(data: rawptr) { (^bool)(data)^ = true }, &ran, INVALID_STACK_BYTES)
+	thread_join(worker)
+	testing.expect(t, worker == nil && !ran, "a rejected stack must not fall back to the default")
+}
+
+@(test)
+darwin_default_worker_stack :: proc(t: ^testing.T) {
+	size: uintptr
+	worker := thread_start(proc(data: rawptr) {
+			low, high        := thread_stack_bounds()
+			(^uintptr)(data)^ = high - low
+		}, &size)
+	if !testing.expect(t, worker != nil, "the default stack request starts a worker") do return
+	thread_join(worker)
+	testing.expect_value(t, size, uintptr(threads.THREAD_STACK_SIZE))
+}
+
+@(test)
+darwin_stack_bounds_require_sampling_on_this_thread :: proc(t: ^testing.T) {
+	main_stack_ensure()
+	unsampled := false
+	worker, started := threads.thread_spawn(proc "contextless" (data: rawptr) {
+			// A thread outside Wren's startup path has no cached interval.
+			low, high     := thread_stack_bounds()
+			(^bool)(data)^ = low == 0 && high == 0
+		}, &unsampled)
+	if !testing.expect(t, started, "the standard worker starts") do return
+	if !threads.thread_join(&worker) do panic("could not join the stack probe")
+	testing.expect(t, unsampled, "a bounds lookup never samples an unprepared thread")
+}

@@ -37,6 +37,7 @@ bitflags 2.13.2  [MIT OR Apache-2.0]  https://github.com/bitflags/bitflags
 bitreader 0.3.11  [MIT OR Apache-2.0]  https://github.com/irauta/bitreader
 block-buffer 0.10.4  [MIT OR Apache-2.0]  https://github.com/RustCrypto/utils
 block-buffer 0.12.1  [MIT OR Apache-2.0]  https://github.com/RustCrypto/utils
+block2 0.6.2  [MIT]  https://github.com/madsmtm/objc2
 brotli-decompressor 6.1.0  [BSD-3-Clause/MIT]  https://github.com/dropbox/rust-brotli-decompressor
 bumpalo 3.20.3  [MIT OR Apache-2.0]  https://github.com/fitzgen/bumpalo
 bytemuck 1.25.2  [Zlib OR Apache-2.0 OR MIT]  https://github.com/Lokathor/bytemuck
@@ -420,6 +421,7 @@ webpki-root-certs 1.0.11  [CDLA-Permissive-2.0]  https://github.com/rustls/webpk
 weezl 0.1.12  [MIT OR Apache-2.0]  https://github.com/image-rs/weezl
 wgpu 29.0.3  [MIT OR Apache-2.0]  https://github.com/gfx-rs/wgpu
 wgpu-core 29.0.3  [MIT OR Apache-2.0]  https://github.com/gfx-rs/wgpu
+wgpu-core-deps-apple 29.0.4  [MIT OR Apache-2.0]  https://github.com/gfx-rs/wgpu
 wgpu-core-deps-windows-linux-android 29.0.4  [MIT OR Apache-2.0]  https://github.com/gfx-rs/wgpu
 wgpu-hal 29.0.3  [MIT OR Apache-2.0]  https://github.com/gfx-rs/wgpu
 wgpu-naga-bridge 29.0.4  [MIT OR Apache-2.0]  https://github.com/gfx-rs/wgpu

@@ -96,9 +96,9 @@ Lazy_Members :: struct {
 	user: i32,
 }
 
-SHAPE_LINEAR_MAX :: 8
+SHAPE_LINEAR\     _MAX :: 8
 TRANSITIONS_LINEAR_MAX :: 8
-SHAPE_SHARED_MAX :: 48 // beyond this many properties an object switches to a dictionary shape
+SHAPE_SHARED\     _MAX :: 48 // beyond this many properties an object switches to a dictionary shape
 
 Getset :: struct {
 	getter: ^Object,

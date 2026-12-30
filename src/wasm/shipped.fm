@@ -35,11 +35,11 @@ mem :: #import "std:memory"
 // Metadata carried by Shipped_Header and Packed_Header so startup and disk-cache hits need neither analyze_image nor decompression.
 @(private)
 Shipped_Meta :: struct {
-	memory_export: string,
-	table_export:  string,
-	memory64:      bool,
-	has_poll:      bool,
-	poll_word:     u32,
+	memory\ _export: string,
+	table\  _export: string,
+	memory64:        bool,
+	has_poll:        bool,
+	poll_word:       u32,
 }
 
 // What a shipped-code blob starts with. The serialized Wasmtime machine code follows.
@@ -51,30 +51,33 @@ Shipped_Header :: struct #packed {
 	fingerprint: Digest, // SHA-256 of the configuration: config_text
 	poll_word:   u32le, // address of wren.poll word (when SHIPPED_FLAG_POLLED is set)
 	flags:       u8, // SHIPPED_FLAG_*
-	mem_len:     u8, // length of memory_export (<= SHIPPED_NAME_MAX)
+	mem\ _len:   u8, // length of memory_export (<= SHIPPED_NAME_MAX)
 	table_len:   u8, // length of table_export (<= SHIPPED_NAME_MAX)
 	_: u8,
-	memory_export: [SHIPPED_NAME_MAX]u8,
-	table_export:  [SHIPPED_NAME_MAX]u8,
+	memory\ _export: [SHIPPED_NAME_MAX]u8,
+	table\  _export: [SHIPPED_NAME_MAX]u8,
 }
 
 // What a compressed embedded Wasm image starts with (build/js/wren_js.wasmz). The zlib payload follows.
 @(private)
 Packed_Header :: struct #packed {
-	magic:         [len(PACKED_MAGIC)]u8,
-	raw_size:      u32le, // exact byte length of the uncompressed Wasm binary
-	raw_digest:    Digest, // SHA-256 of the uncompressed Wasm binary
-	poll_word:     u32le, // address of wren.poll word (when SHIPPED_FLAG_POLLED is set)
-	flags:         u8, // SHIPPED_FLAG_*
-	codec:         u8, // PACKED_CODEC_ZLIB
-	mem_len:       u8, // length of memory_export (<= SHIPPED_NAME_MAX)
-	table_len:     u8, // length of table_export (<= SHIPPED_NAME_MAX)
-	memory_export: [SHIPPED_NAME_MAX]u8,
-	table_export:  [SHIPPED_NAME_MAX]u8,
+	magic:      [len(PACKED_MAGIC)]u8,
+	raw_size:   u32le, // exact byte length of the uncompressed Wasm binary
+	raw_digest: Digest, // SHA-256 of the uncompressed Wasm binary
+	poll_word:  u32le, // address of wren.poll word (when SHIPPED_FLAG_POLLED is set)
+	flags:      u8, // SHIPPED_FLAG_*
+	codec:      u8, // PACKED_CODEC_ZLIB
+	mem\ _len:  u8, // length of memory_export (<= SHIPPED_NAME_MAX)
+	table_len:  u8, // length of table_export (<= SHIPPED_NAME_MAX)
+	memory\ _export: [SHIPPED_NAME_MAX]u8,
+	table\  _export: [SHIPPED_NAME_MAX]u8,
 }
 
 #if target.OS == .Windows {
 	@(private) SHIPPED_TARGET :: "x86_64-pc-windows-msvc"
+} else #if target.OS == .Darwin {
+	#assert(target.ARCH == .arm64, "Wren ships Wasmtime code on Apple Silicon only")
+	@(private) SHIPPED_TARGET :: "aarch64-apple-darwin"
 } else #if target.ARCH == .arm64 {
 	@(private) SHIPPED_TARGET :: "aarch64-unknown-linux-gnu"
 } else {
@@ -209,8 +212,9 @@ shipped_refuse :: proc() -> wt_module {
 }
 
 // The blob of `image` for an engine of the runtime's configuration (`polled`: the one without epoch checks), for the
-// target's baseline CPU, which any x86-64 runs: the features of a newer one gave the engine nothing (docs/performance.md, round 37). `features`: those
-// too; `native`: this machine's instead. `packed_digest`: SHA-256 of the matching WRENWZ01 file when embedded compressed. After runtime_init.
+// host target's baseline CPU. Wasmtime requires this target to match the library's host. Use `features` to add CPU
+// features, or `native` to use the current CPU's features. Use `packed_digest` for the SHA-256 of the matching
+// WRENWZ01 file when embedding a compressed image. Call after runtime_init.
 shipped_make :: proc(image: []byte, polled: bool, features: []string = nil, native: bool = false, packed_digest: Digest = {}, allocator: Allocator = context.allocator) -> (blob: []byte, err: string) {
 	info, aerr := analyze_image(image)
 	if aerr != "" do return nil, aerr
@@ -270,8 +274,8 @@ shipped_make :: proc(image: []byte, polled: bool, features: []string = nil, nati
 // Returns (nil, false) untouched if the ELF layout does not match the expected structure.
 @(private)
 strip_cwasm_symtab :: proc(elf: []byte, allocator: Allocator = context.allocator) -> (out: []byte, ok: bool) {
-	ELF64_HDR_SIZE :: 64
-	ELF64_SHDR_SIZE :: 64
+	ELF64_HDR\  _SIZE :: 64
+	ELF64_SHDR\ _SIZE :: 64
 	SHT_SYMTAB :: u32(2)
 	SHT_STRTAB :: u32(3)
 	if len(elf) < ELF64_HDR_SIZE do return nil, false

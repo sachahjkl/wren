@@ -1,0 +1,101 @@
+#module page
+
+#import "std:math"
+#import "std:memory"
+#import "std:testing"
+#import "wb:base"
+#import "wb:media"
+
+@(private = "file") TEST_PACKET_TIME :: media.Time(20_000_000) // A common Opus packet duration.
+
+@(private = "file")
+mse_test_sink_sample :: proc(sb: ^Source_Buffer_Object, pts, duration: media.Time, origin: bool, empty := false) {
+	packet := media.Sample {dts = pts, .pts, .duration, config = 1, flags = {.Keyframe}}
+	if !empty { packet.data = memory.make_slice(u8, 1, base.process_allocator()) or_else nil }
+	if origin { packet.flags += { .Stream_Start } }
+	sb_sink_sample(sb, sb.atrack, packet)
+}
+
+@(test)
+media_source_mp4_opus_prefix_invalidation :: proc(t: ^testing.T) {
+	settings: Settings
+	settings.media.mse_audio_bytes = 16 // Fits the synthetic one-byte packets with room to spare.
+	pg   := Page {settings = &settings}
+	ms   := Media_Source_Object {page = &pg, state = .Open}
+	call := Call {page = &pg, caller = &pg}
+	Transition :: enum { Gap, Zero_Duration, Empty, Unset_Time, Remove, Offset, Window, Abort, Parser }
+
+	for transition in Transition {
+		sb := Source_Buffer_Object {page = &pg, ms = &ms, vtrack = -1, atrack = 0, ainfo = {codec = .Opus},
+			astore = media.store_create(), win_end = math.inf_f64(1)}
+		defer sb_free_resources(&sb)
+		buffer := Api_SourceBuffer {data = &sb}
+		// The origin ends halfway through the last packet before zero.
+		HALF :: TEST_PACKET_TIME / 2
+		mse_test_sink_sample(&sb, -TEST_PACKET_TIME - HALF, TEST_PACKET_TIME, true)
+		if !testing.expect_value(t, sb.opus_prefix_bytes, 1) do return
+		if !testing.expect_value(t, media.store_bytes(sb.astore), 0) do return
+
+		continuation := -HALF
+		switch transition {
+		case .Gap:
+			continuation = -HALF / 2
+		case .Zero_Duration:
+			mse_test_sink_sample(&sb, continuation, 0, false)
+		case .Empty:
+			mse_test_sink_sample(&sb, continuation, TEST_PACKET_TIME, false, empty = true)
+		case .Unset_Time:
+			mse_test_sink_sample(&sb, media.TIME_NONE, TEST_PACKET_TIME, false)
+		case .Remove:
+			sb.op, sb.op_range = .Remove, {0, 1}
+			sb_run(&sb)
+		case .Offset:
+			// A shift between append operations ends the old coded run.
+			if !testing.expect_value(t, api_host_source_buffer_set_timestamp_offset(&call, buffer, 1), Api_Error.None) do return
+			if !testing.expect_value(t, api_host_source_buffer_set_timestamp_offset(&call, buffer, 0), Api_Error.None) do return
+		case .Window:
+			if !testing.expect_value(t, api_host_source_buffer_set_append_window_start(&call, buffer, 1), Api_Error.None) do return
+			if !testing.expect_value(t, api_host_source_buffer_set_append_window_start(&call, buffer, 0), Api_Error.None) do return
+		case .Abort:
+			if !testing.expect_value(t, api_host_source_buffer_abort(&call, buffer), Api_Error.None) do return
+		case .Parser:
+			sb_new_parser(&sb)
+		}
+
+		mse_test_sink_sample(&sb, continuation, TEST_PACKET_TIME, false)
+		if !testing.expect_value(t, sb.opus_prefix_bytes, 0) do return
+		if !testing.expect_value(t, media.store_bytes(sb.astore), 0) do return
+		mse_test_sink_sample(&sb, continuation + TEST_PACKET_TIME, TEST_PACKET_TIME, false)
+		if !testing.expect_value(t, media.store_bytes(sb.astore), 1) do return
+	}
+}
+
+@(test)
+media_source_mp4_opus_prefix_joins_a_packet_at_zero :: proc(t: ^testing.T) {
+	settings: Settings
+	settings.media.mse_audio_bytes = 2 // One starter and one audible packet, each one byte.
+	pg := Page {settings = &settings}
+	ms := Media_Source_Object {page = &pg, state = .Open}
+	sb := Source_Buffer_Object {page = &pg, ms = &ms, vtrack = -1, atrack = 0, ainfo = {codec = .Opus},
+		astore = media.store_create(), win_end = math.inf_f64(1)}
+	defer sb_free_resources(&sb)
+
+	mse_test_sink_sample(&sb, -TEST_PACKET_TIME, TEST_PACKET_TIME, true)
+	if !testing.expect_value(t, len(sb_ranges(&sb)), 0) do return
+	mse_test_sink_sample(&sb, 0, TEST_PACKET_TIME, false)
+	ranges := sb_ranges(&sb)
+	if !testing.expect_value(t, len(ranges), 1) do return
+	if !testing.expect_value(t, ranges[0], [2]f64 { 0, media.time_seconds(TEST_PACKET_TIME) }) do return
+
+	packet, found := media.store_get_from(sb.astore, 0)
+	if !testing.expect(t, found) do return
+	defer media.coded_release(&packet)
+	if !testing.expect(t, .Keyframe not_in packet.flags && .Stream_Start not_in packet.flags) do return
+	// A replacement at zero must also drop the old group's negative lead-in.
+	mse_test_sink_sample(&sb, 0, TEST_PACKET_TIME, false)
+	if !testing.expect_value(t, media.store_bytes(sb.astore), 1) do return
+	latest, ok := media.store_get_from(sb.astore, min(media.Time))
+	if !testing.expect(t, ok) do return
+	defer media.coded_release(&latest)
+	testing.expect(t, latest.pts == 0 && .Keyframe in latest.flags && .Stream_Start not_in latest.flags)
+}

@@ -1,0 +1,59 @@
+#module browser
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "std:text/strconv"
+
+@(private = "file") CLK_TCK :: 100 // Linux USER_HZ.
+@(private = "file") BTIME_KEY :: "btime "
+@(private = "file") NS_PER_S :: 1_000_000_000
+
+current_pid :: proc() -> u32 {
+	if data, err := os.read_entire_file("/proc/self/stat", context.temp_allocator); err == .None {
+		s := string(data)
+		if sp := strings.index_byte(s, ' '); sp > 0 {
+			if n, ok := strconv.parse_int(s[:sp]); ok { return u32(n) }
+		}
+	}
+	return 0
+}
+
+process_created :: proc(pid: u32) -> (created: u64, alive: bool) {
+	stat_path := fmt.temp("/proc/{}/stat", pid)
+	data, err := os.read_entire_file(stat_path, context.temp_allocator)
+	if err != .None do return 0, false // no such process
+	alive  = true
+	s     := string(data)
+	close := strings.last_index_byte(s, ')') // the comm field may hold spaces inside parentheses
+	if close < 0 do return 0, true
+	fields := (strings.fields(strings.trim_left_space(s[close + 1:]), context.temp_allocator) or_else nil)
+	// after the comm, field 22 (1-based) is starttime in ticks since boot: index 19 here (state is index 0)
+	if len(fields) <= 19 do return 0, true
+	start_ticks, ok := strconv.parse_i64(fields[19])
+	if !ok do return 0, true
+	boot_unix_ns, bok := boot_time_unix_ns()
+	if !bok do return 0, true
+	start_unix_ns := boot_unix_ns + start_ticks * NS_PER_S / CLK_TCK
+	created        = u64(start_unix_ns / FILETIME_TICK_NS + FILETIME_UNIX_EPOCH_100NS)
+	return created, true
+}
+
+// When the system started, ns since 1970: /proc/stat's btime, whole seconds and the same for every reading of a boot. (Not now less
+// /proc/uptime: two readings of that differ by the time between them and uptime's hundredths, so a process's creation time
+// read by another process never equalled the one its marker wrote, and a second start of a profile took the Wren running on it
+// for a crash: it opened its tabs again and took over its files.)
+@(private = "file")
+boot_time_unix_ns :: proc() -> (i64, bool) {
+	data, err := os.read_entire_file("/proc/stat", context.temp_allocator)
+	if err != .None do return 0, false
+	rest := string(data)
+
+	for line in strings.lines_iterator(&rest) {
+		if !strings.has_prefix(line, BTIME_KEY) do continue
+		s := strconv.parse_i64(strings.trim_space(line[len(BTIME_KEY):])) or_return
+		return s * NS_PER_S, true
+	}
+
+	return 0, false
+}

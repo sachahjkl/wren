@@ -24,23 +24,23 @@ time :: #import "std:temporal"
 #import "base:target"
 
 // How long a Wren may take to open its channel (ms), to answer the request to close, to close (and then, ended by force, to be gone).
-START_WAIT_MS :: 30_000
+START_WAIT\ _MS :: 30_000
 CLOSE_ANSWER_MS :: 5000
-CLOSE_WAIT_MS :: 15_000
-KILL_WAIT_MS :: 5000
+CLOSE_WAIT\ _MS :: 15_000
+KILL_WAIT\  _MS :: 5000
 // How soon the folder of a killed process is tried again (ms).
 FOLDER_RETRY_MS :: 20
 // One try of the connection while a Wren starts (ms): how soon its end is noticed.
 CONNECT_TRY_MS :: 100
 // What a call may wait with no limit of its own (ms), and what is added to a limit, for the server's own timeout error to come first.
-CALL_WAIT_MS :: 60_000
+CALL_WAIT\ _MS :: 60_000
 CALL_MARGIN_MS :: 5000
 
 // 96 dots per inch: a scale of 1.
 DPI_ONE :: 96.0
 
 // Who a process is, for telling it again later: when it was created (Windows: FILETIME; Linux: its start after boot, in
-// clock ticks) and the program it runs (full path).
+// clock ticks; Darwin: Unix microseconds) and the program it runs (full path).
 Identity :: struct {
 	created: u64,
 	image:   string,
@@ -96,7 +96,7 @@ Session :: struct {
 	window:     int, // the window calls are about (0: the front one): `in_window` for a stretch of calls
 	tab:        int, // the tab calls that take one are about (0: the window's current one)
 	timeout_ms: int, // the limit given to every call without one of its own (0: the server's default)
-	idle_ms:    int, // how long the network must stay quiet for a wait for idle (0: browser.remote.idle_ms)
+	idle\  _ms: int, // how long the network must stay quiet for a wait for idle (0: browser.remote.idle_ms)
 	result:     string, // the answer of the last call, as the server wrote it (JSON: what `wren ctl --json` prints)
 	// A call has failed (its Error is returned as well; why: last_failure): nil, nothing more happens, `wren ctl` prints it and
 	// exits with its code. A test has this end it there, with who called (src/e2e), so that a scenario checks no return.

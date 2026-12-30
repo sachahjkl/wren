@@ -20,8 +20,8 @@ backend_video_decoder :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
 	return nil
 }
 
-backend_audio_decoder :: proc(t: Track) -> ^Audio_Decoder {
-	return mf_audio_create(t)
+backend_audio_decoder :: proc(t: Track, stream_start := true) -> ^Audio_Decoder {
+	return mf_audio_create(t, stream_start)
 }
 
 // The default device, or, on a machine that has none (a server, a CI runner), an output that lets the audio go by in silence at the

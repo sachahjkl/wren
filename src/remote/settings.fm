@@ -14,9 +14,9 @@ Settings :: struct {
 	indicator:   bool,
 	timeout_ms:  int,
 	settle_frames:   int,
-	poll_ms:         int,
-	idle_ms:         int,
-	quiet_ms:        int,
+	poll\    _ms:    int,
+	idle\    _ms:    int,
+	quiet\   _ms:    int,
 	quiet_cpu_ms:    int,
 	max_checkpoints: int,
 }

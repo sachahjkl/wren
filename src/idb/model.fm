@@ -29,7 +29,7 @@ Error :: enum u8 {
 }
 
 RECORD_OVERHEAD :: 64 // what a record is counted besides its bytes (headers, pointers)
-KEY_OVERHEAD :: 24 // ... one index entry
+KEY\  _OVERHEAD :: 24 // ... one index entry
 
 Index_Key :: struct { index: u32, key: []byte }
 
@@ -378,7 +378,7 @@ op_decode :: proc(r: ^Reader, allocator: Allocator) -> (op: Op, ok: bool) {
 
 Undo_Record :: struct { db: ^Database, store: ^Store, key: []byte, old: ^Record } // key: a copy
 Undo_Version :: struct { db: ^Database, old: u64 }
-Undo_Db_Created :: struct { db: ^Database }
+Undo_Db\  _Created :: struct { db: ^Database }
 Undo_Store_Created :: struct { db: ^Database, store: ^Store, next_store_id: u32 }
 Undo_Store_Deleted :: struct { db: ^Database, store: ^Store, at: int }
 Undo_Store_Renamed :: struct { store: ^Store, old: string }

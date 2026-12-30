@@ -1,0 +1,8 @@
+#+build darwin
+#module e2e
+
+#import "wb:host"
+
+// The linker reserves the stack. The runner bypasses the browser's main procedure.
+@(private)
+ensure_stack :: proc() { host.main_stack_ensure() }

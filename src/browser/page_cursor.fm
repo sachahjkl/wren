@@ -52,7 +52,7 @@ Cursor_Settings :: struct {
 	page_css:      bool,
 	images:        bool,
 	image_max_css: int,
-	large_css:     int,
+	large\   _css: int,
 	cache_entries: int,
 	progress_loading: bool,
 }

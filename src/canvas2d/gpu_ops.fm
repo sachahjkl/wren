@@ -128,7 +128,7 @@ gpu_fill_flat :: proc(c: ^Context, rule: Fill_Rule, paint: ^Paint) {
 device_rect_of :: proc(p: [][2]f64) -> (x0, y0, x1, y1: f64, ok: bool) {
 	if len(p) != 4 do return
 	horizontal_first := p[0].y == p[1].y && p[1].x == p[2].x && p[2].y == p[3].y && p[3].x == p[0].x
-	vertical_first   := p[0].x == p[1].x && p[1].y == p[2].y && p[2].x == p[3].x && p[3].y == p[0].y
+	vertical\ _first := p[0].x == p[1].x && p[1].y == p[2].y && p[2].x == p[3].x && p[3].y == p[0].y
 	if !horizontal_first && !vertical_first do return
 	x0, x1 = min(p[0].x, p[2].x), max(p[0].x, p[2].x)
 	y0, y1 = min(p[0].y, p[2].y), max(p[0].y, p[2].y)

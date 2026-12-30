@@ -155,7 +155,7 @@ Smooth_Scroll :: struct {
 
 // A held arrow steps again after this long, then this often (Blink's timings).
 ARROW_REPEAT_DELAY_MS :: 250
-ARROW_REPEAT_MS :: 50
+ARROW_REPEAT\     _MS :: 50
 
 // How long (device px) a document's range must be for a middle press to start an autoscroll it cannot use yet.
 AUTOSCROLL_MIN_RANGE :: 0.5

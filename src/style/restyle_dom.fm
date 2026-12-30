@@ -47,7 +47,7 @@ Restyle_Stats :: struct {
 	rewalked:     bool, // counters and quotes were resolved again
 	fallback:     string, // why the last restyle_dom could not be partial ("" when it was)
 	flips:        int, // answers of the exact :has() anchors it took to mark what changed
-	flip_steps:   int, // elements walked through to give them, and anchors gone through for attributes
+	flip\ _steps: int, // elements walked through to give them, and anchors gone through for attributes
 	nth_of_steps: int, // elements asked whether they match the S of :nth-child(... of S), or the type of :nth-of-type() (nth_of_changed)
 }
 

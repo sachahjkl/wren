@@ -10,7 +10,7 @@
 // and unicode-bidi (CSS Writing Modes 4 §2.2), which layout's bidi algorithm reads. The font-variant shorthand sets every
 // variant longhand; `font` resets them (CSS Fonts 4 §2.8).
 
-Font_Feature_Setting :: struct { tag: [4]u8, value: u32 }
+Font_Feature\ _Setting :: struct { tag: [4]u8, value: u32 }
 Font_Variation_Setting :: struct { tag: [4]u8, value: f32 }
 
 Font_Kerning :: enum u8 { Auto, Normal, None }

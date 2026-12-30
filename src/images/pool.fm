@@ -34,8 +34,8 @@ fm_threads :: #import "std:threads"
 // How long asking for an optional codec waits for the first thread to look at them (<source type> selection).
 CODECS_PROBE_WAIT :: 2 * time.Second
 
-Port_Id :: distinct u64
-Job_Id :: distinct u64 // 0: none (a job refused by submit, or one not submitted)
+Port\ _Id :: distinct u64
+Job\  _Id :: distinct u64 // 0: none (a job refused by submit, or one not submitted)
 
 // Encoded bytes shared between their owner and the jobs reading them. An SVG document is parsed once, by the first job
 // that needs it, and kept here for every later raster of it (native.odin).
@@ -145,7 +145,7 @@ Decoder_Stats :: struct {
 	jobs:       u64,
 	decoded:    u64,
 	failed:     u64,
-	busy_ms:    f64,
+	busy\  _ms: f64,
 	longest_ms: f64,
 }
 

@@ -1,5 +1,4 @@
-//! A context end to end through the C ABI, on the software adapter (WARP on Windows, lavapipe on Linux). A machine without one
-//! skips these: what must not fail is the absence of a GPU.
+//! Pixel checks through the C ABI, with WARP on Windows, lavapipe on Linux, or an opt-in Metal GPU on Apple Silicon.
 
 use super::*;
 use crate::gl::*;
@@ -8,6 +7,9 @@ use std::time::{Duration, Instant};
 
 /// A child of the test binary: how it recognizes its role in what libtest lets through (parent.rs: program()).
 pub const TEST_ROLE_PREFIX: &str = "wren-gpu-process=";
+
+/// Keep the physical GPU out of normal test runs.
+const TEST_GPU_ENV: &str = "WREN_WEBGL_TEST_GPU";
 
 /// In a normal run, nothing. Started by a test's Gpu, this is the GPU process: the test binary has no role argument of its own.
 #[test]
@@ -68,7 +70,7 @@ fn attrs(webgl2: bool, w: u32, h: u32) -> WgAttrs {
         height: h,
         max_dimension: 16384,
         allow_software: 1,
-        force_software: std::env::var_os("WREN_WEBGL_TEST_GPU").is_none() as i32,
+        force_software: std::env::var_os(TEST_GPU_ENV).is_none() as i32,
         backend: BACKEND_AUTO,
         max_bytes: 1 << 30,
         wait_ms: 60_000,
@@ -83,18 +85,47 @@ fn attrs(webgl2: bool, w: u32, h: u32) -> WgAttrs {
 }
 
 fn context(a: WgAttrs) -> Option<Gl> {
+    context_on(&BROWSER_GPU, a)
+}
+
+fn metal_ci_context(mut a: WgAttrs) -> Option<Gl> {
+    if !host::METAL_TARGET || a.force_software != 0 {
+        return context(a);
+    }
+
+    // Other tests must not keep this process alive or change its idle limit.
+    let gpu = Box::leak(Box::new(Gpu::new()));
+    a.idle_exit_ms = parent::TEST_IDLE_EXIT_MS;
+    context_on(gpu, a)
+}
+
+fn context_on(gpu: &'static Gpu, a: WgAttrs) -> Option<Gl> {
+    if host::METAL_TARGET && a.force_software != 0 {
+        return None;
+    }
+
     let mut info = WgInfo::default();
     let mut err = [0u8; 256];
     let mut n = 0usize;
-    let h = unsafe { wg_create(&a, &mut info, err.as_mut_ptr() as *mut _, err.len(), &mut n) };
+    let h = unsafe { create_on(gpu, &a, &mut info, err.as_mut_ptr() as *mut _, err.len(), &mut n) };
     if h.is_null() {
-        eprintln!("no context: {}", String::from_utf8_lossy(&err[..n]));
+        let error = String::from_utf8_lossy(&err[..n]);
+        assert!(!host::METAL_TARGET, "Metal context creation failed: {error}");
+        eprintln!("no context: {error}");
         return None;
     }
     Some(Gl { h })
 }
 
 impl Gl {
+    fn finish_metal_ci(self) {
+        if host::METAL_TARGET {
+            let process = unsafe { &*self.h }.current_process().expect("the Metal context has no GPU process");
+            drop(self);
+            process.test_wait_for_clean_idle_exit().unwrap();
+        }
+    }
+
     fn send(&self, c: &C) {
         unsafe { wg_submit(self.h, c.d.as_ptr(), c.d.len(), std::ptr::null(), 0) }
     }
@@ -181,7 +212,7 @@ fn draw3() -> C {
 
 #[test]
 fn a_triangle_is_read_back() {
-    let Some(gl) = context(attrs(false, 16, 16)) else { return };
+    let Some(gl) = metal_ci_context(attrs(false, 16, 16)) else { return };
     full_triangle(&gl, 10, FS_COLOR);
     let loc = gl.uniform_location(10, "c");
     assert!(loc >= 0);
@@ -192,11 +223,12 @@ fn a_triangle_is_read_back() {
     gl.send(&draw3());
     assert_eq!(gl.error(), 0);
     assert_eq!(gl.pixels(8, 8, 1, 1), [255, 0, 0, 255]);
+    gl.finish_metal_ci();
 }
 
 #[test]
 fn the_rows_are_gls() {
-    let Some(gl) = context(attrs(false, 8, 8)) else { return };
+    let Some(gl) = metal_ci_context(attrs(false, 8, 8)) else { return };
     assert!(gl.program(10, "attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }", "precision mediump float; void main(){ gl_FragColor = vec4(gl_FragCoord.y < 4.0 ? 1.0 : 0.0, 0.0, 0.0, 1.0); }"));
     let mut c = C::default();
     c.u(ops::USE_PROGRAM).u(10);
@@ -211,11 +243,12 @@ fn the_rows_are_gls() {
     // y = 0 is the bottom row, as in GL
     assert_eq!(gl.pixels(4, 0, 1, 1), [255, 0, 0, 255]);
     assert_eq!(gl.pixels(4, 7, 1, 1), [0, 0, 0, 0]);
+    gl.finish_metal_ci();
 }
 
 #[test]
 fn counter_clockwise_is_the_front() {
-    let Some(gl) = context(attrs(false, 4, 4)) else { return };
+    let Some(gl) = metal_ci_context(attrs(false, 4, 4)) else { return };
     assert!(gl.program(10, VS, "precision mediump float; void main(){ gl_FragColor = gl_FrontFacing ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0); }"));
     let mut c = C::default();
     c.u(ops::USE_PROGRAM).u(10);
@@ -245,6 +278,7 @@ fn counter_clockwise_is_the_front() {
     gl.send(&c);
     assert_eq!(gl.pixels(1, 1, 1, 1), [0, 255, 0, 255], "clockwise as the front: it is the back, and it is kept");
     assert_eq!(gl.error(), 0);
+    gl.finish_metal_ci();
 }
 
 #[test]
@@ -353,7 +387,7 @@ fn an_incomplete_texture_reads_black() {
 
 #[test]
 fn a_framebuffer_mipmaps_blending_depth_and_scissor() {
-    let Some(gl) = context(attrs(true, 8, 8)) else { return };
+    let Some(gl) = metal_ci_context(attrs(true, 8, 8)) else { return };
     full_triangle(&gl, 10, FS_COLOR);
     let loc = gl.uniform_location(10, "c");
     // render to a texture
@@ -412,6 +446,7 @@ fn a_framebuffer_mipmaps_blending_depth_and_scissor() {
     assert_eq!(gl.error(), 0);
     let px = gl.pixels(4, 4, 1, 1);
     assert!((px[0] as i32 - 128).abs() <= 2, "{px:?}");
+    gl.finish_metal_ci();
 }
 
 #[test]
@@ -831,7 +866,7 @@ fn a_varying_that_does_not_exist_fails_the_link() {
 
 #[test]
 fn occlusion_queries_say_whether_samples_passed() {
-    let Some(gl) = context(attrs(true, 8, 8)) else { return };
+    let Some(gl) = metal_ci_context(attrs(true, 8, 8)) else { return };
     full_triangle(&gl, 10, FS_COLOR);
     let mut c = C::default();
     // drawn: samples
@@ -868,6 +903,7 @@ fn occlusion_queries_say_whether_samples_passed() {
     c.u(ops::END_QUERY).u(0x8C2F);
     gl.send(&c);
     assert_eq!(gl.error(), INVALID_OPERATION);
+    gl.finish_metal_ci();
 }
 
 #[test]

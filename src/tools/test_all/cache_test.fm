@@ -215,7 +215,7 @@ the_globals_are_the_mutable_declarations_of_the_top_level :: proc(t: ^testing.T)
 	_ = os.write_entire_file(fmt.temp("{}/a.fm", root), transmute([]u8)("#module p\nCONSTANT :: 1\nglobal := 2\nmany, more: int\n@(private)\nmarked: bool\nfunction :: proc() { inside := 1; _ = inside }\n#if true {\n\tin_when: int\n}\nText := `{`\nafter_text: int\n@(thread_local)\nper_thread: int\n@(private = \"file\", thread_local)\nalso_per_thread: int\n"))
 	_ = os.write_entire_file(fmt.temp("{}/b_test.fm", root), transmute([]u8)("#module p\nof_a_test: int\n"))
 	names: collections.Array(string)
-	test_names: collections.Array(string)
+	test\ _names: collections.Array(string)
 	thread_names: collections.Array(string)
 
 	for g in find_globals(root) {

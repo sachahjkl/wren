@@ -48,8 +48,8 @@ Settings :: struct {
 	page_thread:        bool, // browser.shell.page_thread (page_thread.odin)
 	page_thread_min_ms: f64, // browser.shell.page_thread_min_ms
 	page_thread_stack_mb:     int, // browser.shell.page_thread_stack_mb
-	shutdown_warn_ms:         int, // browser.shell.shutdown_warn_ms
-	shutdown_force_ms:        int, // browser.shell.shutdown_force_ms
+	shutdown_warn\       _ms: int, // browser.shell.shutdown_warn_ms
+	shutdown_force\      _ms: int, // browser.shell.shutdown_force_ms
 	shutdown_surface_wait_ms: int, // browser.shell.shutdown_surface_wait_ms
 	dialogs_test_answer:      string, // owned: browser.dialogs.test_answer
 	newtab_focus_address:     bool, // browser.newtab.focus_address

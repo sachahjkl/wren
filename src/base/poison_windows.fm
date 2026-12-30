@@ -71,9 +71,18 @@
 
 	@(private)
 	guard_alloc :: proc "contextless" (size: uint) -> rawptr {
-		pages := guard_pages(size)
-		block := intrinsics.atomic_add(&guard_next, (pages + 1) * GUARD_PAGE) // (and a page of nothing after it)
-		if block + pages * GUARD_PAGE >= guard_end do return nil
+		if size > GUARD_RESERVE - GUARD_HEADER do return nil
+		pages    := guard_pages(size)
+		reserved := (pages + 1) * GUARD_PAGE // Keep one inaccessible page after the committed pages.
+		block    := intrinsics.atomic_load(&guard_next)
+
+		for {
+			if reserved > guard_end - block do return nil
+			previous, claimed := intrinsics.atomic_compare_exchange_strong(&guard_next, block, block + reserved)
+			if claimed do break
+			block = previous
+		}
+
 		if windows.VirtualAlloc(rawptr(uintptr(block)), pages * GUARD_PAGE, windows.MEM_COMMIT, windows.PAGE_READWRITE) == nil { return nil }
 		(^uint)(uintptr(block))^ = size
 		return rawptr(uintptr(block + GUARD_HEADER))
@@ -91,7 +100,9 @@
 	@(private)
 	guard_decommit :: proc "contextless" (p: rawptr) {
 		block := rawptr(uintptr(p) - uintptr(GUARD_HEADER))
-		windows.VirtualFree(block, guard_pages((^uint)(block)^) * GUARD_PAGE, windows.MEM_DECOMMIT)
+		if !windows.VirtualFree(block, guard_pages((^uint)(block)^) * GUARD_PAGE, windows.MEM_DECOMMIT) {
+			poison_fail("cannot decommit a guarded block", p, 0)
+		}
 	}
 
 	@(private)
@@ -232,45 +243,9 @@
 		windows.VirtualProtect(slot, size_of(uintptr), old, &old)
 	}
 
-	// Formula's default os.heap_allocator on Windows calls VirtualAlloc/VirtualFree directly, bypassing our
-	// IAT hooks on HeapAlloc/HeapFree/HeapReAlloc. Routing poisoned allocations through GetProcessHeap + Heap*
-	// exercises both quarantine poisoning and WREN_POISON_PAGES guard pages.
-	@(private)
-	poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, _: Source_Place) -> ([]u8, memory.Allocator_Error) {
-		_, _  = data, alignment
-		heap := GetProcessHeap()
-		switch mode {
-		case .Allocate, .Allocate_Non_Zeroed:
-			n := size > 0 ?uint(size): 1
-			p := HeapAlloc(heap, 0, n)
-			if p == nil do return nil, .Out_Of_Memory
-			b := ([^]u8)(p)[:size]
-			if mode == .Allocate && size > 0 { memory.zero_slice(b) }
-			return b
-		case .Free:
-			if old_memory != nil { _ = HeapFree(heap, 0, old_memory) }
-			return nil
-		case .Resize, .Resize_Non_Zeroed:
-			n := size > 0 ?uint(size): 1
-			p: rawptr = if old_memory == nil {
-				HeapAlloc(heap, 0, n)
-			} else {
-				HeapReAlloc(heap, 0, old_memory, n)
-			}
-			if p == nil do return nil, .Out_Of_Memory
-			b := ([^]u8)(p)[:size]
-			if mode == .Resize && size > old_size { memory.zero_slice(b[old_size:]) }
-			return b
-		case .Free_All, .Query_Features, .Query_Info:
-			return nil, .Mode_Not_Implemented
-		}
-		return nil, .Mode_Not_Implemented
-	}
-
 	@(private)
 	poison_heap_allocator :: proc "contextless" () -> Allocator {
-		#if QUEUE_MEMORY { return Allocator { transmute(rawptr)(tracked_heap_proc), nil } }
-		return Allocator {transmute(rawptr)(poison_heap_proc), nil}
+		return Allocator {transmute(rawptr)(tracked_heap_proc), nil}
 	}
 
 	#if QUEUE_MEMORY {

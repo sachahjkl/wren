@@ -1,0 +1,17 @@
+#+build linux
+#module remote
+
+#import "std:sys/linux"
+
+// The Linux fixture exercises the Darwin worker without replacing the Linux transport.
+@(private) Tcp_Worker_Poll :: linux.Poll_Descriptor
+@(private) TCP_POLL_READ :: linux.POLLIN
+@(private) TCP_POLL_WRITE :: linux.POLLOUT
+@(private) TCP_POLL_FAILURE :: linux.POLLERR | linux.POLLHUP | linux.POLLNVAL
+
+@(private)
+tcp_worker_poll :: proc(polls: []Tcp_Worker_Poll) -> int {
+	count := linux.poll_wait(polls, TCP_POLL_SLICE_MS)
+	if count == linux.EINTR do return 0
+	return int(count)
+}

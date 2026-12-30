@@ -1,0 +1,44 @@
+#module browser
+
+#import "std:memory"
+#import "std:testing"
+#import "trame:ui"
+
+@(test)
+palette_table_refuses_a_partial_allocation :: proc(t: ^testing.T) {
+	app := test_app(t)
+	visible: int
+
+	for command in commands(app) { if !command.hidden do visible += 1 }
+
+	// Fit the commands, but leave no room for their registry indexes.
+	buffer := memory.make_slice(byte, size_of(ui.Command) * visible, context.allocator) or {
+		testing.fail_now(t, "allocate the test buffer")
+		return
+	}
+	defer memory.free(buffer, context.allocator)
+	arena   := memory.arena_make(buffer)
+	tracker := memory.tracking_allocator_make(memory.fixed_arena_allocator(&arena), context.allocator)
+	defer memory.tracking_allocator_destroy(&tracker)
+
+	table := palette_table(app, memory.tracking_allocator(&tracker))
+	testing.expect(t, table.version == 0 && len(table.table) == 0 && len(table.rows) == 0)
+	testing.expect_value(t, tracker.live_count, 0)
+	table = palette_table(app)
+	testing.expect(t, table.version != 0 && len(table.table) == visible && len(table.rows) == visible)
+}
+
+@(test)
+palette_table_keeps_rows_after_shortcut_changes :: proc(t: ^testing.T) {
+	app   := test_app(t)
+	table := palette_table(app)
+	if !testing.expect(t, table.shortcut_row >= 0 && table.shortcut_row < len(table.table)) do return
+	rows, commands, pages := raw_data(table.rows), raw_data(table.table), raw_data(table.page_urls)
+	version := table.version
+	app.vault.v.settings.shortcut = "Alt+K"
+	vault_shortcut_apply(app)
+	table = palette_table(app)
+	testing.expect(t, raw_data(table.rows) == rows && raw_data(table.table) == commands && raw_data(table.page_urls) == pages)
+	testing.expect(t, table.version != version)
+	testing.expect_value(t, ui.command_shortcut(table.table[table.shortcut_row]), "Alt+K")
+}

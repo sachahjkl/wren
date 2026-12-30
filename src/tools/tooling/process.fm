@@ -46,19 +46,21 @@ Process :: struct {
 	began: time.Monotonic_Instant,
 }
 
-// (One at a time: a file handle made inheritable for one child must not reach another.)
-@(private) spawn_lock: sync.Mutex
+#if target.OS != .Darwin {
+	// A file handle made inheritable for one child must not reach another.
+	@(private) spawn_lock: sync.Mutex
 
-// The arguments of what is started: what is not a path is left to the system's search.
-@(private)
-exe_argument :: proc(path: string, allocator: Allocator = context.temp_allocator) -> string {
-	if !strings.contains_any(path, "/\\") do return path
-	full, _ := os.absolute_path(path, allocator)
-	#if target.OS == .Windows {
-		slashes, _ := strings.replace_all(full, "/", "\\", allocator)
-		return slashes
-	} else {
-		return full
+	// The arguments of what is started: what is not a path is left to the system's search.
+	@(private)
+	exe_argument :: proc(path: string, allocator: Allocator = context.temp_allocator) -> string {
+		if !strings.contains_any(path, "/\\") do return path
+		full, _ := os.absolute_path(path, allocator)
+		#if target.OS == .Windows {
+			slashes, _ := strings.replace_all(full, "/", "\\", allocator)
+			return slashes
+		} else {
+			return full
+		}
 	}
 }
 
@@ -66,6 +68,10 @@ exe_argument :: proc(path: string, allocator: Allocator = context.temp_allocator
 KILL_GRACE :: 30 * time.Second
 // What `capture` gives a command by default: the git, formula --version and vswhere queries take seconds, a hang must not hold a run.
 CAPTURE_LIMIT :: 60 * time.Second
+
+#if target.OS != .Darwin {
+	RUN_LIMIT :: time.Duration(0)
+}
 
 // Blocks until it ends: its exit code. `limit` 0: no limit; past it, or when the thread's task is told to stop (`task_kill`), the tree is
 // killed and `timed_out` true.
@@ -101,14 +107,16 @@ task_killed :: proc() -> bool {
 }
 
 count_usage :: proc(p: ^Process) {
-	if task_usage == nil do return
-	u := usage(p)
-	task_usage.cpu_seconds += u.cpu_seconds
-	task_usage.processes   += u.processes
+	#if target.OS != .Darwin {
+		if task_usage == nil do return
+		u := usage(p)
+		task_usage.cpu_seconds += u.cpu_seconds
+		task_usage.processes   += u.processes
+	}
 }
 
 // Starts, waits, lets go. -1: it could not start (said in the log, or on standard error).
-run :: proc(d: Spawn, limit := time.Duration(0)) -> int {
+run :: proc(d: Spawn, limit := RUN_LIMIT) -> int {
 	if task_killed() {
 		text := fmt.temp("{} not started: the step was told to stop\n", d.command[0])
 		if d.log != "" { append_text(d.log, text) } else { _ = os.write_standard_error(text) }
@@ -120,9 +128,18 @@ run :: proc(d: Spawn, limit := time.Duration(0)) -> int {
 		if d.log != "" { append_text(d.log, text) } else { _ = os.write_standard_error(text) }
 		return -1
 	}
-	code, _ := wait(&p, limit)
+	code, timed_out := wait(&p, limit)
 	count_usage(&p)
 	release(&p)
+	#if target.OS == .Darwin {
+		if timed_out {
+			reason := "exceeded its time limit"
+			if task_killed() { reason = "the step was told to stop" }
+			text := fmt.temp("{} stopped: {}\n", d.command[0], reason)
+			if d.log != "" { append_text(d.log, text) } else { _ = os.write_standard_error(text) }
+			return -1
+		}
+	}
 	return code
 }
 

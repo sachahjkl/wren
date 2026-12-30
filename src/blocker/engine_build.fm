@@ -21,8 +21,8 @@ i18n :: #import "trame:i18n"
 
 BASE_LIST_TEXT :: #load("base_list.txt", string)
 
-BASE_LIST_ID :: u8(0)
-MY_FILTERS_ID :: u8(255)
+BASE_LIST\  _ID :: u8(0)
+MY_FILTERS\ _ID :: u8(255)
 
 // The real index is not there yet: only the small base list is in force. A request let through now would escape every rule of the
 // lists (the first page of a session, the YouTube player data in it, loaded unfiltered), so the loader parks the requests to the
@@ -32,7 +32,7 @@ BOOT_HOLD_MS :: 20_000
 // How many texts of filters are kept: once past this the cache starts over.
 FILTER_TEXTS_CACHE_MAX :: 20000
 // A job at start-up holds the network: it runs at the priority of the browser. A later compile does not: it yields.
-BOOT_JOB_PRIORITY :: host.Thread_Priority.Normal
+BOOT_JOB\  _PRIORITY :: host.Thread_Priority.Normal
 REBUILD_JOB_PRIORITY :: host.Thread_Priority.Below_Normal
 // The files of the cache, under <profile>/blocker/cache.
 CACHE_KEY_FILE :: "engine.key"

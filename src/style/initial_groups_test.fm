@@ -1,0 +1,26 @@
+#module style
+
+#import "std:testing"
+
+@(test)
+initial_groups_are_aligned_and_copied_on_write :: proc(t: ^testing.T) {
+	first_inherited, second_inherited: Inherited_Group
+	first, second: Computed
+	groups_initial(&first, &first_inherited)
+	groups_initial(&second, &second_inherited)
+
+	for group in Group {
+		if group == .Main || group == .Inherited do continue
+		pointer := group_slot(&first, group)^
+		testing.expect(t, pointer != nil)
+		testing.expect_value(t, pointer, group_slot(&second, group)^)
+		testing.expect_value(t, uintptr(pointer) % uintptr(group_type(group).align), 0)
+	}
+
+	testing.expect(t, first.inherited_group != second.inherited_group)
+	group_take(&first, .Flex, context.temp_allocator)
+	testing.expect(t, first.flex_group != second.flex_group)
+	testing.expect_value(t, first.align_self, Content_Align.Auto)
+	first.align_self = .Stretch
+	testing.expect_value(t, second.align_self, Content_Align.Auto)
+}

@@ -38,7 +38,7 @@ vault_pin :: #import "wb:vault/pin"
 #import "std:collections"
 #import "std:memory"
 
-VAULT_PANEL_W_EM :: f32(26)
+VAULT_PANEL_W\  _EM :: f32(26)
 VAULT_PANEL_LIST_EM :: f32(22) // the most height the logins take in the panel before they scroll
 VAULT_SECRET_RESERVE :: 512 // bytes reserved in a secret field before any typing: a buffer that grows would leave copies
 

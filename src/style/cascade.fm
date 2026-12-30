@@ -94,9 +94,9 @@ Styled :: struct {
 	root_font_size:   f32,
 	root_line_height: f32, // px: what rlh means
 	mutations:        u64, // the document's mutation counter when this was computed
-	serial:         u64, // unique per pass: lets layout notice that styles changed even if nothing else did
-	layout_serial:  u64, // the serial of the last change that was not paint-only (paint_change.odin)
-	restyle_serial: u64, // unique per cascade/restyle (unchanged by paint-only animation overlay ticks)
+	serial: u64, // unique per pass: lets layout notice that styles changed even if nothing else did
+	layout\  _serial: u64, // the serial of the last change that was not paint-only (paint_change.odin)
+	restyle\ _serial: u64, // unique per cascade/restyle (unchanged by paint-only animation overlay ticks)
 	line_height_normal: f32, // what `line-height: normal` means (a multiple of the font size), from the preferences
 	quirks: bool, // the document is in quirks mode and its quirks apply (style.quirks_mode.enabled): layout's
 	// quirks follow it
@@ -562,12 +562,12 @@ Pass :: struct {
 	ws:      [Prop]Cand, // winners of the element being styled; only `touched` entries are reset between elements
 	touched: collections.Array(Prop),
 	touched_set:   Prop_Set, // the same properties as a set: build_style puts `touched` in enum order from it
-	cust_map:      collections.Map(string, Custom_Cand), // the element's custom property candidates, resolved values and states (build_style): kept between elements
-	res_map:       collections.Map(string, string),
-	state_map:     collections.Map(string, u8),
+	cust\  _map:   collections.Map(string, Custom_Cand), // the element's custom property candidates, resolved values and states (build_style): kept between elements
+	res\   _map:   collections.Map(string, string),
+	state\ _map:   collections.Map(string, u8),
 	lists:         [Entry_List]collections.Array(Entry), // matched entries: the element's, its pseudo-elements'
-	fresh_probe:   bool, // sheet_arrival.odin: only what the context's rule set says, no other tree's
-	gate_probe:    []bool, // media_gate.odin: the entries of the gates in it are the only ones matched, on or off (which elements a flip reaches)
+	fresh\ _probe: bool, // sheet_arrival.odin: only what the context's rule set says, no other tree's
+	gate\  _probe: []bool, // media_gate.odin: the entries of the gates in it are the only ones matched, on or off (which elements a flip reaches)
 	matched_on:    bool, // the lists of s are in force (matched_holds)
 	matched_taken: int, // elements styled from their list
 	matched_local: collections.Map(u64, ^Matched_List), // the lists of the store this pass met, by hash (matched_intern: no lock for them)

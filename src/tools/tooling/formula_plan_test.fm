@@ -1,0 +1,100 @@
+#module tooling
+
+#import "std:slice"
+#import "std:strings"
+#import "std:testing"
+#import "base:target"
+
+@(test)
+darwin_link_uses_arm64_archives_and_frameworks :: proc(test: ^testing.T) {
+	// Wasmtime calls on the main thread need the browser's 64 MiB reservation.
+	browser_stack_bytes :: 64 << 20
+	options := Formula_Options {
+		pkg         = "src/browser",
+		out         = "build/wren",
+		target      = "darwin_arm64",
+		link_native = true,
+		link_lexbor = true,
+		stack_bytes = browser_stack_bytes,
+	}
+	explicit      := formula_build_plan(options, host = .Linux)
+	options.target = ""
+	implicit      := formula_build_plan(options, host = .Darwin)
+	testing.expect(test, slice.equal(implicit.compile_cmd, explicit.compile_cmd))
+	testing.expect(test, slice.equal(implicit.link_cmd, explicit.link_cmd))
+	#if target.OS == .Darwin {
+		native := formula_build_plan(options)
+		testing.expect(test, slice.equal(native.compile_cmd, explicit.compile_cmd))
+		testing.expect(test, slice.equal(native.link_cmd, explicit.link_cmd))
+	}
+	compile, _ := strings.join(explicit.compile_cmd, " ", context.temp_allocator)
+	link, _    := strings.join(explicit.link_cmd, " ", context.temp_allocator)
+	testing.expect(test, strings.contains(compile, "--emit obj"))
+	testing.expect(test, strings.contains(compile, "--target darwin"))
+	testing.expect(test, strings.contains(compile, "--os-minimum 13.0"))
+	testing.expect(test, strings.has_prefix(link, "clang -arch arm64 build/wren.o "))
+	testing.expect(test, strings.has_suffix(link, " -o build/wren"))
+	// Wasmtime and Trame text come from the same archive.
+	testing.expect_value(test, slice.count_value(explicit.link_cmd, DARWIN_NATIVE_LIBRARY), 1)
+	testing.expect_value(test, slice.count_value(explicit.link_cmd, DARWIN_LEXBOR_LIBRARY), 1)
+
+	for required in ([]string {
+			"build/native/darwin-arm64/libwren_native.a", "build/lexbor/darwin-arm64/liblexbor.a",
+			"-mmacosx-version-min=13.0", "-Wl,-stack_size,0x4000000", "-Wl,-export_dynamic", "-framework AppKit", "-framework Metal",
+			"-framework AudioToolbox", "-framework AudioUnit", "-framework CoreAudio", "-framework Security",
+			"-framework SystemConfiguration",
+		}) {
+		testing.expect(test, strings.contains(link, required))
+	}
+
+	for forbidden in ([]string {
+			"build/native-linux/", "build/lexbor-linux/", "libtrame_native.a", "-lopus", "-lasound", "-lfontconfig",
+			"-no-pie", "-ldl", "-lpthread", "--gc-sections", "--allow-multiple-definition",
+		}) {
+		testing.expect(test, !strings.contains(link, forbidden))
+	}
+}
+
+@(test)
+darwin_tool_links_without_the_browser_archive :: proc(test: ^testing.T) {
+	plan := formula_build_plan({pkg = "src/tools/wrentool", out = "build/wrentool", target = "darwin"})
+	testing.expect(test, !slice.contains(plan.link_cmd, DARWIN_NATIVE_LIBRARY))
+	testing.expect(test, !slice.contains(plan.link_cmd, "-Wl,-export_dynamic"))
+	testing.expect(test, !slice.contains(plan.link_cmd, "CoreAudio"))
+	testing.expect(test, !slice.contains(plan.link_cmd, "SystemConfiguration"))
+}
+
+@(test)
+linux_link_keeps_its_archives_and_system_libraries :: proc(test: ^testing.T) {
+	plan := formula_build_plan({pkg = "src/browser", out = "build/wren", link_native = true, link_lexbor = true}, host = .Linux)
+
+	for required in ([]string {
+			"cc", "-no-pie", "build/native-linux/libwren_native.a", "build/lexbor-linux/liblexbor.a",
+			"-lopus", "-lasound", "-lfontconfig",
+		}) {
+		testing.expect(test, slice.contains(plan.link_cmd, required))
+	}
+
+	testing.expect(test, !slice.contains(plan.link_cmd, "-framework"))
+}
+
+@(test)
+windows_link_keeps_its_archives_and_system_libraries :: proc(test: ^testing.T) {
+	options := Formula_Options {
+		pkg = "src/browser", out = "build/wren.exe", target = "windows_amd64", link_native = true, link_lexbor = true,
+		windows_gui = true,
+	}
+	plan       := formula_build_plan(options, host = .Darwin)
+	compile, _ := strings.join(plan.compile_cmd, " ", context.temp_allocator)
+	testing.expect(test, strings.contains(compile, "--target windows"))
+	testing.expect_value(test, plan.obj_path, "build/wren.obj")
+
+	for required in ([]string {
+			"build/native/wren_native.lib", "build/lexbor/lexbor.lib", "avrt.lib", "kernel32.lib", "/SUBSYSTEM:WINDOWS",
+		}) {
+		testing.expect(test, slice.contains(plan.link_cmd, required))
+	}
+
+	testing.expect(test, !slice.contains(plan.link_cmd, "-framework"))
+	testing.expect(test, !slice.contains(plan.link_cmd, "-lasound"))
+}

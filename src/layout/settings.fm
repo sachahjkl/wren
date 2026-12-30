@@ -30,7 +30,7 @@ Settings :: struct {
 	sub_shift, super_shift: f32, // em of the parent: vertical-align sub / super
 	sub_super_extra:        f32, // device px added to both shifts
 	balance_max_lines:      int, // text-wrap: balance: contexts of more lines are not balanced
-	balance_steps:         int, // text-wrap: balance: steps of the search for the balanced width
+	balance\       _steps: int, // text-wrap: balance: steps of the search for the balanced width
 	marker_baseline_steps: int, // boxes the search for a list item's first baseline visits
 	round_metrics:         bool, // ascent, descent, line gap and the top half-leading on whole device pixels (Blink)
 	paint_refresh:         bool, // paint-only style changes refresh the existing layout instead of redoing it
@@ -41,7 +41,7 @@ Settings :: struct {
 	table_max_columns:     int, // columns of one table; cells past it share the last column
 	// incremental layout (incremental.odin)
 	incremental:       bool, // lay out again only what changed
-	inc_max_ratio:     f32, // share of the boxes to rebuild or invalidate past which a full pass is done
+	inc_max\   _ratio: f32, // share of the boxes to rebuild or invalidate past which a full pass is done
 	inc_garbage_ratio: f32, // memory left over by partial passes (share of what is alive) before a full pass
 	inc_garbage_floor: int, // ... once it is over this many bytes
 	inc_journal:       int, // entries of the mutation and style journals

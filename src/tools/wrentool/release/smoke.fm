@@ -14,7 +14,7 @@ toolbox :: #import "trame:toolbox"
 // The packaged executable end to end, as a user unpacks it: it starts, makes a window, runs script and draws a page; WebGL on the machine's driver, its GPU process lost and restored, and gone with a killed browser. It needs a
 // display (xvfb-run on a machine without one) and a Vulkan or GL driver.
 
-SMOKE_SIZE :: [1000, 700]
+SMOKE\      _SIZE :: [1000, 700]
 SMOKE_SECOND_SIZE :: [400, 300]
 SMOKE_CAPTURE_MIN_BYTES :: 1000
 SMOKE_LIMIT :: 120 * time.Second

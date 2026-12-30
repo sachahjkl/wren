@@ -5,20 +5,6 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "wb:tools/tooling"
 
-// Wasmtime is built from source inside native/wasmtime_capi (linked into build/native-linux/libwren_native.a);
-// this step only copies its license file where third party module embeds it.
-fetch_wasmtime :: proc(o: Options) -> bool {
-	dest := "build/wasmtime/LICENSE"
-	if !o.force && os.exists(dest) {
-		tooling.say(o.log, fmt.temp("wasmtime {} license already in {}\n", WASMTIME_VERSION, dest))
-		return true
-	}
-	_ = os.make_directory_all("build/wasmtime")
-	if os.copy_file("native/wasmtime_capi/LICENSE", dest) != .None { return fail(o, "the Wasmtime license cannot be copied from native/wasmtime_capi/LICENSE") }
-	tooling.say(o.log, fmt.temp("wasmtime {} license copied to {} (runtime built into libwren_native.a)\n", WASMTIME_VERSION, dest))
-	return true
-}
-
 fetch_openh264 :: proc(o: Options) -> bool {
 	out   := "build/openh264-linux"
 	so    := fmt.temp("{}/{}", out, OPENH264_SONAME)

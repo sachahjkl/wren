@@ -1,13 +1,14 @@
-//! Audio output for the media player (src/media/audio_out_cpal.odin): cpal drives the system's audio (ALSA, which
-//! PipeWire and PulseAudio serve), so the player writes interleaved stereo float PCM and reads where playback is, the
-//! way WASAPI does on Windows (wasapi_windows.odin). cpal owns a device thread; its data callback pulls from a ring
-//! this code fills, counts the audible frames it played (silence while the ring is empty does not count), and the
+//! Audio output for the media player: cpal uses ALSA on Linux and CoreAudio on macOS.
+//! The player writes interleaved stereo float PCM and reads the playback position, as with WASAPI.
+//! cpal owns a device thread; its data callback pulls from a ring
+//! this code fills, counts the source frames it consumed (silence while the ring is empty does not count), and the
 //! media clock follows that count.
 //!
 //! The stream is always stereo float32 at the rate the output was opened with. cpal picks a device configuration whose
 //! sample rate matches when it can; when the device's only rate differs, a linear resampler converts (the player opens
 //! at the media's rate, so a resample is the exception, not the rule).
 
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,21 +17,21 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
 
 const CHANNELS: usize = 2;
+const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
 /// The shared state between the player's threads and the cpal callback. The ring holds half a second of stereo frames.
 struct Shared {
     ring: Mutex<Ring>,
-    // position published for the reader: audible frames played since the last flush, and the mono time it is true at
+    // Position published for the reader: source frames consumed since the last flush and their monotonic timestamp.
     pos_frames: AtomicI64,
     pos_at: AtomicI64,
+    queued: AtomicI64,
     gain: AtomicU32,  // f32 bits
     failed: AtomicBool,
     // the device rate (may differ from the stream rate: then the callback resamples)
     device_rate: AtomicU32,
     stream_rate: u32,
-    // cumulative audible frames at the stream rate (what the clock counts), advanced by the callback
-    audio_total: AtomicI64,
-    // fractional device position carried across callbacks for the resampler
+    // The next sample can lie past the end of the queue, including by whole frames.
     resample_pos: AtomicU64, // f64 bits of the read cursor into the ring, in stream frames
 }
 
@@ -43,15 +44,11 @@ struct Ring {
 
 pub struct Output {
     shared: Arc<Shared>,
-    stream: Option<cpal::Stream>,
-    rate: u32,
-    running: bool,
+    // The FFI calls stream control and destruction only on the audio worker.
+    // Other threads only query or update atomic fields in Shared.
+    stream: cpal::Stream,
+    running: Cell<bool>,
 }
-
-// cpal's Stream is not Send on every host; the Odin side opens, uses and closes the output on one thread (the player's
-// audio thread), so the handle never crosses threads. The shared state behind the Arc is Send + Sync (atomics and a
-// Mutex), which is what the callback touches.
-unsafe impl Send for Output {}
 
 // Why Output::open failed (wm_aout_open's answer): the host has no default output device, the device offers no
 // configuration, or the stream could not be built.
@@ -72,11 +69,11 @@ fn config_rank(format: SampleFormat, channels: u16) -> Option<u32> {
 }
 
 fn mono_ns() -> i64 {
-    // CLOCK_MONOTONIC, as the Odin side stamps its times (thread_linux.odin: time.tick_now).
+    // Formula's playback clock must read the same epoch.
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: a valid timespec slot.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
-    ts.tv_sec as i64 * 1_000_000_000 + ts.tv_nsec as i64
+    ts.tv_sec as i64 * NANOS_PER_SECOND + ts.tv_nsec as i64
 }
 
 impl Output {
@@ -121,11 +118,11 @@ impl Output {
             }),
             pos_frames: AtomicI64::new(0),
             pos_at: AtomicI64::new(0),
+            queued: AtomicI64::new(0),
             gain: AtomicU32::new(1f32.to_bits()),
             failed: AtomicBool::new(false),
             device_rate: AtomicU32::new(device_rate),
             stream_rate: rate,
-            audio_total: AtomicI64::new(0),
             resample_pos: AtomicU64::new(0.0f64.to_bits()),
         });
 
@@ -157,15 +154,17 @@ impl Output {
             }
         };
         let stream = build(sample_format).map_err(|_| OPEN_NO_STREAM)?;
+        // CoreAudio starts the stream during construction. The worker starts playback after buffering.
+        #[cfg(target_os = "macos")]
+        stream.pause().map_err(|_| OPEN_NO_STREAM)?;
         Ok(Box::new(Output {
             shared,
-            stream: Some(stream),
-            rate,
-            running: false,
+            stream,
+            running: Cell::new(false),
         }))
     }
 
-    pub fn write(&mut self, samples: &[f32]) -> i32 {
+    pub fn write(&self, samples: &[f32]) -> i32 {
         let frames = samples.len() / CHANNELS;
         let mut ring = self.shared.ring.lock().unwrap();
         let room = ring.capacity - (ring.wr - ring.rd) as usize;
@@ -177,6 +176,7 @@ impl Output {
             ring.buf[k + 1] = samples[i * CHANNELS + 1];
         }
         ring.wr += n as i64;
+        self.shared.queued.fetch_add(n as i64, Ordering::Release);
         n as i32
     }
 
@@ -186,9 +186,7 @@ impl Output {
     }
 
     pub fn queued(&self) -> i32 {
-        let ring = self.shared.ring.lock().unwrap();
-        let played = self.shared.pos_frames.load(Ordering::Acquire);
-        (ring.wr - played) as i32
+        self.shared.queued.load(Ordering::Acquire) as i32
     }
 
     pub fn position(&self) -> (i64, i64) {
@@ -198,38 +196,37 @@ impl Output {
         )
     }
 
-    pub fn start(&mut self) {
-        if !self.running {
-            if let Some(s) = &self.stream {
-                if s.play().is_err() {
-                    self.shared.failed.store(true, Ordering::Release);
-                } else {
-                    self.running = true;
-                }
+    pub fn start(&self) {
+        if !self.running.get() {
+            if self.stream.play().is_err() {
+                self.shared.failed.store(true, Ordering::Release);
+            } else {
+                self.running.set(true);
             }
         }
     }
 
-    pub fn stop(&mut self) {
-        if self.running {
-            if let Some(s) = &self.stream {
-                let _ = s.pause();
+    pub fn stop(&self) {
+        if self.running.get() {
+            if self.stream.pause().is_err() {
+                self.shared.failed.store(true, Ordering::Release);
+            } else {
+                self.running.set(false);
             }
-            self.running = false;
         }
     }
 
-    pub fn flush(&mut self) {
+    pub fn flush(&self) {
         let mut ring = self.shared.ring.lock().unwrap();
         ring.rd = 0;
         ring.wr = 0;
-        self.shared.audio_total.store(0, Ordering::Release);
         self.shared.resample_pos.store(0.0f64.to_bits(), Ordering::Release);
         self.shared.pos_frames.store(0, Ordering::Release);
         self.shared.pos_at.store(0, Ordering::Release);
+        self.shared.queued.store(0, Ordering::Release);
     }
 
-    pub fn set_gain(&mut self, gain: f32) {
+    pub fn set_gain(&self, gain: f32) {
         self.shared.gain.store(gain.clamp(0.0, 4.0).to_bits(), Ordering::Release);
     }
 
@@ -237,9 +234,6 @@ impl Output {
         self.shared.failed.load(Ordering::Acquire)
     }
 
-    pub fn rate(&self) -> u32 {
-        self.rate
-    }
 }
 
 /// The device callback: pulls stereo frames from the ring (with the gain), writes them spread across the device's
@@ -249,7 +243,7 @@ fn fill<T: Copy + Default, F: Fn(f32, &mut T)>(shared: &Arc<Shared>, data: &mut 
     let device_rate = shared.device_rate.load(Ordering::Acquire);
     let gain = f32::from_bits(shared.gain.load(Ordering::Acquire));
     let out_frames = data.len() / out_channels;
-    let mut audible: i64 = 0;
+    let mut consumed: i64 = 0;
     {
         let mut ring = shared.ring.lock().unwrap();
         let cap = ring.capacity;
@@ -262,39 +256,40 @@ fn fill<T: Copy + Default, F: Fn(f32, &mut T)>(shared: &Arc<Shared>, data: &mut 
                     l = ring.buf[k] * gain;
                     r = ring.buf[k + 1] * gain;
                     ring.rd += 1;
-                    audible += 1;
+                    consumed += 1;
                 }
                 write_frame(&put, &mut data[f * out_channels..(f + 1) * out_channels], l, r, out_channels);
             }
         } else {
             // Linear resample: step through the ring at stream_rate / device_rate per output frame.
             let step = shared.stream_rate as f64 / device_rate as f64;
+            let available = (ring.wr - ring.rd) as f64;
             let mut pos = f64::from_bits(shared.resample_pos.load(Ordering::Acquire));
             for f in 0..out_frames {
-                let avail = (ring.wr - ring.rd) as f64;
                 let (mut l, mut r) = (0.0f32, 0.0f32);
-                if pos + 1.0 < avail {
+                if pos < available {
                     let i0 = ring.rd as usize + pos as usize;
                     let frac = pos.fract() as f32;
                     let k0 = (i0 % cap) * CHANNELS;
-                    let k1 = ((i0 + 1) % cap) * CHANNELS;
+                    // The final sample has no right neighbour. Hold it rather than leaving the ring stuck.
+                    let k1 = ((i0 + 1).min(ring.wr as usize - 1) % cap) * CHANNELS;
                     l = (ring.buf[k0] * (1.0 - frac) + ring.buf[k1] * frac) * gain;
                     r = (ring.buf[k0 + 1] * (1.0 - frac) + ring.buf[k1 + 1] * frac) * gain;
                     pos += step;
                 }
                 write_frame(&put, &mut data[f * out_channels..(f + 1) * out_channels], l, r, out_channels);
             }
-            // Advance the ring by the whole stream frames consumed; keep the fraction for the next callback.
-            let whole = pos.floor();
-            ring.rd += whole as i64;
-            pos -= whole;
+            // Count only queued frames. Preserve any overshoot so the next refill stays on the sampling grid.
+            consumed = pos.floor().min(available) as i64;
+            ring.rd += consumed;
+            pos -= consumed as f64;
             shared.resample_pos.store(pos.to_bits(), Ordering::Release);
-            audible = whole as i64;
         }
+        // Keep the published counts in the same flush epoch as the ring.
+        shared.pos_frames.fetch_add(consumed, Ordering::Release);
+        shared.pos_at.store(mono_ns(), Ordering::Release);
+        shared.queued.fetch_sub(consumed, Ordering::Release);
     }
-    let total = shared.audio_total.fetch_add(audible, Ordering::AcqRel) + audible;
-    shared.pos_frames.store(total, Ordering::Release);
-    shared.pos_at.store(mono_ns(), Ordering::Release);
 }
 
 #[inline]
@@ -332,5 +327,131 @@ mod tests {
         assert!(config_rank(SampleFormat::F32, 2) < config_rank(SampleFormat::F32, 6));
         assert!(config_rank(SampleFormat::F32, 6) < config_rank(SampleFormat::I16, 2));
         assert!(config_rank(SampleFormat::I16, 2) < config_rank(SampleFormat::U16, 2));
+    }
+
+    #[test]
+    fn resampling_drains_the_last_stereo_frame() {
+        // A 48 kHz track played by a 44.1 kHz device must still reach end of stream.
+        const TRACK_RATE: u32 = 48_000;
+        const DEVICE_RATE: u32 = 44_100;
+        const SAMPLE: f32 = 0.5;
+        const QUEUED_FRAMES: usize = 1;
+        const CALLBACK_FRAMES: usize = 2; // The second frame has no media left to play.
+        let shared = Arc::new(Shared {
+            ring: Mutex::new(Ring {
+                buf: vec![SAMPLE; CHANNELS * QUEUED_FRAMES],
+                capacity: QUEUED_FRAMES,
+                rd: 0,
+                wr: QUEUED_FRAMES as i64,
+            }),
+            pos_frames: AtomicI64::new(0),
+            pos_at: AtomicI64::new(0),
+            queued: AtomicI64::new(QUEUED_FRAMES as i64),
+            gain: AtomicU32::new(1.0f32.to_bits()),
+            failed: AtomicBool::new(false),
+            device_rate: AtomicU32::new(DEVICE_RATE),
+            stream_rate: TRACK_RATE,
+            resample_pos: AtomicU64::new(0.0f64.to_bits()),
+        });
+        let mut samples = [0.0; CHANNELS * CALLBACK_FRAMES];
+        fill(&shared, &mut samples, CHANNELS, |sample, slot| *slot = sample);
+        assert_eq!(samples[..CHANNELS], [SAMPLE; CHANNELS]);
+        assert_eq!(samples[CHANNELS..], [0.0; CHANNELS]);
+        assert_eq!(shared.queued.load(Ordering::Acquire), 0);
+        assert_eq!(shared.pos_frames.load(Ordering::Acquire), QUEUED_FRAMES as i64);
+    }
+
+    #[test]
+    fn resampling_keeps_its_sampling_grid_across_refills() {
+        const FIRST_REFILL: usize = 2;
+        const EXTRA_CHANNELS: usize = 1;
+        const DEVICE_CHANNELS: usize = CHANNELS + EXTRA_CHANNELS;
+        const SILENT_FRAME: [f32; DEVICE_CHANNELS] = [0.0; DEVICE_CHANNELS];
+        // Repeat the value at the first split so holding the last queued sample matches interpolation.
+        const TRACK: [[f32; CHANNELS]; 6] = [
+            [0.125, -0.125],
+            [0.25, -0.25],
+            [0.25, -0.25],
+            [0.5, -0.5],
+            [0.75, -0.75],
+            [1.0, -1.0],
+        ];
+        let capacity = TRACK.len();
+        let start = capacity - 1; // The first two source frames straddle the ring wrap.
+
+        for (stream_rate, device_rate, first_output_frames, small_refill, total_output_frames) in [
+            (36_000, 48_000, 3, 0, 8), // Step 0.75: output at 0, 0.75, 1.5, then at 2.25 after refill.
+            (84_000, 24_000, 1, 1, 2), // Step 3.5: skip the small refill and interpolate at 3.5.
+        ] {
+            // Both paths use the same samples. Only the write cursor controls when they become visible.
+            let make_output = |available: usize| {
+                let mut buf = vec![0.0; capacity * CHANNELS];
+                for (offset, frame) in TRACK.iter().enumerate() {
+                    let index = ((start + offset) % capacity) * CHANNELS;
+                    buf[index..index + CHANNELS].copy_from_slice(frame);
+                }
+                Arc::new(Shared {
+                    ring: Mutex::new(Ring {
+                        buf,
+                        capacity,
+                        rd: start as i64,
+                        wr: (start + available) as i64,
+                    }),
+                    pos_frames: AtomicI64::new(0),
+                    pos_at: AtomicI64::new(0),
+                    queued: AtomicI64::new(available as i64),
+                    gain: AtomicU32::new(1.0f32.to_bits()),
+                    failed: AtomicBool::new(false),
+                    device_rate: AtomicU32::new(device_rate),
+                    stream_rate,
+                    resample_pos: AtomicU64::new(0.0f64.to_bits()),
+                })
+            };
+            let render = |output: &Arc<Shared>, frames: usize| {
+                // Start with nonzero samples so padding must overwrite every slot.
+                let mut samples = vec![[1.0; DEVICE_CHANNELS]; frames];
+                fill(output, samples.as_flattened_mut(), DEVICE_CHANNELS, |sample, slot| *slot = sample);
+                samples
+            };
+            let refill = |output: &Arc<Shared>, frames: usize| {
+                let mut ring = output.ring.lock().unwrap();
+                ring.wr += frames as i64;
+                output.queued.fetch_add(frames as i64, Ordering::Release);
+            };
+            let assert_drained = |output: &Arc<Shared>, consumed: usize| {
+                let ring = output.ring.lock().unwrap();
+                assert_eq!(ring.rd, ring.wr);
+                assert_eq!(output.queued.load(Ordering::Acquire), 0);
+                assert_eq!(output.pos_frames.load(Ordering::Acquire), consumed as i64);
+            };
+
+            let continuous = make_output(capacity);
+            let expected = render(&continuous, total_output_frames + 1);
+            assert_ne!(expected[total_output_frames - 1], SILENT_FRAME);
+            assert_eq!(expected[total_output_frames], SILENT_FRAME);
+            assert!(expected.iter().all(|frame| frame[CHANNELS] == 0.0));
+            assert_drained(&continuous, capacity);
+
+            let split = make_output(FIRST_REFILL);
+            let first = render(&split, first_output_frames + 1);
+            assert_eq!(first[..first_output_frames], expected[..first_output_frames]);
+            assert_eq!(first[first_output_frames], SILENT_FRAME);
+            assert_drained(&split, FIRST_REFILL);
+            assert_eq!(render(&split, 1), [SILENT_FRAME]);
+            assert_drained(&split, FIRST_REFILL);
+
+            if small_refill != 0 {
+                refill(&split, small_refill);
+                assert_eq!(render(&split, 1), [SILENT_FRAME], "step skips the small refill");
+                assert_drained(&split, FIRST_REFILL + small_refill);
+            }
+            refill(&split, capacity - FIRST_REFILL - small_refill);
+            assert_eq!(
+                render(&split, total_output_frames - first_output_frames + 1),
+                expected[first_output_frames..],
+                "{stream_rate} Hz stream at {device_rate} Hz",
+            );
+            assert_drained(&split, capacity);
+        }
     }
 }

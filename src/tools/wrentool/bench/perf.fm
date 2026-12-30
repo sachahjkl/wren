@@ -27,11 +27,11 @@ WHEEL_NOTCH_DOWN :: -1.0
 // A high-resolution wheel, a touchpad: a quarter of a notch at a time.
 TOUCHPAD_NOTCH :: -0.25
 // The rate of the input: a headless Wren makes a frame for each as soon as it is asked, and a bench must not make the machine run flat out for nothing. What a scenario sends, as a hand or a mouse sends it.
-HOVER_PERIOD_MS :: 8
-SCROLL_PERIOD_MS :: 16
-WHEEL_PERIOD_MS :: 4
-KEY_PERIOD_MS :: 220
-TYPING_PERIOD_MS :: 30
+HOVER_PERIOD\     _MS :: 8
+SCROLL_PERIOD\    _MS :: 16
+WHEEL_PERIOD\     _MS :: 4
+KEY_PERIOD\       _MS :: 220
+TYPING_PERIOD\    _MS :: 30
 RESIZE_PERIOD_STEP_MS :: 16
 // How long a wheel goes one way before it comes back: a long run never sits at an end of the page.
 WHEEL_TURN :: 2 * time.Second

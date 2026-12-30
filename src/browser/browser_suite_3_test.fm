@@ -656,8 +656,8 @@ Ir_Fx :: struct {
 	l:     Layout,
 	prefs: config.Prefs,
 	checker_tex: render.Texture,
-	down_tex:    render.Texture,
-	logo_tex:    render.Texture,
+	down\  _tex: render.Texture,
+	logo\  _tex: render.Texture,
 }
 
 @(private = "file")
@@ -1104,10 +1104,10 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	canvas2d.context_init(&ctx, &bmp, canvas2d.DEFAULT_OPTIONS)
 	defer canvas2d.context_destroy(&ctx)
 
-	eye_src   := [4]u8 {11, 16, 24, 255}
-	body_src  := [4]u8 {71, 116, 173, 255}
-	water_src := [4]u8 {55, 150, 139, 255}
-	half_src  := [4]u8 {71, 116, 173, 128}
+	eye\   _src := [4]u8 {11, 16, 24, 255}
+	body\  _src := [4]u8 {71, 116, 173, 255}
+	water\ _src := [4]u8 {55, 150, 139, 255}
+	half\  _src := [4]u8 {71, 116, 173, 128}
 
 	fill_quad :: proc(b: ^canvas2d.Bitmap, x0, y0, x1, y1: int, rgba: [4]u8) {
 		w, h := x1 - x0, y1 - y0

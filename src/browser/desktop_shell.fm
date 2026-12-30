@@ -178,7 +178,11 @@ Desktop_Shell :: struct {
 
 desktop_shell_destroy :: proc() {
 	ui.frame_effects_cancel(&the_app.dsk)
-	desktop.watch_stop(the_app.dsk.watcher)
+	if watcher := the_app.dsk.watcher; watcher != nil {
+		browser_shutdown_work("desktop watcher", proc(data: rawptr) {
+				desktop.watch_stop((^desktop.Watcher)(data))
+			}, watcher, the_app.cfg.shutdown_force_ms)
+	}
 	desktop.status_destroy(&the_app.dsk.status)
 	memory.free(the_app.dsk.failure, context.allocator)
 	the_app.dsk = {}
@@ -188,14 +192,9 @@ desktop_shell_destroy :: proc() {
 desktop_shell_shutdown :: proc(app: ^App) {
 	host.shutdown_step("desktop jobs")
 
-	for app.dsk.jobs > 0 { host.blocking_settle(&app.blocking) }
+	for app.dsk.jobs > 0 { browser_shutdown_settle(app, "desktop jobs") }
 
-	host.shutdown_step("desktop watcher")
-	desktop_shell_destroy() // (the watcher's thread is stopped and joined here)
-	host.shutdown_step("updates_stop")
-	updates_stop(app) // updates.odin: no news after it (before the install it reads goes)
-	host.shutdown_step("setup jobs, uninstall helper")
-	setup_shutdown(app) // setup.odin: its jobs, and the deletion of what this process held
+	desktop_shell_destroy()
 }
 
 @(private = "file")

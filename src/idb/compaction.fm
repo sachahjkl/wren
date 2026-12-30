@@ -10,7 +10,7 @@ time :: #import "std:temporal"
 #import "std:memory"
 #import "std:threads"
 
-CMP_BATCH_BYTES :: 1 << 20 // copied values wait in a batch of this size before they are written
+CMP_BATCH\  _BYTES :: 1 << 20 // copied values wait in a batch of this size before they are written
 CMP_COPY_BUF_BYTES :: 1 << 20 // the buffer that copies the tail of the old journal
 CMP_ABANDON_WAIT_MS :: 20000 // how long an abandoned job is waited for before the old journal is written again
 

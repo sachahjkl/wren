@@ -1,0 +1,277 @@
+#+build linux, darwin
+#module media
+
+#import "std:math"
+#import "std:memory"
+#import "std:slice"
+#import "std:sync"
+#import "std:testing"
+#import "wb:base"
+time :: #import "std:temporal"
+
+@(private = "file", default_calling_convention = "c")
+#foreign _ {
+	opus_multistream_encoder_create :: proc(rate, channels, streams, coupled: i32, mapping: [^]u8, application: i32, error: ^i32) -> rawptr ---
+	opus_multistream_encode_float :: proc(encoder: rawptr, pcm: [^]f32, frames: i32, packet: [^]u8, capacity: i32) -> i32 ---
+	opus_multistream_encoder_destroy :: proc(encoder: rawptr) ---
+}
+
+@(private = "file") TEST_OPUS_RATE :: 48_000
+@(private = "file") TEST_OPUS_CHANNELS :: 4
+// Opus accepts 20 ms frames. An integral number of cycles in those frames lets packets join without a phase jump.
+@(private = "file") TEST_OPUS_PACKET_TIME :: Time(20_000_000)
+@(private = "file") TEST_OPUS_FRAMES :: TEST_OPUS_RATE / 50
+@(private = "file") TEST_OPUS_TONES :: [TEST_OPUS_CHANNELS]f64 {300, 500, 700, 900}
+// Use a nonzero first timestamp, typical libopus lookahead, and a pre-roll larger than the default 80 ms.
+@(private = "file") TEST_OPUS_ORIGIN :: Time(1_000_000_000)
+@(private = "file") TEST_OPUS_SKIP :: 312
+@(private = "file") TEST_OPUS_PREROLL_PACKETS :: 6
+
+@(private = "file")
+test_opus_packets :: proc(t: ^testing.T, packets: [][]u8) -> bool {
+	// Two coupled streams carry four distinct channels.
+	mapping := [TEST_OPUS_CHANNELS]u8 {0, 1, 2, 3}
+	OPUS_APPLICATION_AUDIO :: 2049 // opus_defines.h
+	encoder := opus_multistream_encoder_create(TEST_OPUS_RATE, TEST_OPUS_CHANNELS, 2, 2, raw_data(mapping[:]), OPUS_APPLICATION_AUDIO, nil)
+	if !testing.expect(t, encoder != nil) do return false
+	defer opus_multistream_encoder_destroy(encoder)
+
+	input: [TEST_OPUS_FRAMES * TEST_OPUS_CHANNELS]f32
+	// RFC 7845 family 1 packet ceiling, including framing.
+	packet: [61_440]u8
+
+	for frame in 0..<TEST_OPUS_FRAMES {
+		for tone, channel in TEST_OPUS_TONES {
+			input[frame * TEST_OPUS_CHANNELS + channel] = f32(0.3 * math.sine(math.Turns(tone * f64(frame) / TEST_OPUS_RATE)))
+		}
+	}
+
+	for &bytes in packets {
+		length := opus_multistream_encode_float(encoder, raw_data(input[:]), TEST_OPUS_FRAMES, raw_data(packet[:]), len(packet))
+		if !testing.expect(t, length > 0) do return false
+		bytes = slice.clone(packet[:length], context.temp_allocator) or_else nil
+	}
+
+	return true
+}
+
+@(private = "file")
+test_opus_track :: proc(header: []u8) -> Track {
+	delay := time_from_ticks(TEST_OPUS_SKIP, TEST_OPUS_RATE)
+	return Track {
+		kind = .Audio, codec = .Opus, config = header, sample_rate = TEST_OPUS_RATE, channels = TEST_OPUS_CHANNELS,
+		codec_delay = delay, packet_time_offset = delay, seek_preroll = TEST_OPUS_PREROLL_PACKETS * TEST_OPUS_PACKET_TIME,
+	}
+}
+
+@(private = "file")
+test_opus_append :: proc(store: ^Track_Store, packets: [][]u8, config: u32, origin: Time) {
+	for packet, index in packets {
+		pts := origin + Time(index) * TEST_OPUS_PACKET_TIME
+		sample := Sample {
+			dts = pts, .pts, duration = TEST_OPUS_PACKET_TIME, flags = {.Keyframe}, .config,
+			data = slice.clone(packet, base.process_allocator()) or_else nil,
+		}
+		if index == 0 { sample.flags += { .Stream_Start } }
+		store_append(store, sample)
+	}
+}
+
+// Wait for a generation to drain or for its null output to start.
+@(private = "file")
+test_opus_wait :: proc(p: ^Player, output_running: bool) -> bool {
+	DEADLINE :: 5 * time.Second // Allows slow debug runners; the fixture contains less than half a second of audio.
+	RECHECK :: time.Millisecond // The audio thread does not broadcast the player condition for each output change.
+	start := time.monotonic_now()
+	sync.mutex_lock(&p.mu)
+	defer sync.mutex_unlock(&p.mu)
+
+	for p.error == .None {
+		if output_running ?p.a_running: p.a_eos && p.a_done_gen == p.seek_gen do return true
+		left := DEADLINE - time.monotonic_since(start)
+		if left <= 0 do break
+		sync.cond_wait_with_timeout(&p.cv, &p.mu, min(left, RECHECK))
+	}
+
+	return false
+}
+
+@(private = "file")
+test_opus_read :: proc(t: ^testing.T, p: ^Player, capture: ^Audio_Capture, output: []f32) -> bool {
+	if !test_opus_wait(p, false) { testing.fail_now(t, player_debug(p)); return false }
+	player_play(p)
+	player_tick(p)
+	if !test_opus_wait(p, true) { testing.fail_now(t, player_debug(p)); return false }
+	frames         := len(output) / TEST_OPUS_CHANNELS
+	channels, read := audio_capture_read(capture, output, frames, TEST_OPUS_RATE)
+	return testing.expect_value(t, channels, TEST_OPUS_CHANNELS) && testing.expect_value(t, read, frames)
+}
+
+@(private = "file")
+test_opus_reference :: proc(t: ^testing.T, track: Track, packets: [][]u8, stream_start: bool) -> Audio_Block {
+	decoder := backend_audio_decoder(track, stream_start)
+	if !testing.expect(t, decoder != nil) do return {}
+	defer decoder.destroy(decoder)
+	block: Audio_Block
+
+	for packet in packets {
+		audio_block_destroy(&block)
+		block   = {}
+		sample := Sample {data = packet}
+		if !testing.expect(t, decoder.push(decoder, &sample)) do return {}
+		if !testing.expect_value(t, decoder.pull(decoder, &block), Pull_Result.Frame) do return {}
+	}
+
+	return block
+}
+
+@(private = "file")
+test_opus_match :: proc(t: ^testing.T, output: []f32, reference: Audio_Block, skip: int) {
+	frames := len(output) / TEST_OPUS_CHANNELS
+	if !testing.expect(t, reference.frames >= skip + frames) do return
+
+	for channel in 0..<TEST_OPUS_CHANNELS {
+		for frame in 0..<frames {
+			if output[channel * frames + frame] != reference.samples[(skip + frame) * TEST_OPUS_CHANNELS + channel] {
+				testing.fail_now(t, "tap PCM differs from the decoded channel at the expected sample")
+			}
+		}
+	}
+}
+
+@(test)
+opus_player_seek_and_rewind_capture :: proc(t: ^testing.T) {
+	// The null backend never opens a device. Leave this test inert outside the headless test runner.
+	if !audio_output_silenced() do return
+	// OpusHead v1: quad, 312 pre-skip, 48 kHz, zero gain, mapping family 1, two coupled streams.
+	header := u8.['O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, TEST_OPUS_CHANNELS, 0x38, 0x01, 0x80, 0xbb, 0, 0, 0, 0, 1, 2, 2, 0, 1, 2, 3]
+	track  := test_opus_track(header)
+	// Seek past the required lead-in; keep enough packets after the target to drain normally.
+	TARGET_PACKET :: TEST_OPUS_PREROLL_PACKETS + 2
+	packets: [TARGET_PACKET + 2][]u8
+	if !test_opus_packets(t, packets) do return
+	store := store_create()
+	defer store_release(store)
+	store_set_config(store, 1, track)
+	capture := audio_capture_create(TEST_OPUS_CHANNELS)
+	defer audio_capture_release(capture)
+	p := player_create(nil, store, PLAYER_SETTINGS_DEFAULT, nil, nil)
+	defer {
+		player_destroy(p)
+		testing.expect(t, players_settle(5 * time.Second))
+	}
+	player_set_capture(p, capture)
+
+	// Seek before providing any packets. The first decoder must start at the actual pre-roll packet.
+	target := TEST_OPUS_ORIGIN + TARGET_PACKET * TEST_OPUS_PACKET_TIME - track.packet_time_offset
+	player_seek(p, target)
+	test_opus_append(store, packets, 1, TEST_OPUS_ORIGIN)
+	player_set_source_ended(p, true)
+	// Compare half a packet, enough to distinguish all four tones.
+	output: [TEST_OPUS_FRAMES / 2 * TEST_OPUS_CHANNELS]f32
+	if !test_opus_read(t, p, capture, output) do return
+	reference := test_opus_reference(t, track, packets[TARGET_PACKET - TEST_OPUS_PREROLL_PACKETS:][:TEST_OPUS_PREROLL_PACKETS + 1], false)
+	defer audio_block_destroy(&reference)
+	test_opus_match(t, output, reference, 0)
+
+	// Rewind to the packet with a nonzero origin. Its first output starts after exactly 312 frames.
+	player_pause(p)
+	player_seek(p, 0)
+	if !test_opus_read(t, p, capture, output) do return
+	first := test_opus_reference(t, track, packets[:1], false)
+	defer audio_block_destroy(&first)
+	test_opus_match(t, output, first, TEST_OPUS_SKIP)
+
+	// If eviction removes the lead-in as well as the stream start, keep the first available packet intact.
+	player_pause(p)
+	_ = store_remove(store, 0, target + track.packet_time_offset)
+	player_seek(p, target)
+	if !test_opus_read(t, p, capture, output) do return
+	after_eviction := test_opus_reference(t, track, packets[TARGET_PACKET:][:1], false)
+	defer audio_block_destroy(&after_eviction)
+	test_opus_match(t, output, after_eviction, 0)
+}
+
+@(test)
+opus_player_start_and_swap_capture :: proc(t: ^testing.T) {
+	if !audio_output_silenced() do return
+	header  := u8.['O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, TEST_OPUS_CHANNELS, 0x38, 0x01, 0x80, 0xbb, 0, 0, 0, 0, 1, 2, 2, 0, 1, 2, 3]
+	swapped := header
+	// Swap left and right at the end of the channel map, keeping the capture format constant.
+	swapped[len(swapped) - TEST_OPUS_CHANNELS]     = 1
+	swapped[len(swapped) - TEST_OPUS_CHANNELS + 1] = 0
+	track, next := test_opus_track(header), test_opus_track(swapped)
+	packets: [1][]u8
+	if !test_opus_packets(t, packets) do return
+	store := store_create()
+	defer store_release(store)
+	store_set_config(store, 1, track)
+	store_set_config(store, 2, next)
+	capture := audio_capture_create(TEST_OPUS_CHANNELS)
+	defer audio_capture_release(capture)
+	p := player_create(nil, store, PLAYER_SETTINGS_DEFAULT, nil, nil)
+	defer {
+		player_destroy(p)
+		testing.expect(t, players_settle(5 * time.Second))
+	}
+	player_set_capture(p, capture)
+
+	test_opus_append(store, packets, 1, TEST_OPUS_ORIGIN)
+	// The first audible sample of the new stream starts just after the previous packet's end.
+	test_opus_append(store, packets, 2, TEST_OPUS_ORIGIN + TEST_OPUS_PACKET_TIME - track.packet_time_offset)
+	player_set_source_ended(p, true)
+
+	AUDIBLE_FRAMES :: TEST_OPUS_FRAMES - TEST_OPUS_SKIP
+	output: [2 * AUDIBLE_FRAMES * TEST_OPUS_CHANNELS]f32
+	if !test_opus_read(t, p, capture, output) do return
+
+	for config, index in ([2]Track { track, next }) {
+		reference := test_opus_reference(t, config, packets, false)
+		defer audio_block_destroy(&reference)
+		if !testing.expect_value(t, reference.frames, TEST_OPUS_FRAMES) do return
+
+		for channel in 0..<TEST_OPUS_CHANNELS {
+			for frame in 0..<AUDIBLE_FRAMES {
+				if output[(channel * 2 + index) * AUDIBLE_FRAMES + frame] != reference.samples[(TEST_OPUS_SKIP + frame) * TEST_OPUS_CHANNELS + channel] {
+					testing.fail_now(t, "tap PCM does not match the track at the swap")
+				}
+			}
+		}
+	}
+}
+
+@(test)
+opus_webcodecs_config_path :: proc(t: ^testing.T) {
+	// WebCodecs opens the backend without a seek flag. Try its description and raw Opus forms.
+	data := fixture("tone_opus.webm")
+	defer memory.free(data, context.allocator)
+	if !testing.expect(t, len(data) > 0) do return
+	parsed: Collected
+	defer collected_free(&parsed)
+	if !testing.expect_value(t, parse_webm(data, 0, &parsed), Parse_Error.None) do return
+	if !testing.expect(t, parsed.tracks.count == 1 && parsed.samples.count == 1 && parsed.samples.data[0].count > 0) do return
+	track     := parsed.tracks.data[0]
+	packet    := parsed.samples.data[0].data[0]
+	packet.pts = TEST_OPUS_ORIGIN
+	if !testing.expect_value(t, track.channels, 2) do return
+	frames  := int(i64(packet.duration) * TEST_OPUS_RATE / NS_PER_S)
+	skipped := int((i64(track.codec_delay) * TEST_OPUS_RATE + NS_PER_S / 2) / NS_PER_S)
+
+	for description in ([2][]u8 { track.config, nil }) {
+		config       := track
+		config.config = description
+		config.codec_delay = 0 // The WebCodecs track carries no container delay.
+		decoder := backend_audio_decoder(config)
+		if !testing.expect(t, decoder != nil) do return
+		defer decoder.destroy(decoder)
+		if !testing.expect(t, decoder.push(decoder, &packet)) do return
+		block: Audio_Block
+		defer audio_block_destroy(&block)
+		if !testing.expect_value(t, decoder.pull(decoder, &block), Pull_Result.Frame) do return
+		testing.expect_value(t, block.channels, 2)
+		testing.expect_value(t, block.rate, TEST_OPUS_RATE)
+		adjustment := len(description) > 0 ?skipped: 0
+		testing.expect_value(t, block.frames, frames - adjustment)
+		testing.expect_value(t, block.pts, packet.pts + time_from_ticks(i64(adjustment), TEST_OPUS_RATE))
+	}
+}

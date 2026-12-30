@@ -494,9 +494,9 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 	// the display list can be spliced only when nothing but the content of some inline contexts changed
 	icb        := doc_port(l, input.viewport) // (the page's bars may have come or gone since: bars_settle)
 	vp_changed := l.icb != icb
-	images_changed := input.images_generation != l.inc.images_gen
-	fonts_changed  := input.fonts_generation != l.inc.fonts_gen
-	pass.segs_ok    = layout_changes == 0 && !fonts_changed
+	images\ _changed := input.images_generation != l.inc.images_gen
+	fonts\  _changed := input.fonts_generation != l.inc.fonts_gen
+	pass.segs_ok      = layout_changes == 0 && !fonts_changed
 	cand: collections.Map(i32, Splice_Root)
 	if set.inc_splice && plans.count == 0 && layout_changes == 0 && dirty.count == 0 && !vp_changed &&
 	!images_changed && !fonts_changed {

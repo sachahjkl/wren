@@ -250,9 +250,9 @@ document_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 		if cur := page.session_current(&d.session); d.root != nil && cur != nil && !same_but_fragment(cur.url, r.url) { page.session_replace(&d.session, r.url, set_state = false) }
 		d.page = kept != nil ?kept: page.page_create(&e.loop, &e.loader, &e.settings, d.shown, r.url, console_sink, d)
 		connect(d)
-		csp_h := http.get_all(r.headers, "content-security-policy")
-		ro_h  := http.get_all(r.headers, "content-security-policy-report-only")
-		rp, _ := http.get_header(r.headers, "referrer-policy")
+		csp\ _h := http.get_all(r.headers, "content-security-policy")
+		ro\  _h := http.get_all(r.headers, "content-security-policy-report-only")
+		rp, _   := http.get_header(r.headers, "referrer-policy")
 		page.apply_response_headers(d.page, csp_h, ro_h, rp)
 		page.apply_isolation_headers(d.page, r.headers)
 	case .Done:

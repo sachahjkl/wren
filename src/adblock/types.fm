@@ -100,16 +100,16 @@ Filter_Flags :: bit_set[Filter_Flag; u16]
 
 // The compiled form of a network filter (28 bytes).
 Filter :: struct {
-	pat_off:  u32, // pattern in the string pool
-	pat_len:  u16,
-	flags:    Filter_Flags,
-	types:    Resource_Set,
-	methods:  Method_Set, // 0 = any
-	list:     u8, // the source (list) it came from
-	src_off:  u32, // `domain=` / `from=` list (domain_list), 0 = none
-	to_off:   u32, // `to=` / `denyallow=` list, 0 = none
-	arg_off:  u32, // redirect resource / csp / removeparam / header argument (pool, NUL terminated), 0 = none
-	text_off: u32, // where the line starts in its source text
+	pat_off:    u32, // pattern in the string pool
+	pat_len:    u16,
+	flags:      Filter_Flags,
+	types:      Resource_Set,
+	methods:    Method_Set, // 0 = any
+	list:       u8, // the source (list) it came from
+	src\  _off: u32, // `domain=` / `from=` list (domain_list), 0 = none
+	to\   _off: u32, // `to=` / `denyallow=` list, 0 = none
+	arg\  _off: u32, // redirect resource / csp / removeparam / header argument (pool, NUL terminated), 0 = none
+	text\ _off: u32, // where the line starts in its source text
 }
 
 // Where a filter lives, for the logger: the list it came from and where its text starts in it.

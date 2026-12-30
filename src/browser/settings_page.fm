@@ -25,8 +25,8 @@ desktop :: #import "trame:desktop"
 
 // The settings opened on the toolkit's pages (show_settings): about:wren's links, the message after an update.
 SETTINGS_WHATS_NEW_URL :: SETTINGS_URL + "#" + prefs_page.CHANGELOG_PAGE
-SETTINGS_INSTALL_URL :: SETTINGS_URL + "#" + prefs_page.INSTALL_PAGE
-SETTINGS_UPDATES_URL :: SETTINGS_URL + "#system" // (the updater's state is under update.auto, on the System page)
+SETTINGS_INSTALL\ _URL :: SETTINGS_URL + "#" + prefs_page.INSTALL_PAGE
+SETTINGS_UPDATES\ _URL :: SETTINGS_URL + "#system" // (the updater's state is under update.auto, on the System page)
 
 // Wren's changelog, as released (wrentool's release writes it): the What's new page reads it in the program.
 CHANGELOG_TEXT :: #load("../../CHANGELOG.md", string)
@@ -103,7 +103,7 @@ settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
 	_, _, prefs_file := profile_paths(app)
 	return {
 		user = app,
-		task = browser_settings_task, page_lead = tab_settings_lead, row_pad = 0.34,
+		task = browser_settings_task, page_lead = browser_settings_lead, row_pad = 0.34,
 		.pages,
 		icon_font = app.lucide, search_icon = lucide.SEARCH, reset_icon = lucide.ROTATE_CCW,
 		file    = app.cfg.persist_profile ?prefs_file: "", // (a profile that is not kept has no file)
@@ -121,6 +121,18 @@ settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
 		// (the window the page is built in: its renderer is every window's, its frames its own)
 		diagnostics = settings_diagnostics(app),
 	}
+}
+
+@(private = "file")
+browser_settings_lead :: proc(user: rawptr, category: string, em: f32) {
+	app := (^App)(user)
+	if category == prefs_page.INSTALL_PAGE && window_is_front(app) && !prefs_page.install_open_now(&app.install) {
+		w := active_window(app)
+		if !w.closing && app.install.state != w.ui {
+			_ = prefs_page.install_rebind(&app.install, w.ui)
+		}
+	}
+	tab_settings_lead(user, category, em)
 }
 
 // What the Diagnostics page reads: Wren's renderer, the window being built and its frame ring (main.odin frame).

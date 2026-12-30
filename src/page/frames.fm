@@ -55,7 +55,7 @@ FRAME_TEXT_DOCUMENT_MAX_BYTES :: 1 << 20
 // How much of a frame's URL prefixes its console messages.
 FRAME_CONSOLE_URL_MAX :: 120
 FRAME_SRCDOC_URL :: "about:srcdoc"
-HTTP_NO_CONTENT :: 204 // a navigation's response of these: no document comes of it, the frame keeps the one it has
+HTTP_NO\  _CONTENT :: 204 // a navigation's response of these: no document comes of it, the frame keeps the one it has
 HTTP_RESET_CONTENT :: 205
 
 // What the embedder (the shell) does with nested documents. All optional.
@@ -743,10 +743,10 @@ frame_fetch_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 		}
 		c := frame_install_page(n, href, .Own, l.commit)
 		if c == nil do return
-		l.page = c
-		csp_h := http.get_all(r.headers, "content-security-policy")
-		ro_h  := http.get_all(r.headers, "content-security-policy-report-only")
-		rp, _ := http.get_header(r.headers, "referrer-policy")
+		l.page   = c
+		csp\ _h := http.get_all(r.headers, "content-security-policy")
+		ro\  _h := http.get_all(r.headers, "content-security-policy-report-only")
+		rp, _   := http.get_header(r.headers, "referrer-policy")
 		apply_response_headers(c, csp_h, ro_h, rp)
 		if required == .Enforced { frame_enforce_required_csp(n, c) }
 		apply_isolation_headers(c, r.headers, n.parent)

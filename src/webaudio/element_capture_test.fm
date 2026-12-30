@@ -1,0 +1,69 @@
+#module webaudio
+
+#import "std:testing"
+#import "wb:media"
+
+@(test)
+media_capture_splitter_keeps_decoder_channels :: proc(t: ^testing.T) {
+	// One distinct level per decoded channel exposes any mix, duplication or reordering.
+	levels := f32.[0.125, -0.25, 0.5, -0.75]
+
+	for channels in int.[1, 2, len(levels)] {
+		g := graph_new(RATE, len(levels), true)
+		defer graph_destroy(g)
+		element  := node_create(g, .Element_Source)
+		splitter := node_create(g, .Splitter, f64(len(levels)))
+		merger   := node_create(g, .Merger, f64(len(levels)))
+		testing.expect(t, connect(g, element, 0, splitter, 0))
+
+		for channel in 0..<len(levels) {
+			testing.expect(t, connect(g, splitter, channel, merger, channel))
+		}
+
+		testing.expect(t, connect(g, merger, 0, DESTINATION_ID, 0))
+
+		capture := element_capture_retain(g, element)
+		if !testing.expect(t, capture != nil) do return
+		defer media.audio_capture_release(capture)
+		source: [RENDER_QUANTUM * len(levels)]f32
+
+		for frame in 0..<RENDER_QUANTUM { copy(source[frame * channels:][:channels], levels[:channels]) }
+
+		media.audio_capture_write(capture, capture.epoch.load(.Acquire), source[:RENDER_QUANTUM * channels],
+			channels, int(RATE), 0, RENDER_QUANTUM, 1)
+		render_quantum(g)
+		testing.expect(t, g.output.silent)
+		testing.expect_value(t, node_of(g, element).outputs[0].channels, channels)
+
+		capture.playing.store(true, .Release)
+		render_quantum(g)
+
+		for channel in 0..<len(levels) {
+			expected := channel < channels ?levels[channel]: 0
+
+			for sample in bus_ch(&g.output, channel) {
+				if !testing.expect_value(t, sample, expected) do return
+			}
+		}
+	}
+}
+
+@(test)
+media_capture_cannot_target_a_recycled_node :: proc(t: ^testing.T) {
+	g := graph_new(RATE, 1, true)
+	defer graph_destroy(g)
+	first   := node_create(g, .Element_Source)
+	capture := element_capture_retain(g, first)
+	if !testing.expect(t, capture != nil) do return
+	defer media.audio_capture_release(capture)
+	node_release(g, first)
+	render_quantum(g)
+	second := node_create(g, .Element_Source)
+	testing.expect_value(t, first, second)
+	testing.expect(t, !capture.listening.load(.Acquire))
+	testing.expect(t, connect(g, second, 0, DESTINATION_ID, 0))
+	media.audio_capture_write(capture, capture.epoch.load(.Acquire), [1]f32 {1} [:], 1, int(RATE), 0, 1, 1)
+	capture.playing.store(true, .Release)
+	render_quantum(g)
+	testing.expect(t, g.output.silent)
+}

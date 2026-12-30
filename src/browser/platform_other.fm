@@ -13,6 +13,7 @@
 #import "wb:base"
 #import "wb:fetch"
 #import "wb:forms"
+#import "wb:host"
 #import "wb:page"
 #import "wb:style"
 desktop :: #import "trame:desktop"
@@ -32,107 +33,66 @@ app_commands_attach :: proc(_: ^App, _: ^platform.Window) {}
 
 app_commands_destroy :: proc(_: ^App) {}
 
-// ======== appearance_other section ========
-// Off Windows the desktop's look comes from the toolkit's neutral light/dark preference (the XDG Settings portal, else
-// the GTK settings): the apps theme is known, the accent and selection colors are left unknown so pages fall back to
-// the browser's own palette (a later chantier when the platform layer reports them). watch_color_scheme fires the UI
-// restyle when the scheme changes live. appearance_windows.odin is the Windows counterpart; appearance.odin shares the
-// read-once-and-restyle logic.
-
-// Nothing of the App's: the toolkit's watch has one callback, run on the thread of the loop that pumps the bus (App.look_watch is Windows').
-Look_Watch :: struct {}
+// Trame supplies the system color scheme. Page accents and selection colors use the browser's defaults.
+#if target.OS == .Darwin || target.OS == .Linux {
+	Look_Watch :: Appearance_Serial
+} else {
+	Look_Watch :: struct {}
+}
 
 read_os_appearance :: proc() -> style.Os_Appearance {
-	a := style.Os_Appearance {known = true}
-	#if target.OS == .Linux {
-		a.dark = platform.dark_mode_preferred()
-	}
-	// accent and highlight are not reported by the platform layer here: has_accent / has_highlight stay false, so
-	// page.color.accent `system` and the selection colors use the browser's defaults.
-	return a
-}
-
-appearance_watch_start :: proc(_: ^App) {
-	#if target.OS == .Linux {
-		// the callback runs on the UI thread's bus pump (the toolkit folds the portal socket into the window loop), so
-		// it posts the restyle the same way the Windows watch thread does.
-		platform.watch_color_scheme(proc(dark: bool) { appearance_post(the_app) })
+	#if target.OS == .Darwin {
+		return {known = true, dark = platform.dark_mode_cached()}
+	} else #if target.OS == .Linux {
+		return {known = true, dark = platform.dark_mode_preferred()}
+	} else {
+		return {known = true}
 	}
 }
 
-appearance_watch_stop :: proc(_: ^App) {}
+appearance_watch_start :: proc(app: ^App) {
+	#if target.OS == .Darwin {
+		app.look_watch = {active = true, serial = platform.color_scheme_serial_cached()}
+	} else #if target.OS == .Linux {
+		app.look_watch = {active = true, serial = platform.color_scheme_serial_cached()}
+		// The bus pump has already published the new value. Apply it after the pump.
+		platform.watch_color_scheme(proc(_: bool) {
+				if app := the_app; app != nil {
+					host.post(&app.loop, proc(data: rawptr) {
+							app := (^App)(data)
+							appearance_serial_refresh(app, &app.look_watch, platform.color_scheme_serial_cached(),
+								{known = true, dark = platform.dark_mode_cached()})
+						}, app)
+				}
+			})
+	}
+}
+
+appearance_watch_stop :: proc(app: ^App) {
+	#if target.OS == .Darwin || target.OS == .Linux { app.look_watch = {} }
+	#if target.OS == .Linux { _ = platform.watch_color_scheme(nil) }
+}
+
+#if target.OS == .Darwin {
+	appearance_after_windows :: proc(app: ^App) {
+		appearance_serial_refresh(app, &app.look_watch, platform.color_scheme_serial_cached(),
+			{known = true, dark = platform.dark_mode_cached()})
+	}
+}
 
 // ======== console_launcher_other section ========
 // No console launcher off Windows: a terminal runs the executable itself.
 console_launcher :: proc() -> []byte { return nil }
 
-// ======== crash_recovery_other section ========
-// The process queries the crash-recovery markers use, off Windows (crash_recovery_windows.odin has the Windows ones).
-// Linux reads /proc: whether a pid runs (its directory exists) and when it began, converted to the same FILETIME scale
-// (100 ns since 1601) the markers compare, so the marker format and the
-// comparison stay identical to Windows. On a non-Linux POSIX system without /proc the start time is unknown (0), which
-// marker_process_alive treats as "do not use the creation time to tell a reused pid apart" — it still reports liveness.
+// The marker uses Windows FILETIME units on every system.
+@(private) FILETIME_UNIX_EPOCH_100NS :: 116_444_736_000_000_000
+@(private) FILETIME_TICK_NS :: 100
 
-@(private = "file") CLK_TCK :: 100 // Linux USER_HZ, as base/process_times_other.odin
-@(private = "file") FILETIME_UNIX_EPOCH_100NS :: 116_444_736_000_000_000
-@(private = "file") BTIME_KEY :: "btime " // /proc/stat's line of the boot time
-@(private = "file") NS_PER_S :: 1_000_000_000
+#if target.OS != .Linux && target.OS != .Darwin {
+	current_pid :: proc() -> u32 { return 0 }
 
-current_pid :: proc() -> u32 {
-	#if target.OS == .Linux {
-		if data, err := os.read_entire_file("/proc/self/stat", context.temp_allocator); err == .None {
-			s := string(data)
-			if sp := strings.index_byte(s, ' '); sp > 0 {
-				if n, ok := strconv.parse_int(s[:sp]); ok { return u32(n) }
-			}
-		}
-	}
-	return 0
-}
-
-process_created :: proc(pid: u32) -> (created: u64, alive: bool) {
-	#if target.OS == .Linux {
-		stat_path := fmt.temp("/proc/{}/stat", pid)
-		data, err := os.read_entire_file(stat_path, context.temp_allocator)
-		if err != .None do return 0, false // no such process
-		alive  = true
-		s     := string(data)
-		close := strings.last_index_byte(s, ')') // the comm field may hold spaces inside parentheses
-		if close < 0 do return 0, true
-		fields := (strings.fields(strings.trim_left_space(s[close + 1:]), context.temp_allocator) or_else nil)
-		// after the comm, field 22 (1-based) is starttime in ticks since boot: index 19 here (state is index 0)
-		if len(fields) <= 19 do return 0, true
-		start_ticks, ok := strconv.parse_i64(fields[19])
-		if !ok do return 0, true
-		boot_unix_ns, bok := boot_time_unix_ns()
-		if !bok do return 0, true
-		start_unix_ns := boot_unix_ns + start_ticks * NS_PER_S / CLK_TCK
-		created        = u64(start_unix_ns / 100 + FILETIME_UNIX_EPOCH_100NS)
-		return created, true
-	} else {
-		// no /proc: liveness is unknown; report "not alive" so a stale marker is treated as an abnormal end (a crash),
-		// which is the safe default (recovery offered) rather than silently ignoring a possibly crashed session.
-		return 0, false
-	}
-}
-
-// When the system started, ns since 1970: /proc/stat's btime, whole seconds and the same for every reading of a boot. (Not now less
-// /proc/uptime: two readings of that differ by the time between them and uptime's hundredths, so a process's creation time
-// read by another process never equalled the one its marker wrote, and a second start of a profile took the Wren running on it
-// for a crash: it opened its tabs again and took over its files.)
-@(private = "file")
-boot_time_unix_ns :: proc() -> (i64, bool) {
-	data, err := os.read_entire_file("/proc/stat", context.temp_allocator)
-	if err != .None do return 0, false
-	rest := string(data)
-
-	for line in strings.lines_iterator(&rest) {
-		if !strings.has_prefix(line, BTIME_KEY) do continue
-		s := strconv.parse_i64(strings.trim_space(line[len(BTIME_KEY):])) or_return
-		return s * NS_PER_S, true
-	}
-
-	return 0, false
+	// Recover when the system has no process identity query.
+	process_created :: proc(_: u32) -> (created: u64, alive: bool) { return 0, false }
 }
 
 // ======== date_display_other section ========
@@ -333,22 +293,24 @@ local_path_url :: proc(input: string, allocator: Allocator = context.temp_alloca
 // The address given on the command line: a relative path that names an existing file or folder (`wren demos`,
 // `wren page.html`) is taken from the current folder, as other browsers do; anything else is an address. A leading
 // scheme (`https:`, `about:`) is left alone; a bare path is resolved against the working directory.
-command_line_address :: proc(arg: string) -> string {
+command_line_address :: proc(arg: string, allocator: Allocator = context.temp_allocator) -> string {
 	s := strings.trim_space(arg)
-	if s == "" do return s
+	if s == "" || strings.contains_rune(s, 0) do return ""
+	if address, is_path := local_path_url(s, allocator); is_path do return address
 	// a scheme like `https:` or `about:` is an address; a Windows-style drive is not meaningful here, so `:` alone does
 	// not disqualify a POSIX path (a file may contain a colon), but a real scheme prefix before any slash does.
 	if i := strings.index_byte(s, ':'); i > 0 {
 		slash := strings.index_byte(s, '/')
-		if slash < 0 || slash > i do return s // scheme: ... (no '/' before the ':')
+		if slash < 0 || slash > i { return strings.clone(s, allocator) or_else "" }
 	}
-	if !os.exists(s) do return s
+	if !os.exists(s) { return strings.clone(s, allocator) or_else "" }
 	full := s
 	if !strings.has_prefix(s, "/") {
-		cwd, _ := os.working_directory(context.temp_allocator)
-		if cwd != "" { full = (strings.concatenate([]string { strings.trim_right(cwd, "/"), "/", s }, context.temp_allocator) or_else "") }
+		cwd, error := os.working_directory(context.temp_allocator)
+		if error != .None || cwd == "" do return ""
+		full = strings.concatenate([]string { strings.trim_right(cwd, "/"), "/", s }, context.temp_allocator) or { return "" }
 	}
-	return fetch.file_url_from_path(full, false, context.temp_allocator)
+	return fetch.file_url_from_path(full, false, allocator)
 }
 
 // $HOME, without a final separator ("" when unknown).
@@ -464,16 +426,6 @@ window_native_raise_handed :: proc(w: ^platform.Window, token: string) { platfor
 window_native_show_no_activate :: proc(w: ^platform.Window) { platform.show_window(w) }
 
 window_native_minimize_no_activate :: proc(w: ^platform.Window) { platform.minimize(w) }
-
-// The state a headless window says it is in (window_apply, remote_methods.odin): the toolkit's window here keeps it in show.
-window_emulated_state :: proc(w: ^platform.Window, state: string) {
-	switch state {
-	case "normal": w.show = .Normal
-	case "minimized": w.show = .Minimized
-	case "maximized": w.show = .Maximized
-	case "fullscreen": w.show = .Fullscreen
-	}
-}
 
 // ======== selection_colors_other section ========
 // The default text-selection colors off Windows (selection_colors_windows.odin uses the system highlight). The toolkit

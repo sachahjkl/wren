@@ -1,0 +1,8 @@
+#+build !darwin
+#module browser
+
+@(private)
+finder_set_owner :: proc(_: ^Browser_Window, _: bool) {}
+
+@(private)
+finder_restore_minimized :: proc(_: ^App, _: ^Browser_Window) -> bool { return false }

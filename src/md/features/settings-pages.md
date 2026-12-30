@@ -21,6 +21,8 @@ is gone.
   `update.auto` on updates by itself; any other waits for Check now.
 - **The modal opens in a build of the front window** (`Setup_State.asked`): `setup.open` needs the `ui.Views` of the
   window being built, and a command or a second start's `--setup` runs outside any build.
+- **Setup has one owner.** Only that State collects worker results. If the owner closes while another browser
+  window stays, the controller and its results move to the remaining State before the old State closes.
 - **One restart path, `App.relaunch`.** The installed copy that Setup asks to open and the program an update put in
   place both start after `instance_release`: started earlier, they would find this Wren on the profile and hand over to
   it. Wren's old Setup never started the installed copy.

@@ -1,0 +1,332 @@
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:strings"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:fetch"
+#import "wb:forms"
+#import "wb:host"
+#import "wb:page"
+
+@(private)
+File_Drop :: struct {
+	app:    ^App,
+	pool:   ^host.Blocking_Pool,
+	window: int,
+	target_window: ^platform.Window,
+	tab:        u64,
+	navigation: u64,
+	navigation_started: i64,
+	store:      u64,
+	offer:      u64,
+	batch:      platform.Drop_Batch,
+	prepared:   ^page.Dropped_Files,
+	input:      base.Handle,
+	accept:     string,
+	file_limit: int,
+	previous:   ^forms.File_Selection,
+	selection:  ^forms.File_Selection,
+	same_selection: bool,
+	addresses:      strings.Builder,
+	boundaries:     []int,
+	cancelled:      Atomic(bool),
+	ready:      bool,
+	open_here:  bool,
+	keep_first: bool,
+	next:       int,
+	next_open:  ^File_Drop,
+}
+
+@(private)
+file_drop_free :: proc(data: rawptr) {
+	job := (^File_Drop)(data)
+	platform.drop_batch_destroy(&job.batch)
+	page.dropped_files_destroy(job.prepared)
+	forms.file_selection_release(job.previous)
+	forms.file_selection_release(job.selection)
+	memory.free(job.accept, base.process_allocator())
+
+	strings.destroy(&job.addresses)
+	memory.free(job.boundaries, base.process_allocator())
+	memory.free(job, base.process_allocator())
+}
+
+@(private)
+file_drop_cancel :: proc(app: ^App) {
+	job := app.dnd.pending
+	if job == nil do return
+	app.dnd.pending = nil
+	job.cancelled.store(true, .Release)
+	if job.ready { file_drop_free(job) }
+}
+
+@(private)
+file_drop_stop :: proc(app: ^App) {
+	file_drop_cancel(app)
+
+	for app.dnd.open_head != nil { file_drop_pop_open(app) }
+}
+
+@(private)
+file_drop_prepare :: proc(data: rawptr) {
+	job       := (^File_Drop)(data)
+	allocator := base.process_allocator()
+	defer platform.drop_batch_destroy(&job.batch)
+	paths := collections.to_slice(&job.batch.data.files)
+	if job.store != 0 {
+		job.prepared = page.dropped_files_prepare(paths, &job.cancelled)
+		if job.prepared == nil do return
+	}
+	if job.cancelled.load(.Acquire) do return
+	// Each URL ends where the next one starts. The last boundary is the buffer length.
+	boundaries   := memory.make_slice(int, len(paths) + 1, allocator) or { return }
+	job.addresses = strings.builder_make(0, allocator)
+
+	for path, index in paths {
+		if job.cancelled.load(.Acquire) { memory.free(boundaries, allocator); return }
+		address      := fetch.file_url_from_path(path, false, context.temp_allocator)
+		written, err := strings.builder_write_string(&job.addresses, address)
+		if err != .None || written != len(address) || written == 0 { memory.free(boundaries, allocator); return }
+		boundaries[index + 1] = strings.builder_len(&job.addresses)
+		memory.free_all(context.temp_allocator)
+	}
+
+	job.boundaries = boundaries
+}
+
+@(private)
+file_drop_window :: proc(job: ^File_Drop) -> ^Browser_Window {
+	app := job.app
+	if job.window == app.bare.id && app.bare.win != nil do return &app.bare
+	return window_by_id(app, job.window)
+}
+
+@(private)
+file_drop_ready :: proc(data: rawptr) {
+	job := (^File_Drop)(data)
+	if job.app.dnd.pending != job { file_drop_free(job); return }
+	job.ready = true
+	wnd      := file_drop_window(job)
+	if wnd == nil || wnd.win != job.target_window || !file_drop_target_live(wnd) {
+		if job.store != 0 { file_drop_end_external(job) }
+		file_drop_cancel(job.app)
+		return
+	}
+	window_invalidate(wnd, .Input)
+}
+
+@(private)
+file_drop_discard :: proc(data: rawptr) {
+	job := (^File_Drop)(data)
+	if job.app.dnd.pending == job {
+		job.app.dnd.pending = nil
+		if job.store != 0 { file_drop_end_external(job) }
+	}
+	file_drop_free(job)
+}
+
+@(private)
+file_drop_submit :: proc(app: ^App, wnd: ^Browser_Window, tab: ^Tab, batch: ^platform.Drop_Batch, store: u64, open_here, keep_first: bool) {
+	file_drop_cancel(app)
+	job := memory.new(File_Drop, base.process_allocator()) or { return }
+	job.app, job.window, job.store, job.open_here, job.keep_first = app, wnd.id, store, open_here, keep_first
+	job.target_window = wnd.win
+	job.pool = &app.blocking
+	if tab != nil {
+		job.tab = tab.id
+		job.navigation_started = tab.nav_state.started
+		if tab.nav != nil { job.navigation = tab.nav.id }
+	}
+	job.offer, job.batch = batch.data.offer, batch^
+	batch^ = {}
+	app.dnd.pending = job
+	host.run_blocking(job.pool, file_drop_prepare, file_drop_ready, job, file_drop_discard)
+}
+
+@(private)
+file_drop_release_payload :: proc(app: ^App, batch: ^platform.Drop_Batch) {
+	if batch.data.offer == 0 do return
+	// Trame packs all received paths together. Only private formats have per-item allocations.
+	if batch.data.custom.count == 0 { platform.drop_batch_destroy(batch); return }
+	job      := memory.new(File_Drop, base.process_allocator()) or { platform.drop_batch_destroy(batch); return }
+	job.batch = batch^
+	batch^    = {}
+	host.run_blocking(&app.blocking, file_drop_free, nil, job, file_drop_free)
+}
+
+// A listener can install another session while the shell still tracks the old offer.
+@(private)
+file_drop_end_external :: proc(job: ^File_Drop) {
+	app := job.app
+	if app.dnd.ext_window != job.target_window || app.dnd.ext_offer != job.offer || app.dnd.ext_store != job.store do return
+	end_external(app)
+}
+
+@(private)
+file_drop_input_prepare :: proc(data: rawptr) {
+	job := (^File_Drop)(data)
+	job.selection = page.prepare_drop_file_selection(job.prepared, job.accept, job.file_limit, &job.cancelled)
+	if !job.cancelled.load(.Acquire) { job.same_selection = forms.file_selection_equal(job.previous, job.selection) }
+}
+
+@(private)
+file_drop_input_compare :: proc(data: rawptr) {
+	job := (^File_Drop)(data)
+	if !job.cancelled.load(.Acquire) { job.same_selection = forms.file_selection_equal(job.previous, job.selection) }
+}
+
+@(private)
+file_drop_input_submit :: proc(job: ^File_Drop, previous: ^forms.File_Selection, work: host.Task_Proc) {
+	forms.file_selection_release(job.previous)
+	job.previous = forms.file_selection_retain(previous)
+	job.ready    = false
+	host.run_blocking(job.pool, work, file_drop_ready, job, file_drop_discard)
+}
+
+@(private)
+file_drop_input_start :: proc(job: ^File_Drop, p: ^page.Page, input: base.Handle) -> bool {
+	f := page.drag_file_input(p, job.store, input)
+	if f == nil do return false
+	accept, _ := dom.get_attribute(p.doc, input, "accept")
+	job.accept = strings.clone(accept, base.process_allocator()) or { return false }
+	job.input, job.file_limit = input, f.settings.upload_max_files
+	if _, multiple := dom.get_attribute(p.doc, input, "multiple"); !multiple { job.file_limit = min(job.file_limit, 1) }
+	dnd_image_target(nil)
+	file_drop_input_submit(job, forms.file_selection(f, input), file_drop_input_prepare)
+	return true
+}
+
+@(private)
+file_drop_input_finish :: proc(job: ^File_Drop, p: ^page.Page) {
+	app := job.app
+	if f := page.drag_file_input(p, job.store, job.input); f != nil && job.selection != nil {
+		previous := forms.file_selection(f, job.input)
+		if previous != job.previous {
+			file_drop_input_submit(job, previous, file_drop_input_compare)
+			return
+		}
+		// Pin the job across input/change; a listener can cancel it synchronously.
+		job.ready = false
+		forms.commit_file_selection(f, job.input, job.previous, &job.selection, job.same_selection)
+		if app.dnd.pending != job { file_drop_free(job); return }
+		job.ready = true
+	}
+	file_drop_end_external(job)
+	file_drop_cancel(app)
+}
+
+@(private)
+file_drop_same_tab :: proc(job: ^File_Drop, tab: ^Tab) -> bool {
+	navigation := tab != nil && tab.nav != nil ?tab.nav.id: 0
+	return tab != nil && tab.id == job.tab && tab.nav_state.started == job.navigation_started && navigation == job.navigation
+}
+
+@(private)
+file_drop_page :: proc(job: ^File_Drop, tab: ^Tab) -> ^page.Page {
+	p := job.app.dnd.ext_page
+	if p == nil || !file_drop_same_tab(job, tab) || tab.page != p || tab.nav_state.left == rawptr(p) || !dnd_page_events(job.app) do return nil
+	if s := page.drag_session(p); s != nil && s.store == job.store { return p }
+	return nil
+}
+
+@(private)
+file_drop_advance :: proc(app: ^App) {
+	job := app.dnd.pending
+	if job == nil || !job.ready || file_drop_window(job) != active_window(app) do return
+	wnd := active_window(app)
+	if wnd.win != job.target_window || !file_drop_target_live(wnd) {
+		if job.store != 0 { file_drop_end_external(job) }
+		file_drop_cancel(app)
+		return
+	}
+	tab := current_tab(app)
+	if job.store == 0 && job.open_here && job.tab != 0 && !file_drop_same_tab(job, tab) {
+		file_drop_cancel(app)
+		return
+	}
+	if job.store != 0 {
+		p := file_drop_page(job, tab)
+		if p == nil || job.prepared == nil {
+			file_drop_end_external(job)
+			file_drop_cancel(app)
+			return
+		}
+		if job.input != base.NIL_HANDLE {
+			file_drop_input_finish(job, p)
+			return
+		}
+		// The store and the pending input default have independent lifetimes.
+		files    := page.dropped_files_retain(job.prepared)
+		job.ready = false
+		result   := page.drag_external_deliver(p, job.store, &files)
+		page.dropped_files_destroy(files)
+		if app.dnd.pending != job { file_drop_free(job); return }
+		job.ready = true
+		if active_window(app) != wnd || file_drop_window(job) != wnd || wnd.win != job.target_window ||
+		!file_drop_target_live(wnd) || file_drop_page(job, current_tab(app)) != p {
+			file_drop_end_external(job)
+			file_drop_cancel(app)
+			return
+		}
+		if input := result.file_input; input != base.NIL_HANDLE {
+			if file_drop_input_start(job, p, input) do return
+		}
+		file_drop_end_external(job)
+		if result.handled { file_drop_cancel(app); return }
+	}
+	if !app.dnd.cfg.open_files || len(job.boundaries) < 2 { file_drop_cancel(app); return }
+	// Once the browser accepts its default action, a later offer must not interrupt the batch.
+	app.dnd.pending = nil
+	if tail := app.dnd.open_tail; tail != nil { tail.next_open = job } else { app.dnd.open_head = job }
+	app.dnd.open_tail = job
+}
+
+@(private)
+file_drop_pop_open :: proc(app: ^App) {
+	job := app.dnd.open_head
+	app.dnd.open_head = job.next_open
+	if app.dnd.open_head == nil { app.dnd.open_tail = nil }
+	file_drop_free(job)
+}
+
+@(private)
+file_drop_open_one :: proc(app: ^App) {
+	job := app.dnd.open_head
+	if job == nil do return
+	wnd := file_drop_window(job)
+	if wnd == nil || wnd.win != job.target_window || !file_drop_target_live(wnd) {
+		file_drop_pop_open(app)
+	} else if wnd == active_window(app) {
+		file_drop_open_address(app, wnd, job)
+	}
+	if next := app.dnd.open_head; next != nil {
+		destination := file_drop_window(next)
+		window_request(app, destination != nil ?destination: active_window(app), 1)
+	}
+}
+
+@(private)
+file_drop_address :: proc(job: ^File_Drop, index: int) -> string {
+	return strings.to_string(&job.addresses)[job.boundaries[index]:job.boundaries[index + 1]]
+}
+
+@(private)
+file_drop_open_address :: proc(app: ^App, wnd: ^Browser_Window, job: ^File_Drop) {
+	tab      := current_tab(app)
+	address  := file_drop_address(job, job.next)
+	first    := job.next == 0
+	job.next += 1
+	if first && job.open_here && tab != nil && tab.id == job.tab {
+		navigate(app, tab, address, origin = .User)
+	} else {
+		selected := wnd.current
+		tab_open(app, address, origin = .User)
+		if !first && job.keep_first && selected < wnd.tabs.count { wnd.current = selected }
+	}
+	if app.dnd.open_head != job do return
+	if job.next == len(job.boundaries) - 1 { file_drop_pop_open(app) }
+	request_frames(app, 2)
+}

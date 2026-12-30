@@ -24,8 +24,8 @@ Settings :: struct {
 	referrer_max_length:   int,
 	preflight_max_entries: int,
 	preflight_default_age_s: int,
-	preflight_max_age_s:     int,
-	block_active_mixed:      bool, // scripts, fetches, styles over http from an https document
+	preflight_max_age\   _s: int,
+	block_active\  _mixed:   bool, // scripts, fetches, styles over http from an https document
 	upgrade_passive_mixed:   bool, // images, audio, video are upgraded to https instead of blocked
 	hsts: bool,
 	hsts_max_entries: int,

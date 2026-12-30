@@ -14,6 +14,7 @@
 	@(private) Memory_Event :: struct {
 		next:         ^Memory_Event,
 		old, current: rawptr,
+		backing:      rawptr,
 		released:     int, // bytes to quarantine, or -1 if the guarded block was decommitted
 		size:         int,
 		tracked, permanent: bool,
@@ -24,10 +25,12 @@
 
 	// Links never change after publication. A claim stays visible after eviction from quarantine.
 	@(private) Address_State :: struct {
-		next:     ^Address_State,
-		address:  rawptr,
-		released: Atomic(bool),
+		next:    ^Address_State,
+		address: rawptr,
+		backing: rawptr, // Can differ from address for an over-aligned allocation.
+		size:    Atomic(int), // Positive for a live block, zero for a native block, -1 after a release claim.
 	}
+	@(private) ADDRESS_CLAIMED :: -1
 
 	@(private) Memory_Queue :: struct {
 		incoming:    ^Memory_Event,
@@ -40,7 +43,7 @@
 	@(private) memory_queue: Memory_Queue
 
 	@(private)
-	address_state :: proc(address: rawptr) -> ^Address_State {
+	address_state :: proc(address: rawptr, create: bool = true) -> ^Address_State {
 		bucket := &memory_queue.addresses[table_slot(address)]
 
 		for {
@@ -49,6 +52,8 @@
 			for state := head; state != nil; state = state.next {
 				if state.address == address do return state
 			}
+
+			if !create do return nil
 
 			state := (^Address_State)(queue_record_allocate(size_of(Address_State)))
 			if state == nil { panic("cannot record a memory address") }
@@ -85,6 +90,11 @@
 		threads.join(memory_queue.worker)
 		threads.destroy(memory_queue.worker)
 		memory_queue.worker = nil
+		// The thread handle can publish a release when it is destroyed.
+		sync.mutex_lock(&tracker.lock)
+		memory_drain()
+		sync.mutex_unlock(&tracker.lock)
+		#if !TRACK_MEMORY { poison_check() }
 	}
 
 	@(private)
@@ -109,11 +119,17 @@
 	// Arenas use the same quarantine but do not count as live user blocks.
 	@(private)
 	tracked_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, location := #caller_location) -> ([]byte, memory.Allocator_Error) {
-		_ = alignment
+		resize := mode == .Resize || mode == .Resize_Non_Zeroed
+		if mode == .Allocate || mode == .Allocate_Non_Zeroed || resize {
+			if size < 0 || (alignment != 0 && !memory.is_power_of_two(alignment)) do return nil, .Invalid_Argument
+		}
 		old: ^Address_State
-		if old_memory != nil && (mode == .Free || mode == .Resize || mode == .Resize_Non_Zeroed) {
-			old = address_state(old_memory)
-			if old.released.exchange(true, .Acq_Rel) {
+		released_size: int
+		if old_memory != nil && (mode == .Free || resize) {
+			old = address_state(old_memory, create = target.OS != .Darwin)
+			if old == nil do return nil, .Invalid_Pointer
+			released_size = old.size.exchange(ADDRESS_CLAIMED, .Acq_Rel)
+			if released_size == ADDRESS_CLAIMED {
 				if mode == .Free {
 					intrinsics.atomic_store(&memory_queue.double_free, old_memory)
 					intrinsics.trap()
@@ -125,21 +141,51 @@
 		current: rawptr
 		switch mode {
 		case .Allocate, .Allocate_Non_Zeroed, .Resize, .Resize_Non_Zeroed:
-			current = queue_block_allocate(uint(max(1, size)))
-			if current == nil {
-				if old != nil { old.released.store(false, .Release) }
-				return nil, .Out_Of_Memory
+			if size == 0 do break
+			error: memory.Allocator_Error
+			backing: rawptr
+			#if target.OS == .Darwin {
+				block: []u8
+				block, error = darwin_queue_allocate(size, alignment)
+				backing      = raw_data(block)
+				current      = backing
+			} else {
+				// The glibc and Win64 heaps, including guard blocks, already provide this alignment.
+				NATIVE_HEAP_ALIGNMENT :: 16
+				padding := alignment > NATIVE_HEAP_ALIGNMENT ?alignment - NATIVE_HEAP_ALIGNMENT: 0
+				if size > max(int) - padding {
+					error = .Out_Of_Memory
+				} else {
+					backing = queue_block_allocate(uint(size + padding))
+					if backing == nil {
+						error = .Out_Of_Memory
+					} else {
+						current = rawptr(uintptr(memory.align_forward(int(uintptr(backing)), max(alignment, 1))))
+					}
+				}
 			}
-			address_state(current).released.store(false, .Release)
-			copied := old != nil ?min(old_size, size): 0
-			if copied > 0 { _ = memory.bytes_copy(([^]byte)(current)[:copied], ([^]byte)(old_memory)[:copied]) }
-			if mode == .Allocate || mode == .Resize { memory.zero_slice(([^]byte)(current)[copied:size]) }
+			if error != .None {
+				if old != nil { old.size.store(released_size, .Release) }
+				return nil, error
+			}
+			if current != nil {
+				state  := address_state(current)
+				copied := old != nil ?clamp(old_size, 0, size): 0
+				if released_size > 0 { copied = min(copied, released_size) }
+				state.backing = backing
+				state.size.store(size, .Release)
+				if copied > 0 { _ = memory.bytes_copy(([^]byte)(current)[:copied], ([^]byte)(old_memory)[:copied]) }
+				if mode == .Allocate || mode == .Resize { memory.zero_slice(([^]byte)(current)[copied:size]) }
+			}
+			if current == nil && old == nil do return nil
 			if data == nil && old == nil do return ([^]byte)(current)[:size]
 		case .Free:
 			if old_memory == nil do return nil
 		case .Query_Features:
-			if data != nil do return nil
-			return nil, .Mode_Not_Implemented
+			if old_memory != nil {
+				(^memory.Allocator_Mode_Set)(old_memory)^ = {.Allocate, .Allocate_Non_Zeroed, .Resize, .Resize_Non_Zeroed, .Free, .Query_Features}
+			}
+			return nil
 		case .Free_All, .Query_Info:
 			return nil, .Mode_Not_Implemented
 		}
@@ -152,9 +198,17 @@
 			}
 		}
 		if old != nil {
-			event.old      = old_memory
-			event.released = queue_block_poison(old_memory)
+			event.old     = old_memory
+			event.backing = old.backing
+			if released_size == 0 { event.backing = old_memory } // Native blocks have no address record until the claim.
+			#if target.OS == .Darwin {
+				event.released = released_size
+				poison_fill(old_memory, released_size)
+			} else {
+				event.released = queue_block_poison(event.backing)
+			}
 		}
+		if current == nil && old == nil do return nil
 		memory_publish(event)
 		if current == nil do return nil
 		return ([^]byte)(current)[:size]
@@ -216,7 +270,7 @@
 					add(&tracker, event.current, event.size, event.location, event.permanent, stack)
 				}
 			}
-			if event.old != nil && event.released >= 0 { queue_block_admit(event.old, event.released) }
+			if event.old != nil && event.released >= 0 { queue_block_admit(event.backing, event.released) }
 			queue_record_free(event)
 		}
 	}

@@ -43,7 +43,7 @@ Pre_Global :: struct {
 
 Preinit_Stats :: struct {
 	memory_bytes: int, // size of memory 0 after initialization
-	data_bytes:   int, // bytes stored in the new data segments
+	data\ _bytes: int, // bytes stored in the new data segments
 	segments:     int,
 	globals:      int, // mutable globals captured
 }

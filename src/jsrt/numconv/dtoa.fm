@@ -27,7 +27,7 @@ RADIX_MAX :: 36
 
 // Worst-case bignum lengths from the original (~ 2^(1072+53)*36^100 for dtoa; < 36^100 for a mantissa).
 DBIGNUM_LEN_MAX :: 52
-MANT_LEN_MAX :: 18
+MANT_LEN\  _MAX :: 18
 
 MAX_DIGITS :: 101 // JS_DTOA_MAX_DIGITS: maximum digits for fixed and frac formats
 
@@ -1047,7 +1047,7 @@ atod :: proc(str: string, radix_in: int, flags: Atod_Flags) -> (value: f64, cons
 
 	cur_limb: Limb
 	expn_offset      := 0
-	digit_count      := 0
+	digit\    _count := 0
 	limb_digit_count := 0
 	max_digits       := int(atod_max_digits_table[radix - 2])
 	digits_per_limb  := int(digits_per_limb_table[radix - 2])

@@ -39,9 +39,9 @@ NETWORK_NO_SOURCE :: 3
 
 HAVE_NOTHING :: 0
 HAVE_METADATA :: 1
-HAVE_CURRENT_DATA :: 2
-HAVE_FUTURE_DATA :: 3
-HAVE_ENOUGH_DATA :: 4
+HAVE_CURRENT\ _DATA :: 2
+HAVE_FUTURE\  _DATA :: 3
+HAVE_ENOUGH\  _DATA :: 4
 
 MEDIA_ERR_ABORTED :: 1
 MEDIA_ERR_NETWORK :: 2
@@ -59,7 +59,7 @@ Media_Element :: struct {
 	is_video: bool,
 	// the media element's own state (HTML)
 	network_state: i32,
-	ready_state:   i32,
+	ready\ _state: i32,
 	paused:        bool,
 	ended_flag:    bool, // "ended playback"
 	seeking:       bool,
@@ -86,7 +86,7 @@ Media_Element :: struct {
 	task:        base.Handle,
 	source_node: base.Handle, // the <source> element being tried
 	sniffed:     bool,
-	capture:     ^Web_Audio_Capture, // a MediaElementAudioSourceNode takes its sound (bindings_webaudio.odin)
+	capture:     Web_Audio_Capture,
 	is_webm:     bool,
 	mp4:         ^media.Mp4_Demuxer,
 	webm:        ^media.Webm_Demuxer,
@@ -123,6 +123,7 @@ Media_Element :: struct {
 	src_channel:    ^Mse_Channel, // srcObject: a worker's MediaSource (its handle's channel, a reference; mse_worker.odin)
 	// requestVideoFrameCallback (media_rvfc.odin): callbacks waiting for the next presented picture, and the id counter
 	rvfc:         collections.Array(Rvfc_Callback),
+	rvfc_batch:   ^Rvfc_Batch,
 	rvfc_next_id: u64,
 	rvfc_meta:    Rvfc_Metadata, // the metadata of the frame whose callbacks are running (videoFrameMetadata reads it)
 	rvfc_meta_id: u64, // the callback id videoFrameMetadata is being asked about (0: none running)
@@ -258,13 +259,13 @@ api_host_lookup_html_media_element :: proc(c: ^Call, h: u64) -> ^Media_Element {
 media_element_free :: proc(p: ^Page, el: ^Media_Element, page_closing: bool) {
 	media_teardown(el)
 	ms_named_change(p, el.blob_ms, -1)
-	if el.capture != nil { mem.free_ptr(el.capture, base.process_allocator()) }
+	media_capture_clear(el)
 
 	for pr in collections.array_to_slice(&el.pending_play) { if !page_closing { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the media element was removed") } }
 
 	collections.array_destroy(&el.pending_play)
 	collections.array_destroy(&el.played)
-	collections.array_destroy(&el.rvfc)
+	media_rvfc_drop(el)
 	mem.free_string(el.current_src, context.allocator)
 	mem.free_string(el.blob_href, context.allocator)
 	mem.free_string(el.err_message, context.allocator)

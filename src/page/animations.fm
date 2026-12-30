@@ -37,17 +37,17 @@ Pending_Anim_Event :: struct {
 }
 
 Page_Animations :: struct {
-	timeline:    ^style.Timeline,
-	pending:     collections.Array(Pending_Anim_Event),
-	flush_timer: base.Handle,
-	wake_timer:  base.Handle,
-	wake_at:     f64, // document clock (ms) the wake timer is set for
-	frame_time:  f64,
-	pinned:      bool,
-	task_time:   f64, // the clock as the task under way first read it (task_held; the checkpoint that ends it lets go)
-	task_held:   bool,
-	scripted:    ^Web_Anims, // Web Animations of scripts (web_animations.odin), made on first use
-	seen:        Anim_Seen, // what the layout says of who sees an animated element, during a tick (animations_seen.odin)
+	timeline:      ^style.Timeline,
+	pending:       collections.Array(Pending_Anim_Event),
+	flush\ _timer: base.Handle,
+	wake\  _timer: base.Handle,
+	wake_at:       f64, // document clock (ms) the wake timer is set for
+	frame_time:    f64,
+	pinned:        bool,
+	task_time:     f64, // the clock as the task under way first read it (task_held; the checkpoint that ends it lets go)
+	task_held:     bool,
+	scripted:      ^Web_Anims, // Web Animations of scripts (web_animations.odin), made on first use
+	seen: Anim_Seen, // what the layout says of who sees an animated element, during a tick (animations_seen.odin)
 }
 
 @(private)

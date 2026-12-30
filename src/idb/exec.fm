@@ -315,7 +315,7 @@ Cursor_Request :: struct {
 	has_target:    bool, // continue(key)
 	target:        []byte,
 	has_target_pk: bool, // continuePrimaryKey(key, primaryKey)
-	target_pk:     []byte,
+	target\   _pk: []byte,
 	count:         int, // advance(count): this many steps (1 for continue)
 }
 

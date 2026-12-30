@@ -29,22 +29,20 @@ EMOJI_DEST :: "build/emoji"
 	@(private) OPENH264_SHA256 :: OPENH264_SHA256_LINUX_ARM64
 }
 
-#if target.OS == .Windows {
-
-	// Wasmtime is built from source inside native/wasmtime_capi (linked into build/native/wren_native.lib);
-	// this step only copies its license file where src/browser/third_party.odin embeds it.
-	fetch_wasmtime :: proc(o: Options) -> bool {
-		dest := "build/wasmtime/LICENSE"
-		if !o.force && os.exists(dest) {
-			tooling.say(o.log, fmt.temp("wasmtime {} license already in {}\n", WASMTIME_VERSION, dest))
-			return true
-		}
-		_ = os.make_directory_all("build/wasmtime")
-		if os.copy_file("native/wasmtime_capi/LICENSE", dest) != .None { return fail(o, "the Wasmtime license cannot be copied from native/wasmtime_capi/LICENSE") }
-		tooling.say(o.log, fmt.temp("wasmtime {} license copied to {} (runtime built into wren_native.lib)\n", WASMTIME_VERSION, dest))
+// Wasmtime is built from source; this step only stages the license for embedding.
+fetch_wasmtime :: proc(o: Options) -> bool {
+	dest := "build/wasmtime/LICENSE"
+	if !o.force && os.exists(dest) {
+		tooling.say(o.log, fmt.temp("wasmtime {} license already in {}\n", WASMTIME_VERSION, dest))
 		return true
 	}
+	_ = os.make_directory_all("build/wasmtime")
+	if os.copy_file("native/wasmtime_capi/LICENSE", dest) != .None { return fail(o, "the Wasmtime license cannot be copied from native/wasmtime_capi/LICENSE") }
+	tooling.say(o.log, fmt.temp("wasmtime {} license copied to {}\n", WASMTIME_VERSION, dest))
+	return true
+}
 
+#if target.OS == .Windows {
 	fetch_openh264 :: proc(o: Options) -> bool { return fail(o, "OpenH264 is fetched on Linux: Windows decodes H.264 through Media Foundation") }
 
 }

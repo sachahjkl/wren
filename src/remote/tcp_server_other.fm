@@ -1,13 +1,11 @@
 #+build !windows
 #+build !linux
+#+build !darwin
 #module remote
 
-// Fallback stub for platforms without a native TCP server implementation (Windows uses tcp_server_windows.odin and
-// Linux uses tcp_server_linux.odin). Keeps the package and its caller (src/browser/cdp.odin) compiling while reporting
-// the channel as unavailable.
+// Report that the channel is unavailable on targets without a TCP transport.
 
 #import "wb:host"
-#import "std:os"
 
 Tcp_Handler :: proc(user: rawptr, conn: u64, data: []byte)
 Tcp_On_Close :: proc(user: rawptr, conn: u64)

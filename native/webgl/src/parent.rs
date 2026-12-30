@@ -43,6 +43,13 @@ const MIN_START_WAIT: Duration = Duration::from_millis(100);
 /// The shortest wait for an answer, whatever webgl.wait_ms says.
 const MIN_WAIT_MS: u32 = 100;
 
+/// Enable idle retirement on the next watcher tick without extending the idle delay.
+#[cfg(test)]
+pub(crate) const TEST_IDLE_EXIT_MS: u32 = 1;
+/// Leave time for context teardown and watcher scheduling as well as the shutdown budget.
+#[cfg(test)]
+const TEST_EXIT_WAIT_MS: u32 = 10_000;
+
 /// How a process ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
@@ -311,6 +318,10 @@ impl Gpu {
     /// page that asks for it). With no context, the process goes after webgl.gpu_idle_exit_s as any other; one that went without
     /// ever having a context turns this off for the browser's life (`ahead_off`): no process started again and again for nothing.
     pub fn start_ahead(&'static self, a: &WgAttrs) {
+        #[cfg(target_os = "macos")]
+        if sys::on_main_thread() {
+            return;
+        }
         self.set_limits(a);
         {
             // (a lock held by someone else is a start under way, or a context being made: a process is coming)
@@ -372,7 +383,10 @@ impl Gpu {
         drop(st);
         p.end_said_set(End::Asked);
         p.dead.store(true, Ordering::SeqCst);
-        let _ = p.send(ToChild::Exit, 0, 0, &[], None);
+        let deadline = Instant::now() + Duration::from_millis(END_WAIT_MS.into());
+        if p.send(ToChild::Exit, 0, 0, &[], Some(deadline)).is_ok() {
+            let _ = p.child.wait_end(END_WAIT_MS);
+        }
     }
 }
 
@@ -433,6 +447,8 @@ impl Proc {
                     let mut rx = RingReader::new(unsafe { Ring::at(control as *mut u8, Dir::ToParent) });
                     let run = catch_unwind(AssertUnwindSafe(|| reader.read_loop(&mut rx)));
                     let end = match run {
+                        // EOF can arrive before the child is waitable. Let the watcher reap it.
+                        Ok(IpcError::Gone) if reader.end() == Some(End::Asked) => return,
                         Ok(IpcError::Gone) => End::Crashed,
                         Ok(_) | Err(_) => End::Broke,
                     };
@@ -443,7 +459,10 @@ impl Proc {
                     let _ = made_tx.send(Err(format!("no thread: {e}")));
                     return;
                 }
-                let _ = made_tx.send(Ok(p.clone()));
+                if made_tx.send(Ok(p.clone())).is_err() {
+                    p.die(End::Hung);
+                    return;
+                }
                 drop(made_tx);
                 p.watch();
             })
@@ -486,24 +505,58 @@ impl Proc {
         *lock(&self.end_said)
     }
 
+    #[cfg(test)]
+    pub(crate) fn test_wait_for_clean_idle_exit(&self) -> Result<(), String> {
+        if !self.child.wait_end(TEST_EXIT_WAIT_MS) {
+            return Err(format!("GPU process {} did not exit before the deadline", self.pid()));
+        }
+        let reason = self.end();
+        let status = self.child.exit_code();
+        if reason == Some(End::Asked) && status == Some(crate::child::EXIT_NORMAL) {
+            Ok(())
+        } else {
+            Err(format!("GPU process {}: expected clean idle exit, got {reason:?}, status {status:?}", self.pid()))
+        }
+    }
+
     /// A message for the child. Err: the process is over (and if this send found it stuck, it is now). A page's thread comes
     /// through here, so a full ring has a deadline: only a process that takes nothing for that long stops one.
     pub fn send(&self, kind: ToChild, ctx: u32, arg: u64, body: &[&[u8]], deadline: Option<Instant>) -> Result<(), IpcError> {
-        let len = body.iter().map(|b| b.len() as u64).sum();
-        let head = Head { kind: kind as u32, ctx, arg, len };
-        let gone = || self.child.exit_code().is_some();
         let result = {
             let mut tx = lock(&self.tx);
-            let bell = self.child.bell();
-            let mut r = tx.write(&head.to_bytes(), bell, &gone, deadline);
-            for b in body {
-                if r.is_err() {
-                    break;
-                }
-                r = tx.write(b, bell, &gone, deadline);
-            }
-            r
+            let len = body.iter().map(|b| b.len() as u64).sum();
+            let head = Head { kind: kind as u32, ctx, arg, len };
+            self.write_message(&mut tx, head, body, deadline)
         };
+        self.finish_send(result)
+    }
+
+    fn write_message(&self, tx: &mut RingWriter, head: Head, body: &[&[u8]], deadline: Option<Instant>) -> Result<(), IpcError> {
+        let gone = || self.child.exit_code().is_some();
+        let bell = self.child.bell();
+        tx.write(&head.to_bytes(), bell, &gone, deadline)?;
+        for bytes in body {
+            tx.write(bytes, bell, &gone, deadline)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn send_target(&self, id: u32, section: &sys::Section, width: u32, height: u32, deadline: Instant) -> Result<(), IpcError> {
+        let result = {
+            // Both channels must see transfers in the same order, even across canvases.
+            let mut tx = lock(&self.tx);
+            self.child.share(section).ok_or(IpcError::Gone).and_then(|token| {
+                let mut body = Words::default();
+                body.u64(token).u64(section.bytes()).u32(width).u32(height);
+                let head = Head { kind: ToChild::Target as u32, ctx: id, arg: 0, len: body.0.len() as u64 };
+                self.write_message(&mut tx, head, &[&body.0], Some(deadline))
+            })
+        };
+        self.finish_send(result)
+    }
+
+    fn finish_send(&self, result: Result<(), IpcError>) -> Result<(), IpcError> {
         if let Err(e) = result {
             // (a message cut short: nothing can follow it)
             self.die(match e {
@@ -619,7 +672,8 @@ impl Proc {
                 self.die(End::Crashed);
             }
         }
-        // (a process that was asked to end has a moment for it, then it is ended; this thread goes last on Linux)
+        // Retirement has already waited. Kill a child that missed its deadline.
+        // This thread stays alive until then because Linux ties the child to it.
         self.child.kill();
     }
 
@@ -913,10 +967,16 @@ impl Binding {
             return Some(());
         }
         let proc = self.proc.as_ref()?;
-        let token = proc.child.share(&f.section)?;
-        let mut body = Words::default();
-        body.u64(token).u64(bytes).u32(w).u32(h);
-        proc.send(ToChild::Target, id, 0, &[&body.0], Some(Instant::now() + wait)).ok()?;
+        let deadline = Instant::now() + wait;
+        #[cfg(target_os = "macos")]
+        proc.send_target(id, &f.section, w, h, deadline).ok()?;
+        #[cfg(not(target_os = "macos"))]
+        {
+            let token = proc.child.share(&f.section)?;
+            let mut body = Words::default();
+            body.u64(token).u64(bytes).u32(w).u32(h);
+            proc.send(ToChild::Target, id, 0, &[&body.0], Some(deadline)).ok()?;
+        }
         f.told = true;
         Some(())
     }
@@ -932,6 +992,10 @@ pub(crate) fn wire_attrs(a: &WgAttrs) -> Vec<u8> {
 impl Handle {
     /// A context: in a process, started now if it is the browser's first.
     pub fn create(gpu: &'static Gpu, a: &WgAttrs) -> Result<(Box<Handle>, WgInfo), String> {
+        #[cfg(target_os = "macos")]
+        if sys::on_main_thread() {
+            return Err("WebGL on Darwin requires a page worker".to_string());
+        }
         gpu.set_limits(a);
         let wait = Duration::from_millis(a.wait_ms.max(MIN_WAIT_MS) as u64);
         let mut attrs = *a;
@@ -1318,5 +1382,46 @@ pub fn test_hook(h: &Handle, kind: u32) -> bool {
     match h.proc() {
         Some(p) if !p.is_dead() => p.send(ToChild::TestMisbehave, h.id, kind as u64, &[], Some(Instant::now() + h.wait)).is_ok(),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn start_without_contexts() -> (&'static Gpu, Arc<Proc>) {
+        let gpu: &'static Gpu = Box::leak(Box::new(Gpu::new()));
+        gpu.enable_hooks();
+        let mut limits = gpu.limits();
+        limits.idle_exit = Duration::ZERO;
+        *lock(&gpu.limits) = Some(limits);
+        let (state, process) = gpu.start(lock(&gpu.state), Duration::from_millis(TEST_EXIT_WAIT_MS.into())).unwrap();
+        drop(state);
+        (gpu, process)
+    }
+
+    fn enable_idle_exit(gpu: &Gpu) {
+        let mut limits = gpu.limits();
+        limits.idle_exit = Duration::from_millis(TEST_IDLE_EXIT_MS.into());
+        *lock(&gpu.limits) = Some(limits);
+    }
+
+    #[test]
+    fn idle_exit_collects_status_zero() {
+        let (gpu, process) = start_without_contexts();
+        enable_idle_exit(gpu);
+        process.test_wait_for_clean_idle_exit().unwrap();
+    }
+
+    #[test]
+    fn idle_exit_rejects_a_child_killed_after_the_deadline() {
+        let (gpu, process) = start_without_contexts();
+        let deadline = Instant::now() + Duration::from_millis(TEST_EXIT_WAIT_MS.into());
+        process.send(ToChild::TestMisbehave, 0, ipc::test_kind::STALL_READER.into(), &[], Some(deadline)).unwrap();
+        enable_idle_exit(gpu);
+        assert!(process.test_wait_for_clean_idle_exit().is_err());
+        assert_eq!(process.end(), Some(End::Asked));
+        let status = process.child.exit_code().expect("the stalled child was not reaped");
+        assert_ne!(status, crate::child::EXIT_NORMAL);
     }
 }

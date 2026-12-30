@@ -1,0 +1,287 @@
+#+build darwin, linux, windows
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:path"
+#import "std:testing"
+#import "std:threads"
+time :: #import "std:temporal"
+#import "trame:instance"
+#import "wb:fetch"
+#import "wb:host"
+
+// Bound waits for listener callbacks, including the callback held during shutdown.
+@(private) INSTANCE_TEST_WAIT :: 3 * time.Second
+// Trame interprets a negative wait as one attempt.
+@(private) INSTANCE_TEST_PROBE_ONCE :: -1
+
+@(private = "file")
+Instance_Test_Wake :: struct {
+	count:   Atomic(int),
+	hold_at: int,
+	entered, resume: Atomic(bool),
+}
+
+@(private = "file")
+instance_test_wait :: proc(condition: proc(rawptr) -> bool, user: rawptr) -> bool {
+	deadline := time.monotonic_advance(time.monotonic_now(), INSTANCE_TEST_WAIT)
+
+	for !condition(user) {
+		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 do return false
+		threads.yield()
+	}
+
+	return true
+}
+
+@(private = "file")
+instance_test_wake :: proc(user: rawptr) {
+	wake := (^Instance_Test_Wake)(user)
+	if wake.count.add(1) + 1 != wake.hold_at do return
+	wake.entered.store(true, .Release)
+	_ = instance_test_wait(proc(value: rawptr) -> bool { return (^Instance_Test_Wake)(value).resume.load(.Acquire) }, user)
+}
+
+@(private = "file")
+Instance_Test_Send :: struct {
+	options: instance.Instance_Options,
+	message: []byte,
+	result:  instance.Outcome,
+}
+
+@(test)
+profile_instance_acknowledges_then_drains_before_unlock :: proc(t: ^testing.T) {
+	folder, error := os.make_directory_temp("", "wren-instance-test-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	options := instance.Instance_Options {name = instance.key("Wren.InstanceTest", folder), identity = "this-copy", wait_ms = INSTANCE_QUERY_WAIT_MS}
+	tracker := memory.tracking_allocator_make(context.allocator, context.allocator)
+	defer memory.tracking_allocator_destroy(&tracker)
+
+	// A bare App opens data URLs without creating a native window, renderer or network client.
+	app := app_make()
+	_    = app_prefs_init(app)
+	app_loop_init(app)
+	fetch.loader_init(&app.loader, &app.loop, nil, nil, &app.profile)
+	defer {
+		for app.bare.tabs.count > 0 { tab_discard(app, collections.pop(&app.bare.tabs) or_else nil) }
+
+		host.loop_drain(&app.loop)
+		fetch.loader_destroy(&app.loader)
+		app_free(app)
+	}
+	addresses := []string {"data:text/plain,first", "data:text/plain,background", "data:text/plain,last"}
+	final_address_index := len(addresses) - 1
+
+	// Reuse the profile to catch stale endpoints and per-process state.
+	PROFILE_START_COUNT :: 2
+	// Hold the callback for the final launch, after the first launch and Quit have each published a wake.
+	FINAL_LAUNCH_WAKE :: 3
+
+	for _ in 0..<PROFILE_START_COUNT {
+		profile: Profile_Instance
+		wake := Instance_Test_Wake {hold_at = FINAL_LAUNCH_WAKE}
+		profile_instance_init(&profile, memory.tracking_allocator(&tracker), instance_test_wake, &wake)
+		outcome, owner := instance.acquire(options, nil)
+		if !testing.expect_value(t, outcome, instance.Outcome.First) do return
+		if !testing.expect(t, profile_instance_serve(&profile, owner)) do return
+		defer {
+			if profile.server != nil { instance.serve_stop(profile.server); profile.phase = .Stopped }
+			profile_instance_destroy(&profile)
+		}
+
+		other         := options
+		other.identity = "other-copy"
+		testing.expect_value(t, instance.send(other, transmute([]byte) string(instance.MESSAGE_PING)), instance.Outcome.Other_Instance)
+		initial_tabs := app.bare.tabs.count
+		first_message, first_error := encode_message({addresses = addresses[:final_address_index]}, options.identity)
+		if !testing.expect_value(t, first_error, "") do return
+		if !testing.expect_value(t, instance.send(options, first_message), instance.Outcome.Forwarded) do return
+		if !testing.expect(t, profile_instance_pending(&profile)) do return
+		testing.expect_value(t, app.bare.tabs.count, initial_tabs)
+
+		testing.expect(t, profile_launch_step(&profile, app, false))
+		testing.expect_value(t, app.bare.tabs.count, initial_tabs + 1)
+		testing.expect_value(t, current_tab(app).url, addresses[0])
+		testing.expect(t, profile_instance_pending(&profile))
+
+		if !testing.expect(t, instance.quit(options)) do return
+		testing.expect(t, profile.quit.load(.Acquire))
+		final_message, final_error := encode_message({addresses = addresses[final_address_index:]}, options.identity)
+		if !testing.expect_value(t, final_error, "") do return
+		final := Instance_Test_Send {.options, message = final_message}
+		sender := host.thread_start(proc(data: rawptr) {
+				send       := (^Instance_Test_Send)(data)
+				send.result = instance.send(send.options, send.message)
+			}, &final, name = "wren-instance-test-sender")
+		if !testing.expect(t, sender != nil) do return
+		defer if sender != nil { wake.resume.store(true, .Release); host.thread_join(sender) }
+		if !testing.expect(t, instance_test_wait(proc(data: rawptr) -> bool { return (^Instance_Test_Wake)(data).entered.load(.Acquire) }, &wake)) do return
+
+		profile_instance_close_begin(&profile)
+		profile_instance_close_begin(&profile)
+		instance.serve_closing_begin(profile.server)
+		testing.expect(t, !profile_instance_close_done(&profile), "Closing must wait for the handler that is still publishing.")
+		wake.resume.store(true, .Release)
+		host.thread_join(sender)
+		sender = nil
+		testing.expect_value(t, final.result, instance.Outcome.Forwarded)
+		if !testing.expect(t, instance_test_wait(proc(data: rawptr) -> bool { return profile_instance_close_done((^Profile_Instance)(data)) }, &profile)) do return
+		profile.phase = .Closed
+		testing.expect_value(t, instance.send(options, final_message), instance.Outcome.Unresponsive)
+
+		testing.expect(t, profile_launch_step(&profile, app, true))
+		testing.expect_value(t, current_tab(app).url, addresses[0])
+		testing.expect(t, profile_launch_step(&profile, app, true))
+		testing.expect(t, !profile_launch_step(&profile, app, true))
+		if !testing.expect_value(t, app.bare.tabs.count, initial_tabs + len(addresses)) do return
+
+		// Save with the real session codec while admission is closed and the profile is still claimed.
+		session := session_text(app)
+		file    := path.join(folder, "session.txt", allocator = context.temp_allocator)
+		testing.expect_value(t, os.write_entire_file(file, transmute([]byte) session), os.Error.None)
+		saved, parsed := session_windows_of(app, session)
+		if !testing.expect(t, parsed && len(saved) == 1) do return
+		if !testing.expect_value(t, len(saved[0].tabs), app.bare.tabs.count) do return
+
+		for address, index in addresses { testing.expect_value(t, saved[0].tabs[initial_tabs + index].url, address) }
+
+		probe         := options
+		probe.wait_ms  = INSTANCE_TEST_PROBE_ONCE
+		blocked, lock := instance.acquire(probe, final_message)
+		testing.expect_value(t, blocked, instance.Outcome.Unresponsive)
+		instance.owner_stop(&lock)
+
+		profile_instance_stop_begin(&profile)
+		stopped := instance_test_wait(proc(data: rawptr) -> bool { return instance.serve_stop_done((^instance.Stop)(data)) }, &profile.stop)
+		// If teardown fails, returning would leave Trame with a pointer into this stack frame.
+		assert(stopped, "The instance server did not release its stop flag.")
+	}
+
+	testing.expect_value(t, tracker.live_count, 0)
+}
+
+@(test)
+profile_instance_rejects_unsendable_addresses :: proc(t: ^testing.T) {
+	addresses: [INSTANCE_ADDRESS_LIMIT + 1]string
+
+	for &address in addresses { address = "file:///tmp/document.html" }
+
+	payload, error := encode_message({addresses = addresses[:]}, "")
+	testing.expect(t, len(payload) == 0 && error != "")
+	payload, error = encode_message({addresses = {"file:///tmp/first\nsecond.html"}}, "")
+	testing.expect(t, len(payload) == 0 && error != "")
+}
+
+@(test)
+profile_instance_queue_releases_unhandled_packets :: proc(t: ^testing.T) {
+	tracker := memory.tracking_allocator_make(context.allocator, context.allocator)
+	defer memory.tracking_allocator_destroy(&tracker)
+	profile: Profile_Instance
+	profile_instance_init(&profile, memory.tracking_allocator(&tracker))
+	payload, error := encode_message({addresses = {"file:///tmp/document.html"}, setup = true, token = "activation"}, "")
+	if testing.expect_value(t, error, "") {
+		testing.expect(t, profile_instance_receive(&profile, payload))
+		testing.expect(t, profile_instance_pending(&profile))
+	}
+	profile_instance_destroy(&profile)
+	testing.expect_value(t, tracker.live_count, 0)
+}
+
+@(test)
+profile_instance_rejects_malformed_and_full_packets :: proc(t: ^testing.T) {
+	folder, error := os.make_directory_temp("", "wren-instance-admission-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	options := instance.Instance_Options {name = instance.key("Wren.InstanceAdmission", folder), identity = "this-copy", wait_ms = INSTANCE_TEST_PROBE_ONCE}
+	profile: Profile_Instance
+	wake := Instance_Test_Wake {}
+	profile_instance_init(&profile, context.allocator, instance_test_wake, &wake)
+	outcome, owner := instance.acquire(options, nil)
+	if !testing.expect_value(t, outcome, instance.Outcome.First) do return
+	if !testing.expect(t, profile_instance_serve(&profile, owner)) do return
+	defer { instance.serve_stop(profile.server); profile.phase = .Stopped; profile_instance_destroy(&profile) }
+
+	malformed := []string {
+		"v1\n",
+		"v1\nsetup=1\nsetup=0\n",
+		"v1\nsetup=0\naddr=\n",
+		"v1\nsetup=0\naddr=data:,incomplete",
+		"v1\nsetup=0\naddr=data:,contains\x00nul\n",
+		"v1\nsetup=0\naddr=data:,contains\rcarriage-return\n",
+		"v1\nsetup=0\ntoken=one\ntoken=two\n",
+	}
+
+	for packet in malformed {
+		rejected, competing := instance.acquire(options, transmute([]byte) packet)
+		testing.expect_value(t, rejected, instance.Outcome.Unresponsive)
+		instance.owner_stop(&competing)
+	}
+
+	testing.expect(t, !profile_instance_pending(&profile))
+
+	payload, encode_error := encode_message({token = "first-in-queue"}, options.identity)
+	if !testing.expect_value(t, encode_error, "") do return
+
+	for _ in 0..<INSTANCE_QUEUE_LIMIT {
+		if !testing.expect_value(t, instance.send(options, payload), instance.Outcome.Forwarded) do return
+	}
+
+	rejected, competing := instance.acquire(options, payload)
+	testing.expect_value(t, rejected, instance.Outcome.Unresponsive)
+	instance.owner_stop(&competing)
+	testing.expect_value(t, wake.count.load(.Acquire), INSTANCE_QUEUE_LIMIT)
+	testing.expect(t, instance.running(options))
+
+	app: App
+	testing.expect(t, profile_launch_step(&profile, &app, false))
+	last, last_error := encode_message({token = "after-wrap"}, options.identity)
+	if !testing.expect_value(t, last_error, "") do return
+	testing.expect_value(t, instance.send(options, last), instance.Outcome.Forwarded)
+
+	for _ in 1..<INSTANCE_QUEUE_LIMIT {
+		testing.expect_value(t, profile.launches[profile.head.load()].message.token, "first-in-queue")
+		testing.expect(t, profile_launch_step(&profile, &app, false))
+	}
+
+	testing.expect_value(t, profile.launches[profile.head.load()].message.token, "after-wrap")
+	testing.expect(t, profile_launch_step(&profile, &app, false))
+	testing.expect(t, !profile_instance_pending(&profile))
+}
+
+@(test)
+profile_instance_rejects_incomplete_copy :: proc(t: ^testing.T) {
+	payload, error := encode_message({addresses = {"data:,copy"}}, "")
+	if !testing.expect_value(t, error, "") do return
+	folder, create_error := os.make_directory_temp("", "wren-instance-copy-*", context.temp_allocator)
+	if !testing.expect_value(t, create_error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	options := instance.Instance_Options {name = instance.key("Wren.InstanceCopy", folder), identity = "this-copy", wait_ms = INSTANCE_TEST_PROBE_ONCE}
+
+	// Reserve the server bytes. The rest holds either nothing or only the cloned packet.
+	room := []int {0, len(payload)}
+	buffer := memory.make_slice(byte, size_of(instance.Server) + len(payload), context.allocator) or {
+		testing.expect(t, false, "Cannot allocate the bounded test buffer.")
+		return
+	}
+	defer memory.free(buffer, context.allocator)
+
+	for capacity in room {
+		arena   := memory.arena_make(buffer[:size_of(instance.Server) + capacity])
+		tracker := memory.tracking_allocator_make(memory.fixed_arena_allocator(&arena), context.allocator)
+		defer memory.tracking_allocator_destroy(&tracker)
+		profile: Profile_Instance
+		profile_instance_init(&profile, memory.tracking_allocator(&tracker))
+		outcome, owner := instance.acquire(options, nil)
+		if !testing.expect_value(t, outcome, instance.Outcome.First) do return
+		if !testing.expect(t, profile_instance_serve(&profile, owner)) do return
+		testing.expect_value(t, instance.send(options, payload), instance.Outcome.Unresponsive)
+		testing.expect(t, !profile_instance_pending(&profile))
+		instance.serve_stop(profile.server)
+		profile.phase = .Stopped
+		profile_instance_destroy(&profile)
+		testing.expect_value(t, tracker.live_count, 0)
+	}
+}

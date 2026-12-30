@@ -24,6 +24,8 @@
 		"system:libvcruntime.lib",
 		"system:legacy_stdio_definitions.lib",
 	}
+} else #if target.OS == .Darwin {
+	lexbor :: #foreign "../../build/lexbor/darwin-arm64/liblexbor.a"
 } else {
 	lexbor :: #foreign { "../../build/lexbor-linux/liblexbor.a" } // wrentool build lexbor
 }

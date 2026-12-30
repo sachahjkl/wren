@@ -17,12 +17,12 @@ Req_Entry :: struct {
 }
 
 Export_Entry :: struct {
-	kind:        u8, // 0 local, 1 indirect
-	var_idx:     int,
-	req_idx:     int,
-	local_name:  Atom,
-	export_name: Atom,
-	var_ref:     ^Var_Ref,
+	kind:    u8, // 0 local, 1 indirect
+	var_idx: int,
+	req_idx: int,
+	local\  _name: Atom,
+	export\ _name: Atom,
+	var_ref:       ^Var_Ref,
 }
 
 Import_Entry :: struct {
@@ -56,7 +56,7 @@ Module :: struct {
 	async_evaluation: bool,
 	async_ts:         i64,
 	has_eval_exception: bool,
-	eval_exception:     Value,
+	eval\   _exception: Value,
 	promise:     Value,
 	resolve:     Value,
 	reject:      Value,

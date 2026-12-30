@@ -1,0 +1,27 @@
+#+build darwin
+#module page
+
+#import "std:testing"
+
+@(test)
+online_routes_report_only_confirmed_disconnection :: proc(t: ^testing.T) {
+	no_route_flags :: u32(0) // The system names no usable route.
+	state: Network_Reachability
+	testing.expect(t, !state.offline.load(.Acquire), "the first system observation has not arrived")
+
+	network_publish_route(&state, &state.ipv4, no_route_flags)
+	testing.expect(t, !state.offline.load(.Acquire), "an unknown IPv6 route is not proof of disconnection")
+
+	network_publish_route(&state, &state.ipv6, ROUTE_REACHABLE | ROUTE_CONNECTION_REQUIRED)
+	testing.expect(t, state.offline.load(.Acquire), "a route that needs a connection is unavailable")
+
+	network_publish_route(&state, &state.ipv6, ROUTE_REACHABLE)
+	testing.expect(t, !state.offline.load(.Acquire), "IPv6 alone restores availability")
+
+	network_publish_route(&state, &state.ipv4, ROUTE_REACHABLE)
+	network_publish_route(&state, &state.ipv6, no_route_flags)
+	testing.expect(t, !state.offline.load(.Acquire), "IPv4 alone keeps availability")
+
+	network_publish_route(&state, &state.ipv4, no_route_flags)
+	testing.expect(t, state.offline.load(.Acquire), "loss of both paths reports disconnection again")
+}

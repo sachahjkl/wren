@@ -661,7 +661,7 @@ progress_measure :: proc(s: ^Styled, probe: Timeline_Probe, src: Timeline_Source
 	if t.reverse { a, b = m.hi[ax] - hi[ax], m.hi[ax] - lo[ax] } // (from the scroller's start edge, on its right)
 	// the edges of the scrollport less its insets
 	start_edge := f64(resolve(src.inset.start, f32(port)))
-	end_edge   := port - f64(resolve(src.inset.end, f32(port)))
+	end\ _edge := port - f64(resolve(src.inset.end, f32(port)))
 	cover      := [2]f64 {a - end_edge, b - start_edge}
 	contain    := b - a <= end_edge - start_edge ? [2]f64 {b - end_edge, a - start_edge}: [2]f64 {a - start_edge, b - end_edge}
 	t.lo, t.hi  = cover[0], cover[1]

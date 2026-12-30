@@ -1,0 +1,127 @@
+#module darwintests
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:path"
+#import "std:temporal"
+
+// Bound hangs without asserting how fast a healthy test or worker runs.
+@(private = "file") SELECTION_TIMEOUT :: 60 * temporal.Second
+// Remote fixtures need an existing parent and use relative paths to fit sockaddr_un.
+@(private = "file") REMOTE_FIXTURES :: "build/apple-11-2"
+
+run :: proc() -> bool {
+	passed, failed, tests_passed, tests_expected: int
+
+	for package in PACKAGES {
+		for selection in package.selections {
+			tests_expected += selection.count
+			_ = os.write_standard_output(fmt.temp("{}  {}  ({} expected)\n", package.source, selection.filter, selection.count))
+			if run_selection(package, selection) {
+				passed       += 1
+				tests_passed += selection.count
+				_ = os.write_standard_output(fmt.temp("  PASS {}/{}\n", selection.count, selection.count))
+			} else {
+				failed += 1
+			}
+		}
+	}
+
+	_ = os.write_standard_output(fmt.temp("Darwin unit tests: {}/{} tests passed in verified selections; {} filters passed, {} failed\n",
+			tests_passed, tests_expected, passed, failed))
+	return passed > 0 && failed == 0
+}
+
+@(private = "file")
+run_selection :: proc(package: Package, selection: Selection) -> bool {
+	binary, binary_error := os.absolute_path(executable_path(package), context.temp_allocator)
+	if binary_error != .None {
+		_ = os.write_standard_error(fmt.temp("  FAIL: cannot resolve {}: {}\n", executable_path(package), binary_error))
+		return false
+	}
+
+	working_root, root_error := os.absolute_path("build", context.temp_allocator)
+	if root_error != .None {
+		_ = os.write_standard_error(fmt.temp("  FAIL: cannot resolve build: {}\n", root_error))
+		return false
+	}
+
+	directory, directory_error := os.make_directory_temp(working_root, "darwin-unit-*", context.temp_allocator)
+	if directory_error != .None {
+		_ = os.write_standard_error(fmt.temp("  FAIL: cannot create fixture directory: {}\n", directory_error))
+		return false
+	}
+	defer _ = os.remove_all(directory)
+
+	fixtures := fmt.temp("{}/{}", directory, REMOTE_FIXTURES)
+	if error := os.make_directory_all(fixtures); error != .None {
+		_ = os.write_standard_error(fmt.temp("  FAIL: cannot create {}: {}\n", fixtures, error))
+		return false
+	}
+
+	if package.fixture_directory != "" {
+		source, source_error := os.absolute_path(package.fixture_directory, context.temp_allocator)
+		if source_error != .None || !os.is_dir(source) {
+			_ = os.write_standard_error(fmt.temp("  FAIL: missing fixture directory {}\n", package.fixture_directory))
+			return false
+		}
+		link := fmt.temp("{}/{}", directory, package.fixture_directory)
+		if error := os.make_directory_all(path.parent(link)); error != .None {
+			_ = os.write_standard_error(fmt.temp("  FAIL: cannot create fixture parent for {}: {}\n", link, error))
+			return false
+		}
+		if error := os.symlink(source, link); error != .None {
+			_ = os.write_standard_error(fmt.temp("  FAIL: cannot link fixtures {}: {}\n", link, error))
+			return false
+		}
+	}
+
+	log_path       := fmt.temp("{}/child.log", directory)
+	log, log_error := os.open(log_path, {.Write, .Create, .Excl})
+	if log_error != .None {
+		_ = os.write_standard_error(fmt.temp("  FAIL: cannot open child log: {}\n", log_error))
+		return false
+	}
+
+	// Start with an empty environment so trap mode, display, profile and loader variables never reach the test.
+	desc := os.Process_Desc {
+		command = {
+			"/usr/bin/env", "-i", "PATH=/usr/bin:/bin",
+			fmt.temp("HOME={}", directory), fmt.temp("CFFIXED_USER_HOME={}", directory),
+			fmt.temp("TMPDIR={}", directory),
+			"WREN_NETWORK_LOOPBACK_ONLY=1",
+			"WREN_AUDIO_OUTPUT=null",
+			fmt.temp("FORMULA_TEST_FILTER={}", selection.filter), binary,
+		},
+		working_dir = directory,
+		stdin       = os.null_file,
+		stdout      = log,
+		stderr      = log,
+		kill_tree   = true,
+	}
+	child, start_error := os.process_start(desc)
+	_ = os.close(log)
+	if start_error != .None {
+		_ = os.write_standard_error(fmt.temp("  FAIL: cannot start {}: {}\n", binary, start_error))
+		return false
+	}
+
+	status, wait_error := os.process_wait(&child, SELECTION_TIMEOUT)
+	if wait_error != .None {
+		if error := os.process_kill(&child); error != .None {
+			_ = os.write_standard_error(fmt.temp("  FAIL: cannot stop test process group: {}\n", error))
+		}
+		// After signaling the group, let Darwin reap asynchronously if the child has not exited.
+		child.kill_tree = false
+	}
+	close_error := os.process_close(&child)
+
+	data, read_error := os.read_entire_file(log_path, context.temp_allocator)
+	output := string(data)
+	if wait_error == .None && close_error == .None && read_error == .None &&
+	selection_passed(status.exit_code, output, selection.count) do return true
+	_ = os.write_standard_error(fmt.temp("  FAIL: expected {} passing tests; exit {}, wait {}, close {}, log {}\n",
+			selection.count, status.exit_code, wait_error, close_error, read_error))
+	_ = os.write_standard_error(output)
+	return false
+}

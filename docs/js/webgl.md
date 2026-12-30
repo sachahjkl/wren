@@ -33,8 +33,8 @@ The numbers of operations and the layout of the stream are in `native/webgl/src/
 The toolkit draws with Direct3D 11 on Windows and wgpu-native on Linux, and neither can run a page's shaders. ANGLE is not
 available. So:
 
-- **One backend for both systems: wgpu**, on a device of its own (Vulkan on a real GPU and Direct3D 12 otherwise on Windows, Vulkan
-  on Linux, software adapters where there is no GPU). Only Rust crates are added, built with the one Rust library of `wren.exe`.
+- **One renderer for all platforms: wgpu**, on a device of its own. It uses Vulkan or Direct3D 12 on Windows, Vulkan on Linux,
+  and Metal on Apple Silicon macOS. The Apple Silicon renderer has no software adapter.
 - **A process of its own, a thread per context in it.** The page's thread never compiles anything and never waits for the GPU except when a
   page asks for an answer, and then with a deadline. A panic, a device lost or a shader that takes for ever to compile loses a context; a
   crash in a driver or FXC, or a thread that cannot come back, loses every context and nothing else ([the GPU process](#the-gpu-process)).
@@ -200,8 +200,7 @@ Shaders and draws come from any page.
   ([the GPU process](#the-gpu-process)). A page that can crash a driver can do so again, and costs other pages their contexts each time, up to
   `webgl.gpu_max_restarts`. Windows' TDR turns a shader that hangs the GPU into a device lost. Software adapters have no such thing: their contexts lose out at the
   deadline, and the process is killed when the thread has not come back at twice `webgl.gpu_hang_ms`.
-- What the GPU process can reach if a driver is compromised through a shader is what the table above leaves it: on both systems it can read what the user can and
-  use the network.
+- On Windows and Linux, a compromised GPU process can read the files the user can read and use the network.
 
 Microsoft's software rasterizer (WARP) crashes when several devices of a process work at once (seen here): software contexts take turns, in the GPU process.
 
@@ -210,14 +209,17 @@ FXC compiles every pipeline, a page that asks right after a burst of new program
 
 ## Preferences
 
-`webgl.enabled`, `webgl.webgl2`, `webgl.allow_software`, `webgl.force_software`, `webgl.backend` (`auto`, `dx12`, `vulkan`),
+`webgl.enabled`, `webgl.webgl2`, `webgl.allow_software`, `webgl.force_software`, `webgl.backend` (Windows: `auto`, `dx12`, `vulkan`),
 `webgl.max_contexts`, `webgl.max_mb`, `webgl.wait_ms`, `webgl.gpu_hang_ms`, `webgl.gpu_max_restarts`, `webgl.gpu_restart_window_s`,
 `webgl.gpu_idle_exit_s`, `webgl.gpu_keep_rights`, `webgl.gpu_start_ahead` (the tests' browsers have it off unless they ask).
 
+On Apple Silicon macOS, `webgl.force_software` makes context creation fail without opening a Metal device.
+
 ## Tests
 
-- `cargo test -p wren_webgl`: the translator, formats, and a context through the C ABI on the software adapter. They pass with `WREN_WEBGL_TEST_GPU=1`
-  on a real GPU too. A machine with no adapter skips them.
+- `cargo test -p wren_webgl`: the translator, formats, and pixel checks through the C ABI. On Windows and Linux, the pixel checks
+  use a software adapter by default and skip when no adapter is available. To run the pixel checks on a physical GPU, set
+  `WREN_WEBGL_TEST_GPU=1`. On Apple Silicon macOS, this opt-in runs them off-screen on Metal and requires context creation to succeed.
   `src/ipc_tests.rs`: the channel on its own; a real child killed while drawing, hung, stalled, made hostile in each way the browser checks for, fed malformed commands and broken streams; its
   parent killed; the limit on restarts. A test binary is its own child (`gpu_child_entry`); a hook is accepted only by a child started with hooks, which a browser never asks for.
 - the web test `jsweb_webgl_api` (`examples/jsweb/webgl.js`): the interfaces and their rules on the software adapter; contexts in workers and `transferControlToOffscreen`. A machine with no adapter checks that `getContext` gives null.

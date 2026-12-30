@@ -93,7 +93,7 @@ Image_Cache :: struct {
 	loop:     ^host.Loop,
 	port:     images.Port_Id,
 	entries:  collections.Map(string, ^Cache_Entry),
-	by_id:    collections.Map(u64, ^Cache_Entry),
+	by\ _id:  collections.Map(u64, ^Cache_Entry),
 	next_id:  u64,
 	bytes:    int,
 	limit:    int,

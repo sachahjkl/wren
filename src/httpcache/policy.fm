@@ -31,12 +31,12 @@ Cache_Control :: struct {
 	no_store:  bool,
 	private:   bool,
 	public:    bool,
-	must_revalidate:  bool,
-	proxy_revalidate: bool,
-	immutable:        bool,
-	only_if_cached:   bool,
-	no_transform:     bool,
-	must_understand:  bool,
+	must\  _revalidate: bool,
+	proxy\ _revalidate: bool,
+	immutable:       bool,
+	only_if_cached:  bool,
+	no_transform:    bool,
+	must_understand: bool,
 }
 
 DELTA_MAX :: i64(2147483648) // RFC 9111 §1.2.2: larger delta-seconds are this
@@ -191,8 +191,8 @@ storable :: proc(method: string, status: int, req_cc, resp_cc: Cache_Control, re
 
 // The times a stored response is judged by (RFC 9111 §4.2.3).
 Response_Times :: struct {
-	request_time:  i64, // when the request that got it was sent
-	response_time: i64, // when it arrived
+	request\  _time: i64, // when the request that got it was sent
+	response\ _time: i64, // when it arrived
 }
 
 Freshness_Settings :: struct {

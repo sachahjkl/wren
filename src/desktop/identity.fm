@@ -28,7 +28,7 @@ NIXOS_LIBRARIES := [
 
 // The URL schemes each channel registers: its prefix before each of LINK_SCHEMES (links.odin).
 RELEASE_SCHEMES := [3]string {LINK_PREFIX + "http", LINK_PREFIX + "https", LINK_PREFIX + "about"}
-DEV_SCHEMES     := [3]string {DEV_LINK_PREFIX + "http", DEV_LINK_PREFIX + "https", DEV_LINK_PREFIX + "about"}
+DEV\   _SCHEMES := [3]string {DEV_LINK_PREFIX + "http", DEV_LINK_PREFIX + "https", DEV_LINK_PREFIX + "about"}
 
 // The registry keys a test may delete: the desktop tests' and Setup's.
 SCRATCH_ROOTS := [`Software\WrenTest_`, `Software\WrenSetupTest\`]

@@ -31,7 +31,7 @@ Timeline :: struct {
 Param :: struct {
 	value: f32, // what `.value` reads: the last computed value
 	default_value, min_value, max_value: f32,
-	a_rate:     bool,
+	a\   _rate: bool,
 	fixed_rate: bool, // automationRate cannot change (Web Audio API, per node)
 	events:     collections.Array(Param_Event),
 	tl:         Timeline,

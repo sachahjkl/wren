@@ -53,7 +53,7 @@ NAME_TIME_DIGITS :: 6 // HHmmss
 ISO_DATE_LENGTH :: 10 // yyyy-MM-dd
 ISO_YEAR_LENGTH :: 4
 ISO_MONTH_AT :: 5
-ISO_DAY_AT :: 8
+ISO_DAY\ _AT :: 8
 SLUG_MAX :: 48 // a subject is cut at its last '-' before this length, unless that leaves too little
 SLUG_MIN_CUT :: 16
 SLUG_DEFAULT :: "change"

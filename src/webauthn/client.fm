@@ -14,7 +14,7 @@ Caller :: struct {
 	host:         string, // effective domain: ASCII, lower case (no document.domain in this browser)
 	secure:       bool, // a secure context
 	cross_origin: bool, // not same-origin with its ancestors (always false here: no nested documents yet)
-	top_origin:   string, // serialization of the top-level origin when cross_origin
+	top\ _origin: string, // serialization of the top-level origin when cross_origin
 }
 
 caller_of :: proc(o: url.Origin, secure: bool, allocator: Allocator = context.allocator) -> Caller {

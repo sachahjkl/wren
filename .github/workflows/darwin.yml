@@ -1,0 +1,316 @@
+name: Apple Silicon
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darwin-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: "13.0"
+  RUSTUP_TOOLCHAIN: "1.99.1"
+  CARGO_BUILD_JOBS: "2"
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: never
+
+jobs:
+  compiler:
+    name: Cross-compile Formula
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: sachahjkl/deployment-actions/.github/actions/setup-nix@942e4fcca1f1b13e99c3338903e95fa75ddec9b1 # v6.2.0
+      - uses: ./ext/trame/.github/actions/build-formula-darwin
+        with:
+          trame: ext/trame
+
+  webgl:
+    name: Test WebGL in a separate Metal process
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Select native Rust
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-darwin
+          rustc --version --verbose
+      - name: Check shared frames, child lifetime and descriptor ownership
+        id: transport
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path native/Cargo.toml --target aarch64-apple-darwin -p wren_webgl --lib -- \
+            --test-threads=1 ipc_tests::darwin:: ipc::sys::tests:: 2>&1 | tee "$RUNNER_TEMP/transport.log"
+          grep -F 'test result: ok. 8 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/transport.log"
+      - name: Require a clean GPU exit and detect forced termination
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path native/Cargo.toml --target aarch64-apple-darwin -p wren_webgl --lib -- \
+            --test-threads=1 parent::tests::idle_exit_ 2>&1 | tee "$RUNNER_TEMP/exit.log"
+          grep -F 'test result: ok. 2 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/exit.log"
+      - name: Read Metal pixels and queries from the GPU child
+        if: ${{ !cancelled() && steps.transport.outcome != 'skipped' }}
+        env:
+          WREN_WEBGL_TEST_GPU: "1"
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path native/Cargo.toml --target aarch64-apple-darwin -p wren_webgl --lib -- \
+            --test-threads=1 --exact tests::a_triangle_is_read_back tests::the_rows_are_gls \
+            tests::counter_clockwise_is_the_front tests::a_framebuffer_mipmaps_blending_depth_and_scissor \
+            tests::occlusion_queries_say_whether_samples_passed 2>&1 | tee "$RUNNER_TEMP/metal.log"
+          grep -F 'test result: ok. 5 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/metal.log"
+
+  mac:
+    name: Build, install and test Wren
+    needs: [compiler, webgl]
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      WREN_TOOLKIT: ext/trame
+      WREN_REPO: ${{ github.workspace }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/build/cargo
+      LIBOPUS_NO_PKG: "1"
+      # CMake 4 requires this policy floor for the bundled audiopus_sys sources.
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+      WREN_AUDIO_OUTPUT: "null"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./ext/trame/.github/actions/setup-formula-darwin
+      - name: Bootstrap the browser and packaging tools
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          for package in src/tools/wrentool ext/trame/tools/trame; do
+            binary="build/${package##*/}"
+            formula --threads 2 build "$package" --target darwin --os-minimum "$MACOSX_DEPLOYMENT_TARGET" \
+              --emit obj --collection wb=src --collection trame=ext/trame/src \
+              --collection vendor=ext/trame/vendor -o "$binary.o"
+            clang -arch arm64 -mmacosx-version-min="$MACOSX_DEPLOYMENT_TARGET" "$binary.o" -o "$binary" \
+              -framework AppKit -framework CoreFoundation -framework CoreGraphics -framework CoreServices -framework Network \
+              -framework QuartzCore -lobjc
+            codesign --verify --strict "$binary"
+          done
+          build/wrentool check-darwin
+          build/wrentool build tool
+          build/wrentool --version
+      - name: Select the SDK, libclang and Rust
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-path
+          clang --version
+          cmake --version
+          libclang="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          test -f "$libclang/libclang.dylib"
+          echo "LIBCLANG_PATH=$libclang" >> "$GITHUB_ENV"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-darwin
+          rustc --version --verbose
+      - name: Install the pinned Odin compiler and WebAssembly linker
+        env:
+          ODIN_VERSION: dev-2026-11a
+          ODIN_SHA256: fa10eee280c8786758e3ff0b8fdd9355e1c9447b1f0b8c72764e25ee4ebc3e22
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --silent --show-error --retry 3 --proto '=https' \
+            "https://github.com/odin-lang/Odin/releases/download/$ODIN_VERSION/odin-macos-arm64-$ODIN_VERSION.tar.gz" -o odin.tar.gz
+          echo "$ODIN_SHA256  odin.tar.gz" | shasum -a 256 -c -
+          mkdir odin
+          tar -xzf odin.tar.gz -C odin --strip-components=1
+          ./odin/odin version
+          echo "$RUNNER_TEMP/odin" >> "$GITHUB_PATH"
+          # The ARM64 Odin archive uses LLVM 20 and omits wasm-ld.
+          brew install lld@20
+          linker="$(brew --prefix lld@20)/bin"
+          "$linker/wasm-ld" --version
+          echo "$linker" >> "$GITHUB_PATH"
+      - name: Build Lexbor and the browser shims
+        run: |
+          set -euo pipefail
+          build/wrentool build lexbor
+          lipo build/lexbor/darwin-arm64/liblexbor.a -verify_arch arm64
+      - name: Cache the native dependency build
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: build/cargo
+          key: wren-arm64-${{ env.RUSTUP_TOOLCHAIN }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ hashFiles('native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/config.toml') }}
+      - name: Build Wasmtime, WebGL, text and media in one archive
+        # A cold Cargo build has a 45-minute budget in wrentool.
+        timeout-minutes: 50
+        run: |
+          set -euo pipefail
+          build/wrentool build native
+          lipo build/native/darwin-arm64/libwren_native.a -verify_arch arm64
+      - name: Prepare the JavaScript image and its ARM64 machine code
+        # Generate both from this checkout on macOS with the archive built above.
+        run: |
+          set -euo pipefail
+          build/wrentool build js
+          for part in wren_js_raw.wasm wren_js.wasm wren_js.wasmz wren_js.code; do
+            test -s "build/js/$part"
+            shasum -a 256 "build/js/$part"
+          done
+      - name: Link and inspect the browser
+        id: browser
+        run: |
+          set -euo pipefail
+          build/wrentool build browser
+          test "$(lipo -archs build/wren)" = arm64
+          codesign --verify --strict build/wren
+          xcrun vtool -show-build build/wren | tee "$RUNNER_TEMP/target.log"
+          grep -E 'minos[[:space:]]+13\.0(\.0)?$' "$RUNNER_TEMP/target.log"
+          otool -L build/wren | tee "$RUNNER_TEMP/libraries.log"
+          awk 'NR > 1 && $1 !~ /^\/(System\/Library|usr\/lib)\// { print "Unexpected library:", $1; exit 1 }' "$RUNNER_TEMP/libraries.log"
+          xcrun dyld_info -imports build/wren > "$RUNNER_TEMP/imports.log"
+          test -s "$RUNNER_TEMP/imports.log"
+          version="$(build/wrentool --version)"
+          [[ "$version" =~ ^Wren[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+)$ ]]
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          build/wren --version | tee "$RUNNER_TEMP/version.log"
+          grep -F "$version (" "$RUNNER_TEMP/version.log"
+      - name: Build the headless scenario runner
+        id: scenarios
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        timeout-minutes: 15
+        run: build/wrentool build e2e
+      - name: Use the shipped engine on a fresh profile and reject it after a configuration change
+        id: engine
+        if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          WREN_NETWORK_LOOPBACK_ONLY: "1"
+        run: |
+          set -euo pipefail
+          build/e2e_test \
+            -tests:a_new_profile_runs_scripts_on_the_shipped_code_and_compiles_nothing \
+            -tests:another_configuration_passes_the_shipped_code_by_and_scripts_run \
+            2>&1 | tee "$RUNNER_TEMP/engine.log"
+          grep -Fx 'PASS 2 FAIL 0 TOTAL 2' "$RUNNER_TEMP/engine.log"
+      - name: Check page pixels and idle frames
+        id: page
+        if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          WREN_NETWORK_LOOPBACK_ONLY: "1"
+        run: |
+          set -euo pipefail
+          build/e2e_test \
+            -tests:each_style_of_a_line_is_drawn_as_it_says \
+            -tests:about_blank_draws_nothing_at_rest \
+            2>&1 | tee "$RUNNER_TEMP/local-page.log"
+          grep -Fx 'PASS 2 FAIL 0 TOTAL 2' "$RUNNER_TEMP/local-page.log"
+      - name: Retain the recovery marker when the shutdown deadline expires
+        id: shutdown
+        if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          WREN_NETWORK_LOOPBACK_ONLY: "1"
+        run: |
+          set -euo pipefail
+          build/e2e_test -tests:a_teardown_that_hangs_says_where_on_its_standard_error 2>&1 | tee "$RUNNER_TEMP/shutdown.log"
+          grep -Fx 'PASS 1 FAIL 0 TOTAL 1' "$RUNNER_TEMP/shutdown.log"
+      - name: Read WebGL pixels from a dedicated JavaScript worker
+        id: worker
+        if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          WREN_NETWORK_LOOPBACK_ONLY: "1"
+          WREN_WEBGL_TEST_GPU: "1"
+        run: |
+          set -euo pipefail
+          build/e2e_test -tests:webgl_dedicated_worker_readback 2>&1 | tee "$RUNNER_TEMP/worker.log"
+          grep -Fx 'PASS 1 FAIL 0 TOTAL 1' "$RUNNER_TEMP/worker.log"
+      - name: Forward documents and restore the profile after a clean exit
+        id: instance
+        if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          WREN_NETWORK_LOOPBACK_ONLY: "1"
+        run: |
+          set -euo pipefail
+          # Keep the profile socket inside Darwin's sockaddr_un path limit.
+          runtime="$(mktemp -d /tmp/wren.XXXXXXXX)"
+          export XDG_RUNTIME_DIR="$runtime"
+          trap 'rm -rf -- "$runtime"' EXIT
+          build/e2e_test -tests:darwin_profile_handoff 2>&1 | tee "$RUNNER_TEMP/instance.log"
+          grep -Fx 'PASS 1 FAIL 0 TOTAL 1' "$RUNNER_TEMP/instance.log"
+      - name: Check the platform, storage and browser unit tests
+        id: tests
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          build/wrentool build tests
+          build/wrentool test darwin
+      - name: Stage local pages, fonts, notices and WebAssembly modules
+        id: demos
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          build/wrentool build demos
+          git diff --exit-code -- examples/site assets
+      - uses: ./ext/trame/.github/actions/package-darwin
+        id: package
+        if: >-
+          ${{ success() && steps.engine.outcome == 'success' && steps.page.outcome == 'success'
+              && steps.shutdown.outcome == 'success' && steps.worker.outcome == 'success'
+              && steps.instance.outcome == 'success' && steps.tests.outcome == 'success'
+              && steps.demos.outcome == 'success' }}
+        timeout-minutes: 30
+        with:
+          executable: build/wren
+          name: Wren
+          id: software.froment.wren
+          version: ${{ steps.browser.outputs.version }}
+          icon: assets/dev/logo.png
+          documents: assets/documents.plist
+          resources: build/darwin-resources
+          finder-test: build/wrentool
+          finder-screenshot: "true"
+          launch-test: --version
+          window-test: "true"
+          window-test-argument: "-psn_0_1"
+          window-screenshot: "true"
+      - name: Check both captures before upload
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: |
+          test -s build/macos/finder.png
+          test -s build/macos/window.png
+      - name: Keep the Finder page and the installed window
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wren-window
+          path: |
+            build/macos/finder.png
+            build/macos/window.png
+          if-no-files-found: error
+      - name: Keep the verified test image
+        if: ${{ github.event_name != 'pull_request' && steps.package.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wren-darwin-arm64
+          path: build/macos/Wren.dmg
+          if-no-files-found: error
+          retention-days: 7

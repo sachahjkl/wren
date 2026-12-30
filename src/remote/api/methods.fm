@@ -830,8 +830,8 @@ Stats :: struct {
 	tabs:  int,
 	nodes: int,
 	working_set_bytes: int,
-	private_bytes:     int,
-	uptime_ms:         f64,
+	private\   _bytes: int,
+	uptime\     _ms:   f64,
 	frame_period_ms:   f64,
 	frame_gate:        Frame_Gate,
 	menu_open:         bool,
@@ -856,9 +856,9 @@ Stats :: struct {
 	history_restoring:  bool, // the current tab is still putting back what its history entry showed (history_restore.odin)
 	gpu_process_id:     int, // the process of the pages' WebGL (0: none)
 	gpu_process_starts: int, // ... how many this browser has started
-	chrome_frames:      int, // frames of the chrome alone, made while a page holds the thread (shell_frames.odin)
-	full_frames:        int, // full frames begun
-	paint_frames:       int, // frames asked for by the window procedure (a loop of the system)
+	chrome\ _frames:    int, // frames of the chrome alone, made while a page holds the thread (shell_frames.odin)
+	full\   _frames:    int, // full frames begun
+	paint\  _frames:    int, // frames asked for by the window procedure (a loop of the system)
 	modal_loops:        int, // loops of the system the window has been in
 	cursor:        Cursor_Shown,
 	surface:       Surface,
@@ -874,7 +874,7 @@ Stats :: struct {
 	frame_gaps:       int, // the gaps between them
 	frame_gap_p50_ms, frame_gap_p95_ms, frame_gap_p99_ms, frame_gap_max_ms: f64,
 	ignored_size_moves: int,
-	drag_samples:       []Drag_Sample, // browser.frame.drag_probe
+	drag\   _samples:   []Drag_Sample, // browser.frame.drag_probe
 	has_drag_samples:   bool,
 	latency:     Latency, // browser.frame.latency_probe
 	has_latency: bool,

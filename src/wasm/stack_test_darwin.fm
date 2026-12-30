@@ -1,0 +1,94 @@
+#+build darwin
+#module wasm
+
+#import "std:memory"
+#import "std:strings"
+#import "std:sys/darwin"
+#import "std:testing"
+#import "std:threads"
+#import "wb:host"
+
+@(test)
+darwin_wasm_stack_uses_cached_bounds :: proc(t: ^testing.T) {
+	testing.expect(t, darwin.pthread_main_np() != 0, "the test runs on the main thread")
+	host.main_stack_ensure()
+	low, high := host.thread_stack_bounds()
+	marker: byte
+	here := uintptr(&marker)
+	testing.expect(t, low != 0 && low < here && here < high, "startup samples the main stack")
+	testing.expect_value(t, thread_stack_low(here), low)
+	testing.expect_value(t, native_stack_remaining(here), here - low)
+	testing.expect_value(t, native_stack_remaining(low), uintptr(0))
+	testing.expect_value(t, native_stack_remaining(high), uintptr(0))
+	testing.expect_value(t, native_stack_remaining(0), uintptr(0))
+
+	left: uintptr
+	worker, started := threads.thread_spawn(proc "contextless" (data: rawptr) {
+			// A raw thread does not run the host startup hook and cannot borrow the main thread's bounds.
+			push_context default_context() {
+				marker: byte
+				(^uintptr)(data)^ = native_stack_remaining(uintptr(&marker))
+			}
+		}, &left)
+	if !testing.expect(t, started, "start a thread without the host startup hook") do return
+	if !threads.thread_join(&worker) do panic("could not join the stack probe")
+	testing.expect_value(t, left, uintptr(0))
+}
+
+@(test)
+darwin_wasm_stack_refuses_full_worker_budget :: proc(t: ^testing.T) {
+	// A guest budget equal to the reservation cannot leave room for the host or the existing frames.
+	worker_bytes := threads.THREAD_STACK_SIZE
+	settings     := runtime_settings_default()
+	settings.max_stack_bytes   = worker_bytes
+	settings.test_shared_cache = false
+	configure(settings)
+	defer runtime_destroy()
+	if !testing.expect(t, runtime_init(), "start the runtime") do return
+
+	// The module enters Wasmtime when instantiated even without an export call.
+	START_MODULE :: `(module (func $start) (start $start))`
+	image, error := wat_to_wasm(START_MODULE, context.allocator)
+	defer memory.free(image, context.allocator)
+	defer memory.free(error, context.allocator)
+	if !testing.expect(t, error == "", "compile the start fixture") do return
+
+	Probe :: struct {
+		image: []byte,
+		bounds_known, instance_refused, start_refused, call_refused, callback_ran: bool,
+	}
+	probe := Probe {.image}
+	started := host.thread_call(proc(data: rawptr) {
+			probe := (^Probe)(data)
+			marker: byte
+			probe.bounds_known = native_stack_remaining(uintptr(&marker)) > 0
+			inst, error       := instance_create(probe.image, nil, nil, options_default())
+			probe.instance_refused = inst == nil && strings.has_prefix(error, "not enough native stack on this thread")
+			destroy(inst)
+			memory.free(error, context.allocator)
+
+			owner := Instance {opt = options_default()}
+			store := user_store_new(&owner, proc(store: ^User_Store, _: i32) -> bool {
+					(^Probe)(store.user).callback_ran = true
+					return true
+				}, probe)
+			if store == nil do return
+			defer user_store_delete(store)
+			module, compile_error := user_module_new(probe.image)
+			defer memory.free(compile_error, context.allocator)
+			if module == nil do return
+			defer user_module_delete(module)
+			_, start_failure   := user_instance_new(store, module, nil)
+			probe.start_refused = start_failure == .Range
+
+			// The signal import has no arguments or results; the embedder only records that it ran.
+			SIGNAL_SLOT :: 0
+			id, import_failure := user_func_import(store, SIGNAL_SLOT, ":")
+			if import_failure != .None do return
+			probe.call_refused = user_func_call(store, id, nil, nil) == .Range
+		}, &probe, "wasm-stack-guard-test")
+	testing.expect(t, started && probe.bounds_known, "start a worker with a known stack")
+	testing.expect(t, probe.instance_refused, "refuse the instance before entering Wasmtime")
+	testing.expect(t, probe.start_refused, "refuse the user module's start function")
+	testing.expect(t, probe.call_refused && !probe.callback_ran, "refuse the user call before entering its callback")
+}

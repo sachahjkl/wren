@@ -4,7 +4,7 @@
 #import "std:memory"
 
 // Bounds on following a chain of jumps (and so on a cycle of them).
-LABEL_POS_MAX_HOPS :: 20
+LABEL_POS_MAX\ _HOPS :: 20
 JUMP_TARGET_MAX_HOPS :: 10
 
 // The back half of the compiler, after parsing: resolve_variables (phase 2: scope opcodes to real accesses,
@@ -15,16 +15,16 @@ JUMP_TARGET_MAX_HOPS :: 10
 // --- code_match ---------------------------------------------------------------------------------------------
 
 Code_Context :: struct {
-	bc_buf:   []u8,
-	bc_len:   int,
-	pos:      int,
-	line_num: int,
-	col_num:  int,
-	op:       int,
-	idx:      int,
-	label:    int,
-	val:      int,
-	atom:     Atom,
+	bc_buf:     []u8,
+	bc_len:     int,
+	pos:        int,
+	line\ _num: int,
+	col\  _num: int,
+	op:         int,
+	idx:        int,
+	label:      int,
+	val:        int,
+	atom:       Atom,
 }
 
 match_two :: #force_inline proc "contextless" (a, b: int) -> int { return a | (b << 8) }
@@ -36,11 +36,11 @@ match_four :: #force_inline proc "contextless" (a, b, c, d: int) -> int { return
 // Match a sequence of opcodes, skipping source locations. One entry can hold up to four alternatives.
 // An operand of -1 captures its value. An entry of -1 ends the sequence.
 code_match :: proc(s: ^Code_Context, pos0: int, pattern: ..int) -> bool {
-	tab      := s.bc_buf
-	pos      := pos0
-	line_num := -1
-	col_num  := -1
-	pi       := 0
+	tab        := s.bc_buf
+	pos        := pos0
+	line\ _num := -1
+	col\  _num := -1
+	pi         := 0
 
 	for {
 		op1 := pattern[pi]
@@ -607,14 +607,14 @@ put_sleb128 :: proc(b: ^collections.Array(u8), v1: int) {
 
 compute_pc2line_info :: proc(s: ^Func_Def, has_slots: bool) {
 	if !has_slots do return
-	last_line_num := s.line_num
-	last_col_num  := s.col_num
-	last_pc       := 0
+	last_line\ _num := s.line_num
+	last_col\  _num := s.col_num
+	last_pc         := 0
 
 	for sl in collections.to_slice(&s.source_loc_slots) {
-		pc       := sl.pc
-		line_num := sl.line_num
-		col_num  := sl.col_num
+		pc         := sl.pc
+		line\ _num := sl.line_num
+		col\  _num := sl.col_num
 		if line_num < 0 do continue
 		diff_pc := pc - last_pc
 		if diff_pc < 0 do continue
@@ -755,8 +755,8 @@ put_short_code :: proc(bc: ^Bc_Out, op: int, idx: int) {
 
 resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 	label_slots := collections.to_slice(&s.label_slots)
-	line_num    := s.line_num
-	col_num     := s.col_num
+	line\ _num  := s.line_num
+	col\  _num  := s.col_num
 	bc_buf      := collections.to_slice(&s.byte_code)
 	bc_len      := len(bc_buf)
 	cc        := Code_Context {.bc_buf, .bc_len}
@@ -1436,7 +1436,7 @@ compute_stack_size :: proc(fd: ^Func_Def, allocator: Allocator) -> (int, bool) {
 	bc_len := len(bc_buf)
 	if bc_len == 0 do return 0, true
 	stack_level_tab := (memory.make_slice(u16, bc_len, allocator) or_else nil)
-	catch_pos_tab   := (memory.make_slice(i32, bc_len, allocator) or_else nil)
+	catch_pos\ _tab := (memory.make_slice(i32, bc_len, allocator) or_else nil)
 	defer memory.free(stack_level_tab, allocator)
 	defer memory.free(catch_pos_tab, allocator)
 

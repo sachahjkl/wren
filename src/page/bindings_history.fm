@@ -397,7 +397,7 @@ history_change :: proc(c: ^Call, state_arg, url_arg: Maybe(string), replace: boo
 	sh   := p.web.session
 	// the navigate event first (cancelable, interceptable); the new entry keeps the Navigation API state of the current one
 	state = (strings.clone(state, context.temp_allocator) or_else "") // (guest memory: the listeners may grow it)
-	nav_state: string
+	nav\   _state: string
 	has_nav_state: bool
 	if cur := session_current(sh); cur != nil { nav_state, has_nav_state = (strings.clone(cur.nav_state, context.temp_allocator) or_else ""), cur.has_nav_state }
 	pend    := Nav_Pending {type = replace ? .Replace: .Push, url = href, same_document = true, can_intercept = true, cancelable = true, state = nav_state, has_state = has_nav_state}

@@ -39,20 +39,20 @@ NAV_HEADERS_ESTIMATE_BYTES :: 300
 // Event types longer than this are not measured: a cheap test before looking the type up. (The longest of event_timed: pointercancel.)
 EVENT_TIMED_TYPE_MAX_LEN :: 13
 // Event timing durations are rounded up to this granularity (ms); the second is the addend that does it.
-EVENT_DURATION_STEP_MS :: 8.0
+EVENT_DURATION_STEP\   _MS :: 8.0
 EVENT_DURATION_ROUND_UP_MS :: 7.999
 
 Timeline_Settings :: struct {
 	resource_entries:  int,
-	event_entries:     int,
+	event\  _entries:  int,
 	event_min_ms:      f64,
 	long_task_entries: int,
 	long_animation_frame_entries: int,
 	loaf_script_min_ms: f64,
 	lcp_entries:        int,
 	layout_shift_entries: int,
-	element_entries:      int,
-	visibility_entries:   int,
+	element\    _entries: int,
+	visibility\ _entries: int,
 	lcp_min_bpp: f64,
 	layout_shift_recent_input_ms: f64,
 }
@@ -119,22 +119,22 @@ Tl_Entry :: struct {
 	initiator: string `json:"initiatorType,omitempty"`,
 	protocol:  string `json:"nextHopProtocol,omitempty"`,
 	content_type:   string `json:"contentType,omitempty"`,
-	nav_type:       string `json:"type,omitempty"`,
+	nav\   _type:   string `json:"type,omitempty"`,
 	redirect_start: f64 `json:"redirectStart,omitempty"`,
 	redirect_end:   f64 `json:"redirectEnd,omitempty"`,
 	fetch_start:    f64 `json:"fetchStart,omitempty"`,
-	dns_start:      f64 `json:"domainLookupStart,omitempty"`,
+	dns\ _start:    f64 `json:"domainLookupStart,omitempty"`,
 	dns_end:        f64 `json:"domainLookupEnd,omitempty"`,
 	connect_start:  f64 `json:"connectStart,omitempty"`,
 	connect_end:    f64 `json:"connectEnd,omitempty"`,
-	request_start:  f64 `json:"requestStart,omitempty"`,
-	response_start: f64 `json:"responseStart,omitempty"`,
-	response_end:   f64 `json:"responseEnd,omitempty"`,
-	transfer_size:  int `json:"transferSize,omitempty"`,
-	encoded_size:   int `json:"encodedBodySize,omitempty"`,
-	decoded_size:   int `json:"decodedBodySize,omitempty"`,
-	status:         int `json:"responseStatus,omitempty"`,
-	redirects:      int `json:"redirectCount,omitempty"`,
+	request\  _start: f64 `json:"requestStart,omitempty"`,
+	response\ _start: f64 `json:"responseStart,omitempty"`,
+	response_end:     f64 `json:"responseEnd,omitempty"`,
+	transfer\ _size:  int `json:"transferSize,omitempty"`,
+	encoded\  _size:  int `json:"encodedBodySize,omitempty"`,
+	decoded\  _size:  int `json:"decodedBodySize,omitempty"`,
+	status:    int `json:"responseStatus,omitempty"`,
+	redirects: int `json:"redirectCount,omitempty"`,
 	dom_interactive: f64 `json:"domInteractive,omitempty"`,
 	dcl_start:       f64 `json:"domContentLoadedEventStart,omitempty"`,
 	dcl_end:         f64 `json:"domContentLoadedEventEnd,omitempty"`,
@@ -147,7 +147,7 @@ Tl_Entry :: struct {
 	interaction_id:   int `json:"interactionId,omitempty"`,
 	// Largest Contentful Paint / Element Timing (loadTime from load_start, renderTime from start, toJSON reads these):
 	render_time: f64 `json:"renderTime,omitempty"`,
-	load_time:   f64 `json:"loadTime,omitempty"`,
+	load\ _time: f64 `json:"loadTime,omitempty"`,
 	size:        f64 `json:"size,omitempty"`, // visible area, CSS px^2 (unsigned long)
 	id:         string `json:"id,omitempty"`, // the element's id attribute ("" when none)
 	url:        string `json:"url,omitempty"`, // the image's request URL ("" for text / no image)
@@ -165,10 +165,10 @@ Tl_Entry :: struct {
 	// Long Animation Frames (PerformanceLongAnimationFrameTiming): the rendering phase of the frame and the scripts it
 	// ran. renderStart / styleAndLayoutStart are 0 when the frame had no rendering update (a bare long task). Durations
 	// are on the page's performance timeline (ms since the time origin) for the timestamps, or plain ms for the spans.
-	render_start:       f64 `json:"renderStart,omitempty"`,
+	render\     _start: f64 `json:"renderStart,omitempty"`,
 	style_layout_start: f64 `json:"styleAndLayoutStart,omitempty"`,
-	style_duration:     f64 `json:"styleDuration,omitempty"`,
-	layout_duration:    f64 `json:"layoutDuration,omitempty"`,
+	style\  _duration:  f64 `json:"styleDuration,omitempty"`,
+	layout\ _duration:  f64 `json:"layoutDuration,omitempty"`,
 	blocking_duration:  f64 `json:"blockingDuration,omitempty"`,
 	first_ui_event:     f64 `json:"firstUIEventTimestamp,omitempty"`,
 	scripts: []Tl_Script `json:"scripts,omitempty"`,
@@ -228,9 +228,9 @@ Tl_Buffer :: struct {
 
 // What the shell measured of the navigation that made the document (loop clock, ns; 0: not measured).
 Navigation_Timing :: struct {
-	start_ns:     i64, // the navigation began
+	start\  _ns:  i64, // the navigation began
 	response_ns:  i64, // the head of the answer arrived
-	end_ns:       i64, // the body was complete
+	end\    _ns:  i64, // the body was complete
 	reload:       bool,
 	back_forward: bool,
 	status:       int,
@@ -262,11 +262,11 @@ Page_Timeline :: struct {
 	lcp_stopped: bool,
 	// Layout Instability: session windows (informational), and the time of the last discrete input (hadRecentInput is
 	// true for a shift within performance.layout_shift_recent_input_ms of it).
-	ls_last_input_ms:    f64,
-	ls_session_value:    f64,
-	ls_session_first_ms: f64,
-	ls_session_last_ms:  f64,
-	ls_max_session:      f64, // the largest session window so far (informational: Cumulative Layout Shift)
+	ls_last_input_ms:      f64,
+	ls_session_value:      f64,
+	ls_session_first\ _ms: f64,
+	ls_session_last\  _ms: f64,
+	ls_max_session:        f64, // the largest session window so far (informational: Cumulative Layout Shift)
 	ls_boxes: Ls_Boxes, // where each box was at the last scan (timeline_lcp.odin)
 	// Element Timing: the elements already reported (one entry per element, the first time it is painted).
 	et_seen: collections.Map(base.Handle, bool),
@@ -293,7 +293,7 @@ Pending_Resource :: struct {
 	page_id:     u64,
 	url:         string, // owned
 	initiator:   string, // static
-	start_ms:    f64,
+	start\  _ms: f64,
 	response_ms: f64,
 	status:      int,
 	mime:        string, // owned

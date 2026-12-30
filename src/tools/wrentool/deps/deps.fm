@@ -15,8 +15,8 @@ toolbox :: #import "trame:toolbox"
 #import "std:collections"
 #import "base:target"
 
-TEMP_DIR :: "build/tmp"
-LOG_DIR :: "build/logs"
+TEMP\ _DIR :: "build/tmp"
+LOG\  _DIR :: "build/logs"
 PROFILE_DEFAULT :: "release"
 
 Step :: proc(o: Options) -> bool
@@ -91,7 +91,9 @@ run_fetch :: proc(args: []string) -> int {
 	switch args[0] {
 	case "wasmtime": done = fetch_wasmtime(o)
 	case "d3d12": done = fetch_d3d12(o)
-	case "openh264": done = fetch_openh264(o)
+	case "openh264":
+		#if target.OS == .Darwin { done = fail(o, "OpenH264 is not fetched on macOS") }
+		else { done = fetch_openh264(o) }
 	case "emoji": done = fetch_emoji(o)
 	case "tracy": done = fetch_tracy(o)
 	case: _ = os.write_standard_error(fmt.to_string("nothing to fetch called {}\n", args[0])); return 2

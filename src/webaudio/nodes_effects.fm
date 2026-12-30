@@ -8,6 +8,7 @@
 #import "std:sync"
 #import "std:collections"
 #import "std:memory"
+#import "wb:media"
 
 // ---- StereoPannerNode ----
 
@@ -855,75 +856,28 @@ convolver_run :: proc(n: ^Node) {
 	d.out_pos = (d.out_pos + RENDER_QUANTUM) & (len(d.out[0]) - 1)
 }
 
-// ---- MediaElementAudioSourceNode: the player gives what it plays; a ring in between ----
+// ---- MediaElementAudioSourceNode ----
 
-// Seconds of audio the ring holds. The player leads by what it queues ahead; more is dropped, oldest first.
-ELEMENT_RING_SECONDS :: 1
-
-Element_Data :: struct {
-	ring:        []f32, // stereo interleaved
-	read, write: i64, // frames, ever
-	frac:        f64, // of the conversion of rates
-	last:        [2]f32,
-	rate:        f64, // the context's
-}
-
-element_new :: proc(g: ^Graph) -> ^Element_Data {
-	d, _     := memory.new(Element_Data, context.allocator)
-	d.rate    = g.rate
-	d.ring, _ = memory.make_slice(f32, int(g.rate * ELEMENT_RING_SECONDS) * 2, context.allocator)
-	return d
-}
-
-element_destroy :: proc(d: ^Element_Data) {
-	memory.free(d.ring, context.allocator)
-	memory.free(d, context.allocator)
-}
-
-// From the player's thread: interleaved stereo at `rate`, converted to the context's rate (linear).
-element_push :: proc(g: ^Graph, id: i32, samples: []f32, rate: f64) {
+element_capture_retain :: proc(g: ^Graph, id: i32) -> ^media.Audio_Capture {
 	graph_guard(g)
 	n := node_of(g, id)
-	if n == nil do return
-	d, ok := n.data.(^Element_Data)
-	if !ok do return
-	frames   := len(samples) / 2
-	capacity := i64(len(d.ring) / 2)
-	step     := rate / d.rate
-	pos      := d.frac
-
-	for pos < f64(frames) {
-		k         := int(pos)
-		t         := f32(pos - f64(k))
-		a0, a1    := k == 0 ?d.last[0]: samples[(k - 1) * 2], k == 0 ?d.last[1]: samples[(k - 1) * 2 + 1]
-		b0, b1    := samples[k * 2], samples[k * 2 + 1]
-		at        := int(d.write % capacity) * 2
-		d.ring[at] = a0 + (b0 - a0) * t
-		d.ring[at + 1] = a1 + (b1 - a1) * t
-		d.write       += 1
-		pos += step
-	}
-
-	d.frac = pos - f64(frames)
-	if frames > 0 { d.last = { samples[(frames - 1) * 2], samples[(frames - 1) * 2 + 1] } }
-	if d.write - d.read > capacity { d.read = d.write - capacity }
+	if n == nil || n.released do return nil
+	capture, ok := n.data.(^media.Audio_Capture)
+	if !ok do return nil
+	media.audio_capture_retain(capture)
+	return capture
 }
 
 element_run :: proc(n: ^Node) {
-	d := n.data.(^Element_Data)
-	o := &n.outputs[0]
-	if d.read >= d.write { bus_clear(o, 2); return }
-	bus_clear(o, 2)
-	o.silent  = false
-	l, r     := bus_ch(o, 0), bus_ch(o, 1)
-	capacity := i64(len(d.ring) / 2)
+	capture := n.data.(^media.Audio_Capture)
+	output  := &n.outputs[0]
+	channels, written := media.audio_capture_read(capture, output.data, RENDER_QUANTUM, n.g.rate)
+	// Contention gives no format information. Keep the last channel count.
+	if channels == 0 { channels = output.channels }
+	if written == 0 { bus_clear(output, channels); return }
+	output.channels, output.silent = channels, false
 
-	for i in 0..<RENDER_QUANTUM {
-		if d.read >= d.write do break
-		at        := int(d.read % capacity) * 2
-		l[i], r[i] = d.ring[at], d.ring[at + 1]
-		d.read    += 1
-	}
+	for channel in 0..<channels { memory.zero_slice(bus_ch(output, channel)[written:]) }
 }
 // ---- ScriptProcessorNode: blocks go to the page and come back, in rings: the thread renders a few quanta in a go, and the
 // page answers when it can. An answer that comes late plays late; with none yet, silence. ----
@@ -936,8 +890,8 @@ SCRIPT_PREFILL_BLOCKS :: 2
 Script_Data :: struct {
 	size: int, // frames of a block
 	in_ch, out_ch: int,
-	in_ring:       []f32, // SCRIPT_RING_BLOCKS * in_ch * size
-	out_ring:      []f32, // SCRIPT_RING_BLOCKS * out_ch * size
+	in\  _ring:    []f32, // SCRIPT_RING_BLOCKS * in_ch * size
+	out\ _ring:    []f32, // SCRIPT_RING_BLOCKS * out_ch * size
 	in_w, in_r, out_w, out_r: i64, // blocks, ever
 	pos:     int, // within the block
 	playing: bool, // this block has an answer (else silence until its end)

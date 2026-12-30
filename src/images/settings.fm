@@ -19,7 +19,7 @@ Settings :: struct {
 	max_per_page:       int,
 	lazy_margin_px:     f32,
 	guest_max_bytes:    int,
-	gpu_max_bytes:      int,
+	gpu_max\ _bytes:    int,
 	background_tiles:   int,
 	broken_icon_px:     int,
 	decode_stack_bytes: int,

@@ -1,0 +1,11 @@
+#module vault
+
+#import "std:os"
+#import "std:sys/darwin"
+
+@(private)
+protect_writer_pipe :: proc(input: os.File) -> bool {
+	// fcntl takes a nonzero int to enable the flag.
+	enable :: i32(1)
+	return darwin.fcntl(input.descriptor, darwin.F_SETNOSIGPIPE, enable) == 0
+}

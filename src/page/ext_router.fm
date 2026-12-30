@@ -125,11 +125,11 @@ Ext_Router :: struct {
 	replies:     collections.Map(u64, ^Ext_Reply),
 	backgrounds: collections.Map(string, ^Ext_Background), // ext_background.odin, by extension id
 	next:        u64,
-	alarm_timer: base.Handle, // ext_api.odin: the soonest alarm of every extension
-	save_timer:  base.Handle, // ext_api.odin: the storage areas that changed are written when it fires
-	idle_timer:  base.Handle, // ext_idle.odin: the next time an idle state can change
-	offscreen:   collections.Map(string, ^Ext_Offscreen), // ext_offscreen.odin: the offscreen document of each extension (one at most)
-	execs:       collections.Map(u64, ^Ext_Exec), // ext_scripting.odin: the scripting calls that act on documents, by id
+	alarm\ _timer: base.Handle, // ext_api.odin: the soonest alarm of every extension
+	save\  _timer: base.Handle, // ext_api.odin: the storage areas that changed are written when it fires
+	idle\  _timer: base.Handle, // ext_idle.odin: the next time an idle state can change
+	offscreen:     collections.Map(string, ^Ext_Offscreen), // ext_offscreen.odin: the offscreen document of each extension (one at most)
+	execs:         collections.Map(u64, ^Ext_Exec), // ext_scripting.odin: the scripting calls that act on documents, by id
 }
 
 ext_router :: proc() -> ^Ext_Router { return &the_pages.ext_router }

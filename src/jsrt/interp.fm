@@ -62,8 +62,8 @@ rd_i32 :: #force_inline proc "contextless" (c: []u8, p: int) -> int {
 QJS_PROP_CONFIGURABLE :: 1
 QJS_PROP_WRITABLE :: 2
 QJS_PROP_ENUMERABLE :: 4
-DEFINE_GLOBAL_LEX_VAR :: 1 << 7
-DEFINE_GLOBAL_FUNC_VAR :: 1 << 6
+DEFINE_GLOBAL_LEX\  _VAR :: 1 << 7
+DEFINE_GLOBAL_FUNC\ _VAR :: 1 << 6
 
 Special_Object :: enum u8 {
 	arguments,
@@ -2178,7 +2178,7 @@ define_class :: #force_no_inline proc(ctx: ^_Pkg_Context, stack: []Value, sp: in
 	parent_class := stack[sp - 2]
 	bfunc        := stack[sp - 1]
 	parent_proto: ^Object
-	ctor_proto: ^Object
+	ctor\ _proto: ^Object
 	if class_flags & 1 != 0 {
 		if is_null(parent_class) {
 			parent_proto = nil

@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 /// The longest side a context may ask for: what no GPU has.
 const MAX_ATTR_DIMENSION: u32 = 1 << 20;
 /// The exit codes this process ends with on purpose.
-const EXIT_NORMAL: u32 = 0;
-const EXIT_PARENT_GONE: u32 = 2;
+pub(crate) const EXIT_NORMAL: u32 = 0;
+pub(crate) const EXIT_PARENT_GONE: u32 = 2;
 const EXIT_BROKEN_STREAM: u32 = 3;
 const EXIT_NO_CHANNEL: u32 = 4;
 /// How long a test's stalled reader sleeps at a time.
@@ -79,7 +79,15 @@ pub fn main(role: &str) -> u32 {
         return EXIT_NO_CHANNEL;
     }
     let hooks = end.hooks;
+    #[cfg(not(target_os = "macos"))]
     let lowered = if end.keep_rights { Vec::new() } else { sys::lower_rights(true) };
+    #[cfg(target_os = "macos")]
+    let lowered = {
+        if sys::lower_rights().is_err() {
+            return EXIT_NO_CHANNEL;
+        }
+        ["reset-ids", "no-core"]
+    };
     // (lives as long as the process: the threads of contexts hold it)
     let bell: &'static sys::Bell = Box::leak(Box::new(end.bell));
     let out: &'static Out = Box::leak(Box::new(Out { tx: Mutex::new(RingWriter::new(unsafe { Ring::at(end.control, Dir::ToParent) })), bell }));
@@ -88,7 +96,11 @@ pub fn main(role: &str) -> u32 {
     let names = lowered.join(",");
     out.send(ToParent::Hello, 0, 0, &[&hello.0, names.as_bytes()]);
     let mut rx = RingReader::new(unsafe { Ring::at(end.control, Dir::ToChild) });
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read_loop(&mut rx, bell, out, hooks))) {
+    #[cfg(target_os = "macos")]
+    let map_target = |token, bytes| end.sections.map_token(token, bytes);
+    #[cfg(not(target_os = "macos"))]
+    let map_target = sys::map_token;
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read_loop(&mut rx, bell, out, hooks, map_target))) {
         Ok(Ok(())) => EXIT_NORMAL,
         Ok(Err(IpcError::Gone)) => EXIT_PARENT_GONE,
         _ => EXIT_BROKEN_STREAM,
@@ -135,7 +147,10 @@ pub(crate) fn attrs_of(body: &[u8]) -> Option<WgAttrs> {
     })
 }
 
-fn read_loop(rx: &mut RingReader, bell: &'static sys::Bell, out: &'static Out, hooks: bool) -> Result<(), IpcError> {
+fn read_loop(
+    rx: &mut RingReader, bell: &'static sys::Bell, out: &'static Out, hooks: bool,
+    map_target: impl Fn(sys::SectionToken, u64) -> Option<*mut u8>,
+) -> Result<(), IpcError> {
     let mut contexts: HashMap<u32, Entry> = HashMap::new();
     loop {
         let head = rx.head(bell)?;
@@ -222,9 +237,13 @@ fn read_loop(rx: &mut RingReader, bell: &'static sys::Bell, out: &'static Out, h
                 let body = rx.body(head.len, bell)?;
                 let mut r = WordReader::new(&body);
                 let (Some(token), Some(bytes), Some(w), Some(h)) = (r.u64(), r.u64(), r.u32(), r.u32()) else { return Err(IpcError::Corrupt) };
+                #[cfg(target_os = "macos")]
+                if !r.rest().is_empty() {
+                    return Err(IpcError::Corrupt);
+                }
                 // (a size that does not add up is refused before anything is mapped; mapping checks the section's real size)
                 let target = if ipc::frame_section_bytes(w, h) == Some(bytes) {
-                    sys::map_token(token, bytes).and_then(|base| match unsafe { FrameView::new(base, bytes, w, h, true) } {
+                    map_target(token, bytes).and_then(|base| match unsafe { FrameView::new(base, bytes, w, h, true) } {
                         Some(view) => Some(Target { view, base, bytes }),
                         None => {
                             unsafe { sys::unmap(base, bytes) };
@@ -234,6 +253,10 @@ fn read_loop(rx: &mut RingReader, bell: &'static sys::Bell, out: &'static Out, h
                 } else {
                     None
                 };
+                #[cfg(target_os = "macos")]
+                if target.is_none() {
+                    return Err(IpcError::Corrupt);
+                }
                 to_context(&contexts, head.ctx, Msg::Target(target), out, 0);
             }
             ToChild::Lose => {

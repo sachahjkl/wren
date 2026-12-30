@@ -13,6 +13,7 @@
 // (v128, which JavaScript cannot pass), r (funcref), e (externref).
 
 fmt :: #import "std:format"
+#import "base:target"
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
@@ -625,9 +626,8 @@ user_func_call :: proc(s: ^User_Store, id: i32, args: []u64, results: []u64) -> 
 	fn := user_func(s, id)
 	if fn == nil || len(args) != fn.nargs || len(results) != fn.nresults { return fail(s, .Type, "not a call of this function") }
 	// a call uses up to wasm.wasmtime.max_stack_bytes of the thread's stack from where it starts (nested calls too)
-	low  := thread_stack_low()
-	here := uintptr(&low)
-	if here < low || here - low < uintptr(wt.rs.max_stack_bytes + wt.rs.host_stack_reserve) { return fail(s, .Range, "Maximum call stack size exceeded") }
+	marker: byte
+	if native_stack_remaining(uintptr(&marker)) < native_stack_required() { return fail(s, .Range, "Maximum call stack size exceeded") }
 	small_args, small_results: [SMALL_VALUES]wt_val
 	vargs: []wt_val
 	if len(args) <= SMALL_VALUES { vargs = small_args[:len(args)] } else { vargs, _ = memory.make_slice(wt_val, len(args), context.temp_allocator) }
@@ -743,6 +743,12 @@ user_instance_new :: proc(s: ^User_Store, m: ^User_Module, externs: []u32) -> (i
 	}
 
 	// (the start function runs here)
+	#if target.OS == .Darwin {
+		marker: byte
+		if native_stack_remaining(uintptr(&marker)) < native_stack_required() {
+			return 0, fail(s, .Range, "Maximum call stack size exceeded")
+		}
+	}
 	wasmtime_context_set_epoch_deadline(s.ctx, 1)
 	inst: wt_instance
 	trap: wt_trap

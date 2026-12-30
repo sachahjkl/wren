@@ -1,0 +1,78 @@
+#module browser
+
+#import "std:testing"
+#import "wb:base"
+#import "wb:fetch"
+#import "wb:page"
+
+@(test)
+installed_window_waits_for_current_content :: proc(test: ^testing.T) {
+	web      := page.Web_State {id = 1}
+	document := page.Page {web = &web, render = {adopted = true, painted = true, contentful = true}}
+	load     := Doc_Load {status = fetch.STATUS_OK}
+	tab      := Tab {page = &document, load = &load, nav_state = {phase = .Painted}}
+	testing.expect_value(test, installed_window_painted_page(&tab), web.id)
+
+	for phase in ([]Nav_Phase { .Idle, .Requested, .Responded, .Adopted }) {
+		tab.nav_state.phase = phase
+		testing.expect_value(test, installed_window_painted_page(&tab), 0)
+	}
+
+	tab.nav_state.phase        = .Painted
+	document.render.contentful = false
+	testing.expect_value(test, installed_window_painted_page(&tab), 0)
+	document.render.contentful = true
+	load.task = base.Handle(1)
+	testing.expect_value(test, installed_window_painted_page(&tab), 0)
+	load.task   = base.NIL_HANDLE
+	load.failed = .Other
+	testing.expect_value(test, installed_window_painted_page(&tab), 0)
+	load.failed = .None
+	// Check the first status in the HTTP client error range.
+	bad_request :: 400
+	load.status = bad_request
+	testing.expect_value(test, installed_window_painted_page(&tab), 0)
+	load.status  = fetch.STATUS_OK
+	load.stopped = true
+	testing.expect_value(test, installed_window_painted_page(&tab), 0)
+	load.stopped  = false
+	tab.art_empty = true
+	testing.expect_value(test, installed_window_painted_page(&tab), 0)
+	tab.art_empty = false
+	tab.lazy      = true
+	testing.expect_value(test, installed_window_painted_page(&tab), 0)
+	tab.lazy = false
+	tab.load = nil
+	testing.expect_value(test, installed_window_painted_page(&tab), web.id)
+}
+
+@(test)
+installed_window_rejects_stale_or_missing_draw :: proc(test: ^testing.T) {
+	document, replacement := u64(1), u64(2)
+	proof := Installed_Window_Proof {enabled = true, presented_page = document}
+	testing.expect_value(test, installed_window_frame_page(&proof, document, document, true), 0)
+	proof.painted_page = document
+	testing.expect_value(test, installed_window_frame_page(&proof, document, document, true), document)
+	testing.expect_value(test, installed_window_frame_page(&proof, replacement, document, true), 0)
+	testing.expect_value(test, installed_window_frame_page(&proof, document, replacement, true), 0)
+	testing.expect_value(test, installed_window_frame_page(&proof, document, document, false), 0)
+	proof.enabled = false
+	testing.expect_value(test, installed_window_frame_page(&proof, document, document, true), 0)
+}
+
+@(test)
+installed_window_requires_successful_present_before_readiness :: proc(test: ^testing.T) {
+	proof := Installed_Window_Proof {enabled = true}
+	document, replacement := u64(1), u64(2)
+	testing.expect(test, !installed_window_ready(&proof, document))
+	testing.expect(test, !installed_window_note_present(&proof, document, false))
+	testing.expect(test, !installed_window_ready(&proof, document))
+	testing.expect(test, installed_window_note_present(&proof, document, true))
+	testing.expect(test, installed_window_ready(&proof, document))
+	testing.expect(test, !installed_window_note_present(&proof, document, true))
+	testing.expect(test, !installed_window_ready(&proof, replacement))
+	testing.expect(test, !installed_window_note_present(&proof, 0, true))
+	testing.expect(test, !installed_window_ready(&proof, document))
+	testing.expect(test, installed_window_note_present(&proof, replacement, true))
+	testing.expect(test, installed_window_ready(&proof, replacement))
+}

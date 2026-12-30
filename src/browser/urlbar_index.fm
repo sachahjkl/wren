@@ -23,10 +23,10 @@ URL_DAY_MS :: 86_400_000
 // How old the index gets before a full build ages its weights.
 URL_INDEX_MAX_AGE_MS :: URL_DAY_MS
 // The age brackets of a visit's frecency weight (visit_weight).
-VISIT_AGE_RECENT_DAYS :: 4
+VISIT_AGE_RECENT\  _DAYS :: 4
 VISIT_AGE_FORTNIGHT_DAYS :: 14
-VISIT_AGE_MONTH_DAYS :: 31
-VISIT_AGE_QUARTER_DAYS :: 90
+VISIT_AGE_MONTH\   _DAYS :: 31
+VISIT_AGE_QUARTER\ _DAYS :: 90
 
 Url_Entry :: struct {
 	url:       string, // owned: as recorded

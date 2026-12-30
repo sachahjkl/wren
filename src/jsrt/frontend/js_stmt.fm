@@ -720,8 +720,8 @@ js_parse_statement_or_decl :: proc(s: ^Parse_State, decl_mask: int) -> bool {
 @(private = "file")
 js_parse_for_stmt :: proc(s: ^Parse_State, label_name: Atom) -> bool {
 	break_entry: Block_Env
-	source_line_num := s.token.line_num
-	source_col_num  := s.token.col_num
+	source_line\ _num := s.token.line_num
+	source_col\  _num := s.token.col_num
 	if next_token(s) do return true
 	set_eval_ret_undefined(s)
 	bits     := 0

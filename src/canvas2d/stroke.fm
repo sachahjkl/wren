@@ -178,8 +178,8 @@ stroke_polyline :: proc(s: ^Stroker, input: [][2]f64, closed: bool) {
 	}
 
 	// joins at the interior vertices (all of them when closed)
-	first_join := closed ?0: 1
-	last_join  := closed ?n - 1: n - 2
+	first\ _join := closed ?0: 1
+	last\  _join := closed ?n - 1: n - 2
 
 	for i in first_join..=last_join {
 		prev := (i - 1 + segs) % segs

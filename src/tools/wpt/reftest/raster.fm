@@ -301,8 +301,8 @@ stand_in_color :: proc(key: string) -> css_.Color {
 	FNV_OFFSET :: 2166136261
 	FNV_PRIME :: 16777619
 	BYTE_MASK :: 0xFF
-	GREEN_SHIFT :: 8
-	BLUE_SHIFT :: 16
+	GREEN\ _SHIFT :: 8
+	BLUE\  _SHIFT :: 16
 	h: u32 = FNV_OFFSET
 
 	for i in 0..<len(key) { h = (h ~ u32(key[i])) * FNV_PRIME }

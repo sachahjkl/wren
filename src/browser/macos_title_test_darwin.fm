@@ -1,0 +1,180 @@
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:testing"
+#import "trame:draw"
+#import "trame:font"
+#import "trame:platform"
+#import "trame:ui"
+
+// Use two backing pixels per point to catch a second DPI conversion. The inset is synthetic.
+@(private = "file") TITLE_TEST_SCALE :: 2
+@(private = "file") TITLE_TEST_INSET :: 97
+// Leave room for both chrome rows. The narrow size forces navigation controls to yield space.
+@(private = "file") TITLE_TEST_HEIGHT :: 400
+@(private = "file") TITLE_TEST_WIDTH :: 900
+@(private = "file") TITLE_TEST_NARROW_WIDTH :: 320
+// Use a normal UI font and a sidebar field minimum that exceeds the space in the narrow row.
+@(private = "file") TITLE_TEST_FONT_SIZE :: 14
+@(private = "file") TITLE_TEST_FIELD_MIN_EM :: 10
+@(private = "file") TITLE_TEST_DRAG_EM :: 3
+// The fixture has one regular tab and does not read the user's tab width preferences.
+@(private = "file") TITLE_TEST_TAB_WIDTH_EM :: 6
+
+@(private = "file")
+macos_title_build_test_frame :: proc(t: ^testing.T, app: ^App, win: ^platform.Window, side: bool, inspect: proc(^testing.T, ^ui.State)) {
+	font.init(&app.fonts)
+	defer font.destroy(&app.fonts)
+	face, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, ok) do return
+	app.ui_font = face
+	theme: ui.Theme
+	ui.apply_palette(&theme, ui.palette_of("Graphite"))
+	defer ui.theme_destroy(&theme)
+	state := memory.new(ui.State, context.allocator) or { testing.expect(t, false, "allocate UI state"); return }
+	defer memory.free(state, context.allocator)
+	ui.init(state, &app.fonts, &theme)
+	defer ui.destroy(state)
+	state.caption_font_tried = true // The fallback caption buttons need no system font in the test.
+	wnd := active_window(app)
+	wnd.win, wnd.ui = win, state
+	defer wnd.win, wnd.ui = nil, nil
+	defer ui.frame_effects_cancel(&wnd.own)
+	defer {
+		address_destroy(wnd)
+		wnd.address, wnd.own.address_text = {}, {}
+	}
+	defer collections.destroy(&wnd.tabs)
+	tab := tab_new_bare(app, wnd, title = "Fixture")
+	defer tab_bare_free(app, tab)
+	wnd.menu.installed = true
+	app.wchrome.cfg.address_sizing   = .Full_Width
+	app.wchrome.cfg.min_drag_em      = TITLE_TEST_DRAG_EM
+	app.favs.cfg.side_address_min_em = TITLE_TEST_FIELD_MIN_EM
+	app.favs.cfg.min_w_em = TITLE_TEST_TAB_WIDTH_EM
+	app.favs.cfg.max_w_em = TITLE_TEST_TAB_WIDTH_EM
+	Frame :: struct { app: ^App, side: bool }
+	ui.build_frame(state, {
+			window_size = {f32(win.size.x), f32(win.size.y)}, dpi_scale = win.dpi_scale,
+			base = {font = face, font_size = TITLE_TEST_FONT_SIZE}, window = win, disable_zoom = true,
+		}, Frame { app, side }, proc(frame: Frame) {
+			app := frame.app
+			wnd := active_window(app)
+			w   := wnd.win
+			integrated := platform.is_integrated_title(w) && !platform.is_fullscreen(w)
+			ui.next({axis = .Y, width = ui.fill(), height = ui.fill()})
+			if ui.parent(ui.build_box({}, "###test_window")) {
+				if frame.side && integrated {
+					sidebar_titlebar(app, wnd.tabs.data[0])
+				} else {
+					tab_strip(app, integrated)
+					toolbar_row(app, wnd.tabs.data[0])
+				}
+			}
+		})
+	inspect(t, state)
+}
+
+@(private = "file")
+macos_title_check_native_row :: proc(t: ^testing.T, state: ^ui.State) {
+	bar   := ui.box_at("###test_window", "###tabstrip")
+	inset := ui.box_at("###test_window", "###tabstrip", "###native_caption_inset")
+	if !testing.expect(t, bar != nil && inset != nil) do return
+	testing.expect_value(t, inset.rect.min.x, bar.rect.min.x)
+	testing.expect_value(t, inset.rect.max.x - inset.rect.min.x, f32(TITLE_TEST_INSET))
+	chrome := ui.chrome_regions(state)
+	if !testing.expect_value(t, chrome.caption.count, 1) do return
+	testing.expect_value(t, chrome.caption.data[0], platform.Region {bar.rect.min, bar.rect.max})
+	testing.expect_value(t, state.window.native_caption.center_px, Maybe(f32)(draw.rect_center(bar.rect).y))
+
+	for button in platform.Caption_Button {
+		testing.expect_value(t, chrome.buttons[button], platform.Region {})
+	}
+
+	testing.expect(t, ui.box_at("###test_window", "###tabstrip", "###wb_close") == nil)
+}
+
+@(test)
+macos_title_horizontal_uses_only_the_tab_caption :: proc(t: ^testing.T) {
+	app := test_app(t)
+	detached: Browser_Window
+	app.active = &detached
+	defer app.active = nil
+	// Model only the cached AppKit state. No native object or event pump is needed.
+	win := platform.Window {size = {TITLE_TEST_WIDTH, TITLE_TEST_HEIGHT}, dpi_scale = TITLE_TEST_SCALE}
+	win.integrated = true
+	win.native_caption.left_width_px = TITLE_TEST_INSET
+	defer platform.chrome_regions_destroy(&win.chrome)
+	macos_title_build_test_frame(t, app, &win, false, proc(t: ^testing.T, state: ^ui.State) {
+			macos_title_check_native_row(t, state)
+			toolbar := ui.box_at("###test_window", "###toolbar")
+			tabs    := ui.box_at("###test_window", "###tabstrip", "###tabs_column")
+			add     := ui.box_at("###test_window", "###tabstrip", "###newtab_column", "###newtab_middle", "###newtab")
+			if !testing.expect(t, toolbar != nil && tabs != nil && add != nil) do return
+			testing.expect(t, .Window_Caption not_in toolbar.flags)
+			testing.expect_value(t, tabs.rect.min.x, f32(TITLE_TEST_INSET))
+			testing.expect(t, add.rect.min.x >= tabs.rect.max.x)
+			hit := platform.hit_test_chrome(ui.chrome_regions(state), draw.rect_center(add.rect), {}, 0, 0, {})
+			testing.expect_value(t, hit, platform.Hit.Client)
+		})
+}
+
+@(test)
+macos_title_sidebar_preserves_field_and_drag_room :: proc(t: ^testing.T) {
+	app := test_app(t)
+	// Build both side positions with a narrow width, independently of native window minimums.
+	win := platform.Window {size = {TITLE_TEST_NARROW_WIDTH, TITLE_TEST_HEIGHT}, dpi_scale = TITLE_TEST_SCALE}
+	win.integrated = true
+	win.native_caption.left_width_px = TITLE_TEST_INSET
+	defer platform.chrome_regions_destroy(&win.chrome)
+
+	for side in ([2]Tabs_Position { .Left, .Right }) {
+		app.favs.cfg.position = side
+		macos_title_build_test_frame(t, app, &win, true, proc(t: ^testing.T, state: ^ui.State) {
+				macos_title_check_native_row(t, state)
+				back  := ui.box_at("###test_window", "###tabstrip", "###tb_back")
+				field := ui.box_at("###test_window", "###tabstrip", "###tb_field")
+				drag  := ui.box_at("###test_window", "###tabstrip", "###tb_drag")
+				if !testing.expect(t, back != nil && field != nil && drag != nil) do return
+				testing.expect_value(t, back.rect.min.x, f32(TITLE_TEST_INSET))
+				testing.expect(t, field.rect.max.x > field.rect.min.x)
+				testing.expect_value(t, drag.rect.max.x, f32(TITLE_TEST_NARROW_WIDTH))
+				testing.expect(t, ui.box_at("###test_window", "###tabstrip", "###tb_menu") == nil)
+				testing.expect(t, ui.box_at("###test_window", "###tabstrip", "###tb_buttons") == nil)
+				hit := platform.hit_test_chrome(ui.chrome_regions(state), draw.rect_center(drag.rect), {}, 0, 0, {})
+				testing.expect_value(t, hit, platform.Hit.Caption)
+			})
+	}
+}
+
+@(test)
+macos_title_keeps_separate_fullscreen_and_offscreen_modes :: proc(t: ^testing.T) {
+	app := test_app(t)
+	win := platform.Window {size = {TITLE_TEST_WIDTH, TITLE_TEST_HEIGHT}, dpi_scale = TITLE_TEST_SCALE}
+	defer platform.chrome_regions_destroy(&win.chrome)
+	check_no_caption :: proc(t: ^testing.T, state: ^ui.State) {
+		testing.expect_value(t, ui.chrome_regions(state).caption.count, 0)
+		testing.expect(t, ui.box_at("###test_window", "###tabstrip", "###native_caption_inset") == nil)
+	}
+	macos_title_build_test_frame(t, app, &win, false, check_no_caption)
+	win.integrated = true
+	// A zero inset during a native transition must never restore the drawn caption buttons.
+	macos_title_build_test_frame(t, app, &win, false, proc(t: ^testing.T, state: ^ui.State) {
+			chrome := ui.chrome_regions(state)
+			testing.expect_value(t, chrome.caption.count, 1)
+			testing.expect_value(t, chrome.buttons[.Close], platform.Region {})
+		})
+	_, positioned := win.native_caption.center_px.?
+	testing.expect(t, positioned)
+	win.fullscreen = true
+	macos_title_build_test_frame(t, app, &win, false, check_no_caption)
+	testing.expect_value(t, win.native_caption.center_px, Maybe(f32) {})
+	win.fullscreen = false
+	win.offscreen  = true
+	macos_title_build_test_frame(t, app, &win, false, proc(t: ^testing.T, state: ^ui.State) {
+			chrome := ui.chrome_regions(state)
+			testing.expect(t, ui.box_at("###test_window", "###tabstrip", "###native_caption_inset") == nil)
+			testing.expect_value(t, chrome.buttons[.Close].max.x, f32(TITLE_TEST_WIDTH))
+		})
+}

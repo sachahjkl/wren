@@ -69,13 +69,13 @@ Frame :: struct {
 
 @(private = "file")
 Translator :: struct {
-	types:      collections.Array(Func_Type),
-	nfixed:     int, // how many types the module has itself
-	type_of:    collections.Map(string, int), // the types added, by their encoding
-	added:      collections.Array(u8), // their encoding
-	tag_types:  collections.Array(u32),
-	func_types: collections.Array(u32),
-	bad:        bool,
+	types:        collections.Array(Func_Type),
+	nfixed:       int, // how many types the module has itself
+	type_of:      collections.Map(string, int), // the types added, by their encoding
+	added:        collections.Array(u8), // their encoding
+	tag\  _types: collections.Array(u32),
+	func\ _types: collections.Array(u32),
+	bad: bool,
 }
 
 @(private = "file")

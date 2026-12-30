@@ -283,11 +283,11 @@ token_dim_unit :: #force_inline proc(t: Token) -> Dim_Unit { return t.unit != .U
 
 // The bases relative units resolve against.
 Length_Context :: struct {
-	font_size:      f64, // em
+	font\    _size: f64, // em
 	root_font_size: f64, // rem
 	x_height:       f64,
 	ch: f64,
-	line_height:      f64,
+	line\    _height: f64,
 	root_line_height: f64, // rlh
 	vw, vh:       f64, // viewport size in px
 	vertical:     bool, // the element's writing mode is vertical: vi is vh, vb is vw
@@ -300,8 +300,8 @@ Length_Context :: struct {
 // Font-relative units this engine resolves without the font's metrics, as fractions of the em (CSS Values 4 gives these
 // as the fallbacks when a metric is unavailable: ex and ch 0.5em, cap the ascent ~0.7em, ic 1em).
 X_HEIGHT_EM :: 0.5
-CH_EM :: 0.5
-CAP_EM :: 0.7
+CH\     _EM :: 0.5
+CAP\    _EM :: 0.7
 
 resolve_unit :: proc(n: f64, u: Unit, c: Length_Context) -> f64 {
 	switch u {

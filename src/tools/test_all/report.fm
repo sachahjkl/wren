@@ -12,9 +12,9 @@ time :: #import "std:temporal"
 #import "base:target"
 
 // Of a failure: this many of its last lines are printed when it ends (all of them with -CI), this many lines naming what failed in the report.
-FAIL_TAIL_LINES :: 15
-FAIL_NAMED_LINES :: 8
-FLAKY_LINES :: 15
+FAIL_TAIL\  _LINES :: 15
+FAIL_NAMED\ _LINES :: 8
+FLAKY\      _LINES :: 15
 SLOWEST_STEPS :: 15
 SLOWEST_NAME_CHARS :: 110
 
@@ -298,35 +298,37 @@ write_durations :: proc(s: ^Scheduler, durations: ^collections.Map(string, int))
 }
 
 // The whole of a run, from the table to the exit code.
-run_all :: proc(cfg: ^Config, table: []Step) -> int {
-	began := time.monotonic_now()
-	cache := (memory.new(Cache, context.allocator) or_else nil)
-	if cfg.use_cache || cfg.changed || cfg.list {
-		flags := fmt.to_string("Quick={} CI={} Ui={} slow={} NoAsan={} Jobs1={} NoCache={}", cfg.quick, cfg.ci, cfg.ui, cfg.slow, cfg.no_asan, cfg.jobs <= 1, cfg.no_cache)
-		cache_init(cache, ".", flags)
-	}
-	sum := Run_Summary {.began, durations = read_durations()}
-	sum.selecting = cfg.only != "" || cfg.except != "" || cfg.failed || cfg.changed || cfg.by_group
-	steps        := choose_steps(cfg, table, cache, &sum.skipped_ci, &sum.skipped_ui, &sum.left_out)
-	if cfg.list {
-		for s in steps { _ = os.write_standard_output(fmt.to_string("{:>5} inputs  {:<6} {}\n", fmt.temp("{}", len(step_inputs(cache, s))), GROUP_NAMES[s.group], s.name)); memory.free_all(context.temp_allocator) }
+#if target.OS != .Darwin {
+	run_all :: proc(cfg: ^Config, table: []Step) -> int {
+		began := time.monotonic_now()
+		cache := (memory.new(Cache, context.allocator) or_else nil)
+		if cfg.use_cache || cfg.changed || cfg.list {
+			flags := fmt.to_string("Quick={} CI={} Ui={} slow={} NoAsan={} Jobs1={} NoCache={}", cfg.quick, cfg.ci, cfg.ui, cfg.slow, cfg.no_asan, cfg.jobs <= 1, cfg.no_cache)
+			cache_init(cache, ".", flags)
+		}
+		sum := Run_Summary {.began, durations = read_durations()}
+		sum.selecting = cfg.only != "" || cfg.except != "" || cfg.failed || cfg.changed || cfg.by_group
+		steps        := choose_steps(cfg, table, cache, &sum.skipped_ci, &sum.skipped_ui, &sum.left_out)
+		if cfg.list {
+			for s in steps { _ = os.write_standard_output(fmt.to_string("{:>5} inputs  {:<6} {}\n", fmt.temp("{}", len(step_inputs(cache, s))), GROUP_NAMES[s.group], s.name)); memory.free_all(context.temp_allocator) }
 
-		return 0
+			return 0
+		}
+		tooling.raise_stack()
+		fetch_emoji_when_missing()
+		warn_programs_running()
+		_  = os.write_standard_output(fmt.to_string("test_all: {}, -Jobs {}, started {}\n", here("."), cfg.jobs, now_stamp()))
+		s := scheduler_make(cfg, steps, &sum.durations, cache)
+		// while it runs the report file says what is running (progress_text), the end of the run replaces it with the report
+		s.progress_file = REPORT_FILE
+		_ = os.write_entire_file(REPORT_FILE, transmute([]u8)(fmt.temp("test_all: started {}, the report comes at the end; meanwhile, every {}:\n", now_stamp(), i64(PROGRESS_INTERVAL))))
+		if cfg.profile { s.profile = profile_begin() }
+		schedule(s)
+		if s.profile != nil { profile_end(s.profile) }
+		slowest_steps(s)
+		write_durations(s, &sum.durations)
+		failed := run_report(s, &sum)
+		_       = os.write_standard_output(fmt.to_string("failed steps: {} ({:.0f} s, -Jobs {})\n", failed, time.duration_seconds(time.monotonic_since(began)), cfg.jobs))
+		return failed
 	}
-	tooling.raise_stack()
-	fetch_emoji_when_missing()
-	warn_programs_running()
-	_  = os.write_standard_output(fmt.to_string("test_all: {}, -Jobs {}, started {}\n", here("."), cfg.jobs, now_stamp()))
-	s := scheduler_make(cfg, steps, &sum.durations, cache)
-	// while it runs the report file says what is running (progress_text), the end of the run replaces it with the report
-	s.progress_file = REPORT_FILE
-	_ = os.write_entire_file(REPORT_FILE, transmute([]u8)(fmt.temp("test_all: started {}, the report comes at the end; meanwhile, every {}:\n", now_stamp(), i64(PROGRESS_INTERVAL))))
-	if cfg.profile { s.profile = profile_begin() }
-	schedule(s)
-	if s.profile != nil { profile_end(s.profile) }
-	slowest_steps(s)
-	write_durations(s, &sum.durations)
-	failed := run_report(s, &sum)
-	_       = os.write_standard_output(fmt.to_string("failed steps: {} ({:.0f} s, -Jobs {})\n", failed, time.duration_seconds(time.monotonic_since(began)), cfg.jobs))
-	return failed
 }

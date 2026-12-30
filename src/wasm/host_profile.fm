@@ -23,12 +23,12 @@ HOST_SPAN_MIN_NS :: 20_000
 @(private = "file")
 Timed :: struct {
 	module, name: string,
-	fn:       Host_Fn,
-	env:      rawptr,
-	calls:    u64,
-	total_ns: u64,
-	self_ns:  u64,
-	max_ns:   u64,
+	fn:         Host_Fn,
+	env:        rawptr,
+	calls:      u64,
+	total\ _ns: u64,
+	self\  _ns: u64,
+	max\   _ns: u64,
 }
 
 @(private = "file")

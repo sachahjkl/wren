@@ -1,0 +1,65 @@
+#module fetch
+
+#import "std:sys/darwin"
+#import "std:sys/posix"
+
+@(private)
+Directory_Stream :: struct {
+	handle:     rawptr,
+	descriptor: i32,
+}
+
+@(private)
+directory_open :: proc(stream: ^Directory_Stream, path: cstring) -> File_Status {
+	stream.handle = darwin.opendir(path)
+	if stream.handle == nil do return file_status_of(posix.errno())
+	stream.descriptor = darwin.dirfd(stream.handle)
+	if stream.descriptor < 0 {
+		status := file_status_of(posix.errno())
+		directory_close(stream)
+		return status
+	}
+	return .Ok
+}
+
+@(private)
+directory_close :: proc(stream: ^Directory_Stream) {
+	_ = darwin.closedir(stream.handle)
+}
+
+// The name includes a trailing NUL in the stream storage. It borrows that storage until the next read.
+@(private)
+directory_next :: proc(stream: ^Directory_Stream) -> (string, File_Status) {
+	for {
+		// readdir leaves errno unchanged at the end of the stream.
+		darwin.__error()^ = 0
+		entry := darwin.readdir(stream.handle)
+		if entry == nil {
+			error := posix.errno()
+			if error == .EINTR do continue
+			if error == .NONE do break
+			return "", file_status_of(error)
+		}
+		length := int(entry.name_length)
+		if length == 0 || length >= len(entry.name) ||
+		offset_of(darwin.Dirent, name) + length >= int(entry.record_length) || entry.name[length] != 0 do return "", .Failed
+		return transmute(string) entry.name[:length], .Ok
+	}
+
+	return "", .Ok
+}
+
+@(private)
+directory_attributes :: proc(descriptor: i32, name: cstring) -> (File_Attributes, bool) {
+	status: darwin.File_Status
+	if darwin.fstatat(descriptor, name, &status, darwin.AT_SYMLINK_NOFOLLOW) != 0 do return {}, false
+	link := posix.S_ISLNK(status.st_mode)
+	if link {
+		target: darwin.File_Status
+		if darwin.fstatat(descriptor, name, &target, 0) == 0 { status = target }
+	}
+	return {
+		folder = posix.S_ISDIR(status.st_mode), size = status.st_size,
+		modified = filetime_of(status.st_mtim.tv_sec, status.st_mtim.tv_nsec),
+	}, link
+}

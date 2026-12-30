@@ -25,12 +25,12 @@ kernel32_cl :: #foreign "system:Kernel32.lib"
 @(private = "file") ERROR_IO_PENDING :: win.DWORD(997)
 
 Conn :: struct {
-	pipe:     win.HANDLE,
-	read_ev:  win.HANDLE,
-	write_ev: win.HANDLE,
-	pending:  collections.Array(byte), // bytes read, past the last line taken
-	next_id:  int,
-	pid:      int, // the server's process, once known
+	pipe:       win.HANDLE,
+	read\  _ev: win.HANDLE,
+	write\ _ev: win.HANDLE,
+	pending:    collections.Array(byte), // bytes read, past the last line taken
+	next_id:    int,
+	pid:        int, // the server's process, once known
 }
 
 @(private = "file") SECURITY_IDENTIFICATION :: 0x00010000 // SECURITY_IMPERSONATION_LEVEL SecurityIdentification << 16

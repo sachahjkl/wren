@@ -52,7 +52,7 @@ Member_Impl :: struct {
 	set_fn:    string, // direct setter (when set_magic_kind == 0)
 	set_magic: i32,
 	set_magic_kind: u8, // 0: direct set; >0: magic thunk index
-	set_kind:       Impl_Kind,
+	set\     _kind: Impl_Kind,
 	note: string, // coverage: which raw function / import
 }
 

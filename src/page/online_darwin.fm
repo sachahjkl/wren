@@ -1,0 +1,84 @@
+#module page
+
+#import "std:sys/darwin"
+
+@(private = "file")
+system_configuration :: #foreign "/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration"
+@(private = "file")
+core_foundation :: #foreign "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+@(private = "file")
+network_dispatch :: #foreign "/usr/lib/libSystem.B.dylib"
+
+@(default_calling_convention = "c", private = "file")
+#foreign system_configuration {
+	SCNetworkReachabilityCreateWithAddress :: proc(allocator: rawptr, address: rawptr) -> rawptr ---
+	SCNetworkReachabilityGetFlags :: proc(reachability: rawptr, flags: ^u32) -> u8 ---
+	SCNetworkReachabilitySetCallback :: proc(reachability: rawptr, callback: Route_Callback, callback_context: rawptr) -> u8 ---
+	SCNetworkReachabilitySetDispatchQueue :: proc(reachability: rawptr, queue: rawptr) -> u8 ---
+}
+
+@(default_calling_convention = "c", private = "file")
+#foreign core_foundation {
+	CFRelease :: proc(object: rawptr) ---
+}
+
+@(default_calling_convention = "c", private = "file")
+#foreign network_dispatch {
+	dispatch_queue_create :: proc(label: cstring, attributes: rawptr) -> rawptr ---
+}
+
+@(private = "file")
+Route_Callback :: #type proc "c" (_: rawptr, flags: u32, _: rawptr)
+
+@(private = "file")
+network_reachability: Network_Reachability
+@(private = "file")
+network_started: Atomic(bool)
+
+@(private = "file")
+network_ipv4_changed :: proc "c" (_: rawptr, flags: u32, _: rawptr) {
+	network_publish_route(&network_reachability, &network_reachability.ipv4, flags)
+}
+
+@(private = "file")
+network_ipv6_changed :: proc "c" (_: rawptr, flags: u32, _: rawptr) {
+	network_publish_route(&network_reachability, &network_reachability.ipv6, flags)
+}
+
+@(private = "file")
+network_watch_route :: proc "contextless" (queue: rawptr, address: rawptr, callback: Route_Callback) {
+	reachability := SCNetworkReachabilityCreateWithAddress(nil, address)
+	if reachability == nil do return
+
+	if SCNetworkReachabilitySetCallback(reachability, callback, nil) == 0 ||
+	SCNetworkReachabilitySetDispatchQueue(reachability, queue) == 0 {
+		CFRelease(reachability)
+		return
+	}
+
+	// The monitor keeps its reference for the process. A failed initial read leaves the callback active.
+	flags: u32
+	if SCNetworkReachabilityGetFlags(reachability, &flags) != 0 { callback(reachability, flags, nil) }
+}
+
+@(private = "file")
+network_watch_routes :: proc "c" (queue: rawptr) {
+	// All address bytes stay zero so SystemConfiguration evaluates the local default path.
+	ipv4 := darwin.Sockaddr_In {sin_len = u8(size_of(darwin.Sockaddr_In)), sin_family = u8(darwin.AF_INET)}
+	ipv6 := darwin.Sockaddr_In6 {sin6_len = u8(size_of(darwin.Sockaddr_In6)), sin6_family = u8(darwin.AF_INET6)}
+	network_watch_route(queue, &ipv4, network_ipv4_changed)
+	network_watch_route(queue, &ipv6, network_ipv6_changed)
+}
+
+// Call once before the browser enters its event loop. The queue retains no browser state.
+network_monitor_start :: proc() {
+	if network_started.exchange(true, .Acq_Rel) do return
+	queue := dispatch_queue_create("software.froment.wren.reachability", nil) // nil selects a serial queue
+	if queue == nil {
+		network_started.store(false, .Release)
+		return
+	}
+	darwin.dispatch_async_f(queue, queue, network_watch_routes)
+}
+
+network_alive :: proc() -> bool { return !network_reachability.offline.load(.Acquire) }

@@ -20,7 +20,7 @@ lucide :: #import "trame:lucide"
 Net_Profile :: struct {
 	id, name:   string,
 	down_kbps:  f64, // kbit/s; 0 = no limit
-	up_kbps:    f64,
+	up\ _kbps:  f64,
 	latency_ms: f32,
 	loss_pct:   f32, // of the packets
 	offline:    bool,

@@ -121,7 +121,9 @@ app_pools_end :: proc(app: ^App) {
 	// (the browser flushed at exit already, in profile_save: this is for a program that did not; no job of the writer is
 	// left out when the pool ends, and a file written later goes on this thread)
 	host.file_writer_flush(&app.writer)
+	file_drop_stop(app)
 	host.blocking_destroy(&app.blocking)
+	host.discard_posted(&app.loop, file_drop_ready, file_drop_discard)
 	downloads_exists_end(app)
 	downloads_handlers_end(app)
 	recovery_discard_posted(app)
@@ -188,10 +190,13 @@ app_ui_init :: proc(app: ^App) {
 	app.made += {.Ui}
 }
 
-app_ui_end :: proc(app: ^App) {
+app_ui_end :: proc(app: ^App, storage: ^ui.Storage_Close) {
+	for window in collections.to_slice(&app.windows) { ui.file_pickers_destroy_begin(window.ui, storage) }
+
+	for window in collections.to_slice(&app.view_windows) { ui.file_pickers_destroy_begin(&window.state, storage) }
+
+	views_end_begin(app, storage)
 	windows_destroy_ui(app)
-	views_end(app) // (after the last build of every window)
-	_ = ui.chores_stop()
 	prefs_page.changelog_destroy(&app.changelog) // (the What's new page's state: settings_page.odin)
 	prefs_page.themes_file_destroy(&app.themes_file)
 	ui.theme_destroy(&app.theme)
@@ -211,7 +216,7 @@ app_interface_init :: proc(app: ^App) {
 }
 
 // (app_stop ends these parts one by one, each where the teardown needs it, then clears the stage itself)
-app_interface_end :: proc(app: ^App) {
+app_interface_end :: proc(app: ^App, storage: ^ui.Storage_Close) {
 	devtools_destroy(app)
 	hud_destroy(app)
 	urlbar_destroy(app)
@@ -220,7 +225,7 @@ app_interface_end :: proc(app: ^App) {
 	favicons_destroy(app)
 	window_chrome_destroy(app)
 	chrome_style_destroy(app)
-	palette_window_destroy(&window_own(app).palette) // palette.odin (its table points into the registry)
+	palette_window_destroy(&window_own(app).palette, storage) // Its table points into the command registry.
 	palette_table_destroy(&app.pal)
 	commands_destroy(&app.cmds)
 	app.made -= {.Interface}
@@ -229,6 +234,12 @@ app_interface_end :: proc(app: ^App) {
 // The App and what its stages made, the newest stage first. The tabs still in App.tab_ids (a harness's: app_stop frees the
 // browser's) go first, out of the strips first, as app_stop does them.
 app_free :: proc(app: ^App) {
+	storage: ui.Storage_Close
+	end_toolkit := .Ui in app.made || app.ui_chores_prepared || app.install.prefs != nil
+	if end_toolkit {
+		browser_shutdown_close_posts(app)
+		setup_shutdown_begin(app)
+	}
 	shell_actions_destroy(app)
 	if app.tab_ids.count > 0 {
 		windows_forget_tabs(app)
@@ -240,12 +251,24 @@ app_free :: proc(app: ^App) {
 			if t.scope != nil { tab_free(app, t) } else { tab_bare_free(app, t) } // (tab_new's, or tab_new_bare's)
 		}
 	}
-	if .Interface in app.made { app_interface_end(app) }
-	// (made at first use, whatever the stages: a test that reads a shortcut builds them; palette.odin)
-	palette_window_destroy(&app.bare.own.palette)
+	if end_toolkit {
+		browser_shutdown_toolkit(app)
+		launch, allocator := setup_shutdown_take(app)
+		memory.free(launch, allocator)
+	}
+	had_ui := .Ui in app.made
+	if had_ui { windows_shutdown_begin(app, &storage) }
+	if .Interface in app.made {
+		app_interface_end(app, &storage)
+	} else if had_ui && app.active != nil {
+		window_own_destroy(app, &app.active.own, &storage)
+	}
+	// A test that reads a shortcut can create the palette without making a window.
+	palette_window_destroy(&app.bare.own.palette, &storage)
 	palette_table_destroy(&app.pal)
 	commands_destroy(&app.cmds)
-	if .Ui in app.made { app_ui_end(app) }
+	if had_ui { app_ui_end(app, &storage) }
+	browser_shutdown_storage(app, &storage)
 	if .Renderer in app.made { app_renderer_end(app) }
 	if .Window in app.made { app_windows_end(app) }
 	if .Fonts in app.made { app_fonts_end(app) }
@@ -257,6 +280,7 @@ app_free :: proc(app: ^App) {
 	if .Prefs in app.made { app_prefs_end(app) }
 	collections.destroy(&app.tab_ids)
 	collections.destroy(&app.bare.tabs)
+	memory.free(app.relaunch, context.allocator)
 	if the_app == app {
 		the_app = nil
 		page.bind(nil)

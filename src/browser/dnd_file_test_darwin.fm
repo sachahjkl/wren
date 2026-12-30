@@ -1,0 +1,69 @@
+#+build darwin
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:path"
+#import "std:testing"
+#import "trame:platform"
+
+// Offscreen targets need only enough area for the synthetic pointer origin.
+@(private = "file") DROP_TEST_SIZE :: [1, 1]
+
+@(test)
+darwin_file_drop_keeps_external_files_out_of_tab_dispatch :: proc(t: ^testing.T) {
+	app := test_app(t)
+	win := platform.open_window_offscreen("file drop", DROP_TEST_SIZE)
+	if !testing.expect(t, win != nil) do return
+	defer platform.destroy_window(win)
+	app.bare.win = win
+	defer app.bare.win = nil
+
+	folder, create_error := os.make_directory_temp("", "wren-file-drop-*", context.temp_allocator)
+	if !testing.expect_value(t, create_error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	filename := path.join(folder, "file #.txt", allocator = context.temp_allocator)
+	if !testing.expect_value(t, os.write_entire_file(filename, []u8 {}), os.Error.None) do return
+	data: platform.Drag_Data
+	defer collections.destroy(&data.files)
+	if !testing.expect_value(t, collections.append(&data.files, filename), memory.Allocator_Error.None) do return
+	if !testing.expect(t, platform.drop_inject(win, .Drop_Enter, {}, &data)) do return
+	if !testing.expect(t, platform.drop_inject(win, .Drop, {})) do return
+	release, released := injected_drop_event(t, win, .Drop)
+	if !released do return
+	app.tab_drop_span = {release.stamp, release.stamp}
+	testing.expect(t, tab_drop_in_span(app.tab_drop_span, release.stamp))
+	testing.expect(t, !tab_drop_queued(app, release))
+	testing.expect(t, platform.drop_has_files(win, release.drop_offer))
+}
+
+@(test)
+darwin_file_drop_discards_pending_files_on_an_inactive_target :: proc(t: ^testing.T) {
+	app := test_app(t)
+	win := platform.open_window_offscreen("disabled file drop", DROP_TEST_SIZE)
+	if !testing.expect(t, win != nil) do return
+	defer platform.destroy_window(win)
+	app.bare.win = win
+	defer app.bare.win = nil
+	app.dnd.cfg.open_files = true
+
+	folder, create_error := os.make_directory_temp("", "wren-file-drop-*", context.temp_allocator)
+	if !testing.expect_value(t, create_error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	data: platform.Drag_Data
+	defer collections.destroy(&data.files)
+	if !testing.expect_value(t, collections.append(&data.files, folder), memory.Allocator_Error.None) do return
+	testing.expect(t, !platform.drop_target_enabled(win))
+
+	for closing in ([]bool { false, true }) {
+		app.bare.closing = closing
+		if !testing.expect(t, platform.drop_inject(win, .Drop_Enter, {}, &data)) do return
+		if !testing.expect(t, platform.drop_inject(win, .Drop, {})) do return
+		release, released := injected_drop_event(t, win, .Drop)
+		if !released do return
+		dnd_external(app, release)
+		testing.expect_value(t, app.bare.tabs.count, 0)
+		testing.expect(t, !platform.drop_has_files(win, release.drop_offer))
+	}
+}

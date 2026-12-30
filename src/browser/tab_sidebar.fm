@@ -267,31 +267,45 @@ titlebar_layout :: proc(win_w: f32, want: [Titlebar_Part]f32, drag_min: f32, fie
 
 // The row: a caption `h` high, one box per shown part (`part` builds what is in it), each as wide as `l` says; the field
 // fills what the others leave and the chips (zoom, passkey) are as wide as they are (`l` had last frame's width).
-titlebar_row_build :: proc(l: Titlebar_Layout, h: f32, part: proc(p: Titlebar_Part, user: rawptr), user: rawptr) -> ^ui.Box {
+titlebar_row_build :: proc(l: Titlebar_Layout, h: f32, part: proc(p: Titlebar_Part, user: rawptr), user: rawptr, native := false) -> ^ui.Box {
 	ui.next({width = ui.fill(), height = ui.px(h), axis = .X, cross = .Center})
-	bar := ui.build_box({.Window_Caption}, "###tabstrip")
-	if ui.parent(bar) {
-		for p in Titlebar_Part {
-			if p not_in l.shown do continue
-			w := ui.px(l.w[p])
-			#partial switch p {
-			case .Field: w = ui.fill()
-			case .Chips: w = ui.children_sum()
+	data := Titlebar_Row_Parts {l, part, user, native}
+	return chrome_title_row(native, { .Window_Caption }, data, proc(_: ^ui.Box, data: Titlebar_Row_Parts) {
+			for p in Titlebar_Part {
+				if p not_in data.layout.shown do continue
+				// Trame places the leading inset; native controls need no trailing slot.
+				if data.native && (p == .Lead || p == .Buttons) do continue
+				if p == .Menu && data.layout.w[p] == 0 do continue
+				w := ui.px(data.layout.w[p])
+				#partial switch p {
+				case .Field: w = ui.fill()
+				case .Chips: w = ui.children_sum()
+				}
+				ui.next({width = w, height = ui.pct(1), axis = .X, cross = .Center})
+				if ui.parent(ui.build_box({}, TITLEBAR_SLOT_IDS[p])) { data.part(p, data.user) }
 			}
-			ui.next({width = w, height = ui.pct(1), axis = .X, cross = .Center})
-			if ui.parent(ui.build_box({}, TITLEBAR_SLOT_IDS[p])) { part(p, user) }
-		}
-	}
-	return bar
+		})
+}
+
+@(private = "file")
+Titlebar_Row_Parts :: struct {
+	layout: Titlebar_Layout,
+	part:   proc(Titlebar_Part, rawptr),
+	user:   rawptr,
+	native: bool,
 }
 
 // The width of the parts of the row (physical px), and what the drag strip may shrink to.
-titlebar_wants :: proc(app: ^App, chips_w: f32) -> (want: [Titlebar_Part]f32, drag_min: f32) {
+titlebar_wants :: proc(app: ^App, chips_w: f32, native_inset: Maybe(f32)) -> (want: [Titlebar_Part]f32, drag_min: f32) {
 	em  := ui.font_size()
 	dpi := ui_scale_of(app)
 	nav := em * NAV_BUTTON_EM
+	leading, native := native_inset.?
+	if !native {
+		leading = math.round(CHROME_ICON_LEADING_PAD * dpi) + f32(tab_icon_px(app)) + math.round(CHROME_ICON_TRAILING_PAD * dpi)
+	}
 	want = {
-		.Lead = math.round(10 * dpi) + math.round(16 * dpi) + math.round(6 * dpi), // (as in the row of tabs)
+		.Lead = leading,
 		.Back = nav, .Forward = nav, .Reload = nav,
 		.Gap_Before = em * 0.4,
 		.Field = app.favs.cfg.side_address_min_em * em,
@@ -300,8 +314,9 @@ titlebar_wants :: proc(app: ^App, chips_w: f32) -> (want: [Titlebar_Part]f32, dr
 		.Tools = toolbar_tools_width(app), // (chrome.odin: the downloads, the Vault, the blocker, the extensions)
 		.Menu = em * 2.3,
 		.Drag = max(app.wchrome.cfg.min_drag_em * em, em * 0.5),
-		.Buttons = 3 * math.round(ui.CAPTION_BUTTON_WIDTH * dpi),
+		.Buttons = chrome_title_button_width(dpi, native),
 	}
+	if browser_menu_installed(active_window(app)) { want[.Menu] = 0 }
 	// the strip that drags the window keeps its width in a narrow window (the toolbar's buttons go first): the toolbar
 	// is the whole title bar, nothing else of it is free
 	return want, want[.Drag]
@@ -314,16 +329,19 @@ Titlebar_Build :: struct { app: ^App, t: ^Tab }
 sidebar_titlebar :: proc(app: ^App, t: ^Tab) {
 	em  := ui.font_size()
 	dpi := ui_scale_of(app)
-	h   := max(ui.dense(em * 2.6), math.round(32 * dpi)) // (tab_strip's)
+	h   := max(ui.dense(em * CHROME_TITLE_HEIGHT_EM), math.round(CHROME_TITLE_MIN_HEIGHT * dpi))
 	// the chips' width is last frame's (they appear with a zoom or a passkey dialog; the field absorbs the difference)
 	chips_w: f32
 	if bar := ui.prev_box("###tabstrip"); bar != nil {
 		// size.x is position-invariant; rounded rect width varies by 1 px with x and oscillates.
 		if c := ui.box_from_key(ui.key_from_string(bar.key, TITLEBAR_SLOT_IDS[.Chips])); c != nil { chips_w = c.size.x }
 	}
-	want, drag_min := titlebar_wants(app, chips_w)
+	win := active_window(app).win
+	native_inset   := window_native_title_inset(win)
+	_, native      := native_inset.?
+	want, drag_min := titlebar_wants(app, chips_w, native_inset)
 	field_max      := (app.wchrome.cfg.address_sizing == .Full_Width) ?0: ADDRESS_BAR_MAX_EM * em // (chrome.odin: centred, as in the toolbar)
-	l := titlebar_layout(f32(active_window(app).win.size.x), want, drag_min, field_max)
+	l := titlebar_layout(f32(win.size.x), want, drag_min, field_max)
 	toolbar_caption_menu(app) // toolbar_menu.odin: a right click on the free parts of this title bar
 	tb := ui.frame_new(Titlebar_Build)
 	tb^ = {app, t}
@@ -333,9 +351,9 @@ sidebar_titlebar :: proc(app: ^App, t: ^Tab) {
 			dpi    := ui_scale_of(app)
 			switch p {
 			case .Lead:
-				ui.spacer(ui.px(math.round(10 * dpi)))
+				ui.spacer(ui.px(math.round(CHROME_ICON_LEADING_PAD * dpi)))
 				app_icon(app, f32(tab_icon_px(app)))
-				ui.spacer(ui.px(math.round(6 * dpi)))
+				ui.spacer(ui.px(math.round(CHROME_ICON_TRAILING_PAD * dpi)))
 			case .Back: nav_back_button(app, t)
 			case .Forward: nav_forward_button(app, t)
 			case .Reload: nav_reload_button(app, t)
@@ -346,7 +364,7 @@ sidebar_titlebar :: proc(app: ^App, t: ^Tab) {
 			case .Buttons: _, _ = ui.window_buttons()
 			case .Gap_Before, .Gap_After, .Drag: // (the window's)
 			}
-		}, tb)
+		}, tb, native)
 	if classic_on(app) {
 		bar.custom, bar.custom_user = titlebar_toolbar_draw, classic_colors_frame(app)
 	} else {

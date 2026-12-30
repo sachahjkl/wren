@@ -1,0 +1,62 @@
+#+build darwin
+#module e2e_scenarios
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:testing"
+#import "wb:e2e"
+#import "wb:fetch"
+#import "wb:remote/api"
+#import "wb:testenv/fixture"
+
+// Each remote call observes a single snapshot. A duplicate tab also fails the count check.
+@(private = "file")
+profile_tabs :: proc(session: ^api.Session, expected: []string) -> bool {
+	targets, _ := api.targets(session)
+	if len(targets.tabs) != len(expected) do return false
+
+	for tab, index in targets.tabs {
+		if tab.url != expected[index] do return false
+	}
+
+	return true
+}
+
+darwin_profile_handoff :: proc(t: ^testing.T) {
+	INITIAL :: "about:config"
+	FIRST\ _FORWARDED :: "about:wren"
+	LAST\  _FORWARDED :: "about:demos"
+	RESTORE :: "browser.session.restore=true"
+	// A browser started with a remote channel normally runs on its own.
+	start   := api.Start_Options {env = {"WREN_SINGLE_INSTANCE=on"}}
+	profile := e2e.temp_profile(t)
+	Document :: struct { path: string, error: os.Error }
+	document := Document {path = fmt.temp("{}/Café #100%.html", e2e.temp_folder(t))}
+	fixture.run(proc(data: rawptr) {
+			document      := (^Document)(data)
+			document.error = os.write_entire_file(document.path, transmute([]byte) string("<title>Forwarded document</title>"))
+		}, &document)
+	if !testing.expect_value(t, document.error, os.Error.None) do return
+	address := fetch.file_url_from_path(document.path, allocator = context.temp_allocator)
+	if !testing.expect(t, address != "", "the forwarded document needs a file URL") do return
+
+	first  := e2e.launch(t, {.profile, .start, single_instance = true, prefs = {RESTORE}, no_address = true, extra = {INITIAL}})
+	_       = api.wait_load(first.s)
+	sender := e2e.program(t, {e2e.wren_exe(), "--headless", "--profile", profile, FIRST_FORWARDED, "--", document.path}, start)
+	if !testing.expect_value(t, e2e.program_wait(sender), 0) do return
+	expected := []string {INITIAL, FIRST_FORWARDED, address}
+	if !api.wait_until(first.s, expected, profile_tabs, "the owner to open the two forwarded tabs") do return
+	targets, _ := api.targets(first.s)
+
+	for tab in targets.tabs { testing.expect_value(t, tab.active, tab.url == FIRST_FORWARDED) }
+
+	// Do not ask for a frame between acknowledgement and quit.
+	last := e2e.program(t, {e2e.wren_exe(), "--headless", "--profile", profile, LAST_FORWARDED}, start)
+	if !testing.expect_value(t, e2e.program_wait(last), 0) do return
+	if !testing.expect_value(t, e2e.quit(first), 0) do return
+
+	reopened := e2e.launch(t, {.profile, .start, single_instance = true, prefs = {RESTORE}, no_address = true})
+	restored := []string {INITIAL, FIRST_FORWARDED, address, LAST_FORWARDED}
+	_         = api.wait_until(reopened.s, restored, profile_tabs, "the next owner to restore each address once in launch order")
+	testing.expect_value(t, e2e.quit(reopened), 0)
+}

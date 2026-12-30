@@ -40,10 +40,10 @@ Layout_Observers :: struct {
 	intersection: collections.Array(^Intersection_Observer),
 	io_task:      bool, // the task that delivers intersection entries is queued
 	ro_target_serial: u64, // bumped when a ResizeObserver target is observed or changes box
-	ro_key:     Ro_Key, // last state for which ResizeObserver converged
+	ro\   _key: Ro_Key, // last state for which ResizeObserver converged
 	ro_has_key: bool,
 	io_target_serial: u64, // bumped when an IntersectionObserver target is observed
-	io_key:     Io_Key, // last state for which IntersectionObserver ran
+	io\   _key: Io_Key, // last state for which IntersectionObserver ran
 	io_has_key: bool,
 }
 

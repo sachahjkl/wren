@@ -14,6 +14,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// Match the target that enables wgpu's Metal backend in Cargo.toml.
+pub(crate) const METAL_TARGET: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
 /// How often the thread looks at frames being mapped while it has nothing else to do.
 const MAP_POLL: Duration = Duration::from_millis(1);
 /// How long a thread told to hang by a test sleeps at a time.
@@ -131,36 +134,58 @@ fn info_of(m: &Made, a: &WgAttrs) -> Result<WgInfo, String> {
     })
 }
 
-fn make_device(key: Key, take_turn: bool) -> Result<Made, String> {
-    let _turn = software_turn(take_turn);
-    let request = |backends: wgpu::Backends, fallback: bool| -> Option<wgpu::Adapter> {
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = backends;
-        desc.flags = wgpu::InstanceFlags::DISCARD_HAL_LABELS;
-        let instance = wgpu::Instance::new(desc);
-        let preference = if fallback { wgpu::PowerPreference::None } else { wgpu::PowerPreference::HighPerformance };
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: preference, force_fallback_adapter: fallback, compatible_surface: None })).ok()
-    };
+fn request_adapter(backends: wgpu::Backends, fallback: bool) -> Option<wgpu::Adapter> {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = backends;
+    desc.flags = wgpu::InstanceFlags::DISCARD_HAL_LABELS;
+    let instance = wgpu::Instance::new(desc);
+    let preference = if fallback { wgpu::PowerPreference::None } else { wgpu::PowerPreference::HighPerformance };
+    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: preference, force_fallback_adapter: fallback, compatible_surface: None })).ok()
+}
+
+fn select_metal_adapter(force_software: bool) -> Result<wgpu::Adapter, String> {
+    // wgpu's Metal backend exposes GPUs only. A software-only request must never open one.
+    if force_software {
+        return Err("Metal has no software adapter (webgl.force_software)".to_string());
+    }
+    request_adapter(wgpu::Backends::METAL, false)
+        .filter(|adapter| adapter.get_info().backend == wgpu::Backend::Metal)
+        .ok_or_else(|| "no graphics adapter (Metal)".to_string())
+}
+
+fn select_adapter(key: Key) -> Result<wgpu::Adapter, String> {
+    if METAL_TARGET {
+        return select_metal_adapter(key.force_software);
+    }
+
     // A GPU: on Windows through Vulkan first (FXC, the compiler behind Direct3D 12's path, takes seconds on the large shaders
     // of real pages, for every state a shader is drawn with), if its adapter is a real one. Otherwise Direct3D 12, then software.
     let mut adapter = None;
     if !key.force_software {
         if cfg!(windows) && key.backend != BACKEND_DX12 {
-            adapter = request(wgpu::Backends::VULKAN, false).filter(|x| x.get_info().device_type != wgpu::DeviceType::Cpu);
+            adapter = request_adapter(wgpu::Backends::VULKAN, false).filter(|x| x.get_info().device_type != wgpu::DeviceType::Cpu);
         }
         if adapter.is_none() && (cfg!(windows) && key.backend != BACKEND_VULKAN) {
-            adapter = request(wgpu::Backends::DX12, false);
+            adapter = request_adapter(wgpu::Backends::DX12, false);
         }
         if adapter.is_none() && !cfg!(windows) {
-            adapter = request(wgpu::Backends::VULKAN, false);
+            adapter = request_adapter(wgpu::Backends::VULKAN, false);
         }
     }
     if adapter.is_none() {
-        adapter = request(if cfg!(windows) { wgpu::Backends::DX12 } else { wgpu::Backends::VULKAN }, true);
+        adapter = request_adapter(if cfg!(windows) { wgpu::Backends::DX12 } else { wgpu::Backends::VULKAN }, true);
     }
-    let Some(adapter) = adapter else {
-        return Err("no graphics adapter (Direct3D 12 or Vulkan)".to_string());
-    };
+    adapter.ok_or_else(|| "no graphics adapter (Direct3D 12 or Vulkan)".to_string())
+}
+
+#[test]
+fn metal_rejects_software_only_without_opening_a_device() {
+    assert_eq!(select_metal_adapter(true).unwrap_err(), "Metal has no software adapter (webgl.force_software)");
+}
+
+fn make_device(key: Key, take_turn: bool) -> Result<Made, String> {
+    let _turn = software_turn(take_turn);
+    let adapter = select_adapter(key)?;
     let software = adapter.get_info().device_type == wgpu::DeviceType::Cpu;
     let wanted = wgpu::Features::TEXTURE_COMPRESSION_BC | wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::FLOAT32_BLENDABLE | wgpu::Features::RG11B10UFLOAT_RENDERABLE | wgpu::Features::DEPTH32FLOAT_STENCIL8 | wgpu::Features::ADDRESS_MODE_CLAMP_TO_ZERO | wgpu::Features::VERTEX_WRITABLE_STORAGE;
     let features = adapter.features() & wanted;

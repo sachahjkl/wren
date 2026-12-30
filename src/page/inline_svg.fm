@@ -258,7 +258,7 @@ inline_svg_resolve :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts
 		rec.node = node
 		_        = collections.map_set(&pi.svgs, key, rec)
 	}
-	style_serial   := p.styled != nil ?p.styled.serial: 0
+	style\ _serial := p.styled != nil ?p.styled.serial: 0
 	restyle_serial := p.styled != nil ?p.styled.restyle_serial: 0
 	size_changed   := !rec.has_view_box && (abs(rec.css_w - css_w) > 0.5 || abs(rec.css_h - css_h) > 0.5)
 	base_stale     := !found || rec.mutations != p.doc.mutations || rec.restyle_serial != restyle_serial || size_changed

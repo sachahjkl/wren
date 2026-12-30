@@ -232,31 +232,33 @@ cx_copy_prop :: proc(cx: ^Cx, src: ^Computed, p: Prop) {
 // values follow the preferences (initial_computed).
 @(private)
 initial_groups_build :: proc() {
-	align_up :: proc(n, a: int) -> int { return (n + a - 1) & ~(a - 1) }
+	offsets: [Group]int
 	total := 0
-
-	for g in Group { if g != .Main && g != .Inherited { total += align_up(group_size(g), GROUP_ALIGN) } }
-
-	block, err := virtual.vmem_reserve(uint(total))
-	assert(err == .None, "no memory for the initial values")
-	cerr := virtual.vmem_commit(raw_data(block), uint(total))
-	assert(cerr == .None, "no memory for the initial values")
-	probe: Computed
-	at := 0
 
 	for g in Group {
 		if g == .Main || g == .Inherited do continue
-		initial_groups[g]      = &block[at]
+		info      := group_type(g)
+		offsets[g] = mem.align_forward(total, info.align)
+		total      = offsets[g] + info.size
+	}
+
+	// The groups borrow this reservation until process exit.
+	region, err := virtual.vmem_reserve(uint(total))
+	assert(err == .None, "no memory for the initial values")
+	cerr := virtual.vmem_commit(&region, 0, uint(len(region.bytes)))
+	assert(cerr == .None, "no memory for the initial values")
+	probe: Computed
+
+	for g in Group {
+		if g == .Main || g == .Inherited do continue
+		initial_groups[g]      = &region.bytes[offsets[g]]
 		group_slot(&probe, g)^ = initial_groups[g]
-		at += align_up(group_size(g), GROUP_ALIGN)
 	}
 
 	initial_groups_fill(&probe)
-	perr := virtual.vmem_protect(raw_data(block), uint(total), true, false, false)
+	perr := virtual.vmem_protect(&region, 0, uint(len(region.bytes)), {.Read})
 	assert(perr == .None, "the initial values cannot be made read-only")
 }
-
-@(private) GROUP_ALIGN :: 16
 
 // A style whose groups are those of the initial values (the inherited one aside: `inh`, filled by the caller).
 @(private)

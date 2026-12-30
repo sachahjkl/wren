@@ -19,7 +19,7 @@ config :: #import "trame:config"
 
 // A page gone: the trim that follows, once what it started has ended, and at most this often when pages go one after the other.
 TRIM_AFTER_PAGE_MS :: 1000
-TRIM_PAGE_GAP_MS :: 10_000
+TRIM_PAGE_GAP\ _MS :: 10_000
 
 MEMORY_PREFS := [1]config.Def {
 	{name = "browser.memory.trim_idle_ms", kind = .Int, default = {i = 5000}, bounded = true, min = 0, max = 3_600_000, value_kind = .Duration,

@@ -1,0 +1,72 @@
+#+build darwin
+#module browser
+
+#import "std:collections"
+#import "std:testing"
+wren_desktop :: #import "wb:desktop"
+setup :: #import "trame:setup"
+
+@(test)
+darwin_launch_document_control_after_psn_keeps_its_separator :: proc(t: ^testing.T) {
+	raw := []string {"-psn_0_12345", "ctl", "run", "--", "--profile", "--help"}
+	arguments, paths, control, is_control := launch_document_arguments(raw)
+	testing.expect(t, is_control && len(arguments) == 0 && len(paths) == 0)
+	if !testing.expect_value(t, len(control), len(raw[2:])) do return
+
+	for value, index in control { testing.expect_value(t, value, raw[index + 2]) }
+}
+
+@(test)
+darwin_launch_document_strict_separator_protects_literal_paths :: proc(t: ^testing.T) {
+	files := []string {"ctl", "--", "--help", "--version", "--profile", "--private", "--uninstall", "--open-url",
+		"--pref", "wren-javascript:notes", "-psn_0_1", " déplacé :12 "}
+	raw := []string {"-psn_0_12345", "--profile", "chosen", "--setup", "--open-url", "wren-about:wren", "--",
+		"ctl", "--", "--help", "--version", "--profile", "--private", "--uninstall", "--open-url", "--pref",
+		"wren-javascript:notes", "-psn_0_1", " déplacé :12 "}
+	arguments, paths, _, is_control := launch_document_arguments(raw)
+	testing.expect(t, !is_control)
+	testing.expect_value(t, cli_info_of(arguments), Cli_Info.None)
+	if !testing.expect_value(t, len(paths), len(files)) do return
+
+	for value, index in paths { testing.expect_value(t, value, files[index]) }
+
+	linked, error := wren_desktop.links_in_args(arguments, {wren_desktop.LINK_PREFIX})
+	if !testing.expect_value(t, error, wren_desktop.Link_Error.None) do return
+	profile, rest := extract_flag(collections.to_slice(&linked), "--profile")
+	testing.expect_value(t, profile, "chosen")
+	command, ordinary := setup.command_of(collections.to_slice(&rest))
+	testing.expect(t, command == .Setup)
+	if !testing.expect_value(t, ordinary.count, 1) do return
+	testing.expect_value(t, ordinary.data[0], "about:wren")
+
+	before, after, _, is_control := launch_document_arguments({"--", "ctl", "--help"})
+	testing.expect(t, !is_control && len(before) == 0)
+	if !testing.expect_value(t, len(after), 2) do return
+	testing.expect_value(t, after[0], "ctl")
+	testing.expect_value(t, after[1], "--help")
+
+	for flag in ([]string { "--profile", "--open-url" }) {
+		options, documents, _, _ := launch_document_arguments({flag, "--", "literal"})
+		if !testing.expect_value(t, len(options), 1) || !testing.expect_value(t, len(documents), 1) do return
+		testing.expect_value(t, options[0], flag)
+		testing.expect_value(t, documents[0], "literal")
+	}
+}
+
+@(test)
+darwin_launch_document_removes_exactly_one_valid_leading_psn :: proc(t: ^testing.T) {
+	for invalid in ([]string { "-psn_", "-psn__1", "-psn_1_", "-psn_1_2x", "-psn_1_-2", "-psn_1_2_3" }) {
+		arguments, paths, _, is_control := launch_document_arguments({invalid, "ctl", "--", "notes"})
+		testing.expect(t, !is_control)
+		if !testing.expect_value(t, len(arguments), 2) || !testing.expect_value(t, len(paths), 1) do return
+		testing.expect_value(t, arguments[0], invalid)
+		testing.expect_value(t, arguments[1], "ctl")
+		testing.expect_value(t, paths[0], "notes")
+	}
+
+	arguments, paths, _, is_control := launch_document_arguments({"-psn_0_1", "-psn_0_2", "ctl", "--"})
+	testing.expect(t, !is_control && len(paths) == 0)
+	if !testing.expect_value(t, len(arguments), 2) do return
+	testing.expect_value(t, arguments[0], "-psn_0_2")
+	testing.expect_value(t, arguments[1], "ctl")
+}

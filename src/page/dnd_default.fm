@@ -72,7 +72,7 @@ drop_default_op :: proc(p: ^Page, s: ^Drag_Session, st: ^Drag_Store, allowed: Dr
 		return text_drop_op(s, allowed), kind
 	case .File_Input:
 		f := page_forms(p)
-		if file_count(st) == 0 || forms.is_disabled(f, el) do return .None, .None
+		if (!st.offers_files && file_count(st) == 0) || forms.is_disabled(f, el) do return .None, .None
 		return .Copy in allowed ? .Copy: .None, kind
 	}
 	return .None, .None
@@ -187,6 +187,33 @@ drop_files_into :: proc(p: ^Page, st: ^Drag_Store, input: base.Handle) -> bool {
 	forms.set_files(f, input, collections.array_to_slice(&list)) // (takes the files)
 	collections.array_destroy(&list)
 	return true
+}
+
+// The files are immutable. Dispatch and DOM access stay on the loop.
+prepare_drop_file_selection :: proc(files: ^Dropped_Files, accept: string, limit: int, cancelled: ^Atomic(bool)) -> ^forms.File_Selection {
+	if files == nil || cancelled.load(.Acquire) do return nil
+	list := collections.array_make(forms.File, 0, context.temp_allocator)
+	defer collections.array_destroy(&list)
+
+	for item in files.items {
+		if cancelled.load(.Acquire) do return nil
+		if list.count >= limit do break
+		if !item.is_file || item.is_dir || !forms.accept_matches(accept, item.file.name, item.file.mime) do continue
+		if collections.array_append(&list, item.file) != .None do return nil
+	}
+
+	return forms.file_selection_copy(collections.array_to_slice(&list))
+}
+
+// Revalidate the release target before making a snapshot or installing a selection.
+drag_file_input :: proc(p: ^Page, store: u64, input: base.Handle) -> ^forms.Forms {
+	s := drag_session(p)
+	if s == nil || s.store != store || !s.committed || s.current != input || !dom.is_connected(p.doc, input) do return nil
+	kind, _ := drop_default_of(p, input)
+	if kind != .File_Input do return nil
+	f := page_forms(p)
+	if forms.is_disabled(f, input) do return nil
+	return f
 }
 
 // beforeinput (cancelable) / input around an edit of an editing host by the drag.

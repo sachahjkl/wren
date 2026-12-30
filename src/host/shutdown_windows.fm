@@ -18,11 +18,6 @@ kernel32_sd :: #foreign "system:Kernel32.lib"
 @(private)
 shutdown_raise_priority :: proc() { SetPriorityClass(win.GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) }
 
-@(private)
-shutdown_force_exit :: proc() -> ! {
-	win.ExitProcess(0)
-}
-
 // `program ctl stacks <this process> --out path`, waited for within `wait_ms`. At the priority of the process that ends: it is there to be
 // read before it goes, whatever else the machine is doing.
 @(private)
@@ -36,8 +31,7 @@ shutdown_read_stacks :: proc(program, path: string, wait_ms: int) {
 	win.CloseHandle(pi.hProcess)
 }
 
-// The process ends now, with this code: every thread and every library left as they are (no library is told to unload: Direct3D's driver takes
-// 100 to 200 ms over that, for nothing). Whatever must reach a disk has been written before this.
+// Use TerminateProcess because a DLL detach handler can wait for a lock held by a terminated thread.
 process_end :: proc(code: int) -> ! {
 	win.TerminateProcess(win.GetCurrentProcess(), win.UINT(code))
 	win.ExitProcess(win.UINT(code))

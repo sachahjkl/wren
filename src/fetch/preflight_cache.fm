@@ -16,7 +16,7 @@ Preflight_Entry :: struct {
 	methods:     collections.Array(string), // allowed methods (case-sensitive); "*" allowed only without credentials
 	headers:     collections.Array(string), // allowed header names, lower case; "*" only without credentials
 	expires_ms:  i64,
-	used_ms:     i64,
+	used\  _ms:  i64,
 }
 
 Preflight_Cache :: struct {

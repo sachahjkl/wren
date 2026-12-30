@@ -26,8 +26,8 @@ config :: #import "trame:config"
 
 Eventsource_Settings :: struct {
 	default_retry_ms: int,
-	min_retry_ms:     int,
-	max_retry_ms:     int,
+	min_retry\   _ms: int,
+	max_retry\   _ms: int,
 	backoff_factor:   f64,
 	max_attempts:     int, // 0 = unlimited
 	max_event_bytes:  int,

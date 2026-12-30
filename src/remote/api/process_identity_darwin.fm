@@ -1,0 +1,174 @@
+#+build darwin
+#module api
+
+#import "std:os"
+#import "std:strings"
+#import "std:sys/darwin"
+time :: #import "std:temporal"
+
+// libproc's public PID queries and the LP64 process records from sys/proc_info.h.
+@(private = "file") PROC_PIDTBSDINFO :: i32(3)
+@(private = "file") PROC_PIDPATHINFO_MAXSIZE :: 4 * darwin.PATH_MAX
+@(private = "file") RUSAGE_INFO_V0 :: i32(0)
+@(private = "file") MAXCOMLEN :: 16
+@(private = "file") UUID_BYTES :: 16
+@(private = "file") SZOMB :: u32(5) // sys/proc.h: exited, awaiting collection.
+@(private = "file") Bsd_Info :: struct {
+	flags, status, exit_status, pid, parent: u32,
+	uid, gid, real_uid, real_gid, saved_uid, saved_gid: u32,
+	reserved: u32,
+	command:  [MAXCOMLEN]u8,
+	name:     [2 * MAXCOMLEN]u8,
+	files, group, job_control, terminal, terminal_group: u32,
+	nice: i32,
+	start_seconds, start_microseconds: u64,
+}
+@(private = "file") Usage_Info :: struct {
+	uuid: [UUID_BYTES]u8,
+	user_nanoseconds, system_nanoseconds:         u64,
+	package_wakeups, interrupt_wakeups, page_ins: u64,
+	wired_bytes, resident_bytes, footprint_bytes: u64,
+	start_absolute, exit_absolute: u64,
+}
+@(private = "file") BSD_INFO_BYTES :: 136
+@(private = "file") BSD_START_OFFSET :: 120
+@(private = "file") USAGE_INFO_BYTES :: 96
+#assert(size_of(Bsd_Info) == BSD_INFO_BYTES)
+#assert(offset_of(Bsd_Info, start_seconds) == BSD_START_OFFSET)
+#assert(size_of(Usage_Info) == USAGE_INFO_BYTES)
+
+// sys/event.h: subscribe to exit of one process without acquiring a signal handle.
+@(private = "file") EVFILT_PROC :: i16(-5)
+@(private = "file") EV_ADD :: u16(0x0001)
+@(private = "file") NOTE_EXIT :: u32(0x80000000)
+@(private = "file") Kevent :: struct {
+	identifier:   uintptr,
+	filter:       i16,
+	flags:        u16,
+	filter_flags: u32,
+	data:         int,
+	user_data:    rawptr,
+}
+@(private = "file") KEVENT_BYTES :: 32
+#assert(size_of(Kevent) == KEVENT_BYTES)
+
+libSystem :: #foreign "/usr/lib/libSystem.B.dylib"
+
+@(private = "file")
+#foreign libSystem {
+	proc_pidinfo :: proc "c" (pid, flavor: i32, argument: u64, buffer: rawptr, size: i32) -> i32 ---
+	proc_pidpath :: proc "c" (pid: i32, buffer: rawptr, size: u32) -> i32 ---
+	proc_pid_rusage :: proc "c" (pid, flavor: i32, buffer: ^Usage_Info) -> i32 ---
+	kqueue :: proc "c" () -> i32 ---
+	kevent :: proc "c" (queue: i32, changes: ^Kevent, change_count: i32, events: ^Kevent, event_count: i32, timeout: ^darwin.Timespec) -> i32 ---
+}
+
+@(private = "file")
+process_start_time :: proc(pid: i32) -> (created: u64, err: os.Error) {
+	if pid <= 0 do return 0, .Invalid_Argument
+	info: Bsd_Info
+	bytes := proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size_of(Bsd_Info))
+	if bytes != size_of(Bsd_Info) {
+		if bytes == 0 && darwin.__error()^ == darwin.ESRCH do return 0, .Not_Found
+		return 0, .IO_Error
+	}
+	if info.uid != darwin.geteuid() do return 0, .Permission_Denied
+	if info.status == SZOMB do return 0, .Not_Found
+	microseconds_per_second :: u64(time.Second / time.Microsecond)
+	created = info.start_seconds * microseconds_per_second + info.start_microseconds
+	if created == 0 do return 0, .IO_Error
+	return created
+}
+
+@(private = "file")
+tracked_pid :: proc(p: ^Process) -> i32 {
+	if p.child.pid > 0 && !p.child.exited do return p.child.pid
+	if !p.watched_exited do return p.watched_pid
+	return 0
+}
+
+identity_of :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) -> (id: Identity, ok: bool) {
+	pid := tracked_pid(p)
+	created, start_error := process_start_time(pid)
+	if start_error != .None || (p.watched_pid != 0 && created != p.watched_start) do return {}, false
+	path: [PROC_PIDPATHINFO_MAXSIZE]u8
+	length := proc_pidpath(pid, &path, len(path))
+	if length <= 0 || length >= len(path) do return {}, false
+	// A PID can be reused between the start-time and executable queries.
+	current, current_error := process_start_time(pid)
+	if current_error != .None || current != created do return {}, false
+	image, copy_error := strings.clone(string(path[:length]), allocator)
+	if copy_error != .None do return {}, false
+	return {.created, .image}, true
+}
+
+same_process :: proc(recorded, current: Identity) -> bool {
+	return recorded.created != 0 && recorded.image != "" && recorded.created == current.created && recorded.image == current.image
+}
+
+process_cpu_ms :: proc(p: ^Process) -> f64 {
+	pid := tracked_pid(p)
+	created, start_error := process_start_time(pid)
+	if start_error != .None || (p.watched_pid != 0 && created != p.watched_start) do return 0
+	usage: Usage_Info
+	if proc_pid_rusage(pid, RUSAGE_INFO_V0, &usage) != 0 do return 0
+	current, current_error := process_start_time(pid)
+	if current_error != .None || current != created do return 0
+	return time.duration_milliseconds(time.Duration(usage.user_nanoseconds + usage.system_nanoseconds))
+}
+
+@(private = "file")
+open_process_watch :: proc(pid: int) -> (Process, os.Error) {
+	if pid <= 0 || pid > int(max(i32)) do return {}, .Invalid_Argument
+	identifier := i32(pid)
+	created, start_error := process_start_time(identifier)
+	if start_error != .None do return {}, start_error
+	// XNU creates this descriptor closed on fork and exec.
+	queue := kqueue()
+	if queue < 0 do return {}, .IO_Error
+	opened := false
+	defer if !opened do _ = darwin.close(queue)
+
+	change := Kevent {identifier = uintptr(identifier), filter = EVFILT_PROC, flags = EV_ADD, filter_flags = NOTE_EXIT}
+	if kevent(queue, &change, 1, nil, 0, nil) < 0 {
+		if darwin.__error()^ == darwin.ESRCH do return {}, .Not_Found
+		return {}, .IO_Error
+	}
+	current, current_error := process_start_time(identifier)
+	if current_error != .None do return {}, current_error
+	if current != created do return {}, .Not_Found
+	opened = true
+	return {watch = queue, watched_pid = identifier, watched_start = created}
+}
+
+process_open :: proc(pid: int) -> (Process, bool) {
+	watch, failure := open_process_watch(pid)
+	return watch, failure == .None
+}
+
+@(private)
+wait_for_watch :: proc(p: ^Process, ms: int) -> bool {
+	queue, open := p.watch.?
+	if !open || p.watched_exited do return true
+	deadline := process_deadline(ms)
+
+	for {
+		remaining := i64(max(0, time.monotonic_diff(time.monotonic_now(), deadline)))
+		timeout   := darwin.Timespec {tv_sec = remaining / i64(time.Second), tv_nsec = remaining % i64(time.Second)}
+		event: Kevent
+		count := kevent(queue, nil, 0, &event, 1, &timeout)
+		if count > 0 {
+			p.watched_exited = (event.filter_flags & NOTE_EXIT) != 0
+			return p.watched_exited
+		}
+		if count == 0 || darwin.__error()^ != darwin.EINTR || remaining == 0 do return false
+	}
+}
+
+wait_process_exit :: proc(pid: int, ms: int) -> (code: int, ended: bool) {
+	if pid <= 0 do return 0, true
+	watch, failure := open_process_watch(pid)
+	if failure != .None do return 0, failure == .Not_Found
+	defer process_release(&watch)
+	return 0, wait_for_watch(&watch, ms)
+}

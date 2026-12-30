@@ -63,7 +63,7 @@ FAILURE_CAPTURE :: "failure.png"
 FAILURE_CONSOLE :: "failure_console.txt"
 // rest_turns: how often what wakes the loop wakes it. wait_at_rest: a timer of the loop due further away than this is not waited for (scenarios keep the status
 // bar's window far below it).
-REST_WAKE_MS :: 1
+REST_WAKE\  _MS :: 1
 REST_HORIZON_MS :: 500
 // How long wait_idle and wait_stable want their state to hold. A client over the channel looks from outside, so browser.remote.idle_ms (400 ms) bridges the moments between two requests of a
 // chain; here the state is looked at on the loop's own turns, and what follows a timer or a reply says so itself (wait_js, wait_selector). Each of the 400 ms was a wait for nothing: a test of 70 hovers took 28 s.
@@ -346,17 +346,35 @@ failed :: proc(s: ^Session, why: string, loc: Source_Place) -> ! {
 ////////////////////////////////
 // Temporary folders, files
 
+@(private = "file")
+Temp_Folder :: struct {
+	pattern: string,
+	path:    ^string,
+	error:   os.Error,
+}
+
 // A folder for this test, gone at its end.
-temp_folder :: proc(t: ^testing.T, what: string = "dir") -> string {
-	dir := (strings.clone(fmt.temp("{}/{}/wren-e2e-{}-{}", base.temp_dir(context.temp_allocator), OUT_DIR, what, base.unique_name(context.temp_allocator)), context.allocator) or_else "")
-	fixture.folder(dir)
+temp_folder :: proc(t: ^testing.T, what: string = "dir", loc := #caller_location) -> string {
+	heap := os.heap_allocator()
+	path := memory.new(string, heap) or { stop_test(t, "cannot allocate the fixture path", loc) }
+	job  := Temp_Folder {pattern = fmt.temp("wren-e2e-{}-", what), .path}
+	fixture.run(proc(data: rawptr) {
+			job  := (^Temp_Folder)(data)
+			root := base.temp_dir(context.temp_allocator)
+			job.path^, job.error = os.make_directory_temp(root, job.pattern, os.heap_allocator())
+		}, &job)
+	if job.error != .None {
+		memory.free(path, heap)
+		stop_test(t, fmt.temp("cannot create the fixture folder: {}", job.error), loc)
+	}
 	testing.cleanup(t, proc(p: rawptr) {
-			d := (^string)(p)
-			fixture.remove_tree(d^)
-			memory.free(d^, context.allocator)
-			memory.free(d, context.allocator)
-		}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := (memory.new(string, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, dir))
-	return dir
+			path := (^string)(p)
+			fixture.remove_tree(path^)
+			heap := os.heap_allocator()
+			memory.free(path^, heap)
+			memory.free(path, heap)
+		}, path)
+	return path^
 }
 
 // A name nothing else has.

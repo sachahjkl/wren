@@ -43,9 +43,9 @@ local_file_vt := Object_VTable {
 api_host_lookup_local_file :: proc(c: ^Call, h: u64) -> ^Local_File { return (^Local_File)(object_data(c.page, h, &local_file_vt)) }
 
 @(private)
-file_clone :: proc(f: forms.File) -> forms.File {
-	out := forms.File {path = (strings.clone(f.path, context.allocator) or_else ""), name = (strings.clone(f.name, context.allocator) or_else ""), mime = (strings.clone(f.mime, context.allocator) or_else ""), size = f.size, modified_ms = f.modified_ms}
-	if f.data != nil { out.data = (memory.make_slice(byte, len(f.data), context.allocator) or_else nil); copy(out.data, f.data) }
+file_clone :: proc(f: forms.File, allocator: Allocator = context.allocator) -> forms.File {
+	out := forms.File {path = (strings.clone(f.path, allocator) or_else ""), name = (strings.clone(f.name, allocator) or_else ""), mime = (strings.clone(f.mime, allocator) or_else ""), size = f.size, modified_ms = f.modified_ms}
+	if f.data != nil { out.data = (memory.make_slice(byte, len(f.data), allocator) or_else nil); copy(out.data, f.data) }
 	return out
 }
 
@@ -60,15 +60,24 @@ local_file_object :: proc(p: ^Page, f: forms.File, owner: u32) -> u64 {
 // A file of this computer as the page sees it: its name, its MIME type (the browser's table), its size and time.
 // ok = false when it cannot be read (gone, a folder).
 local_file_from_path :: proc(path: string, allocator: Allocator = context.allocator) -> (f: forms.File, ok: bool) {
-	info, err := os.stat(path, context.temp_allocator)
+	info, err := os.stat(path, Allocator {})
 	if err != .None || info.type == .Directory do return
-	slash := strings.last_index_any(path, "\\/")
-	f = forms.File {
-		path = (strings.clone(path, allocator) or_else ""), name = (strings.clone(path[slash + 1:], allocator) or_else ""),
-		mime = (strings.clone(mime_type_for_name(path), allocator) or_else ""), size = info.size,
-		modified_ms = f64(i64(time.instant_to_unix_nanoseconds(info.modification_time))) / 1e6,
+	return file_clone(local_file_from_info(path, info), allocator), true
+}
+
+// Borrows path and the MIME table. Copy the file before giving it to a File object.
+@(private)
+local_file_from_info :: proc(path: string, info: os.File_Info) -> forms.File {
+	if info.type == .Directory {
+		trimmed := strings.trim_right(path, "\\/")
+		return {.path, name = trimmed[strings.last_index_any(trimmed, "\\/") + 1:]}
 	}
-	return f, true
+
+	return forms.File {
+		.path, name = path[strings.last_index_any(path, "\\/") + 1:],
+		mime = mime_type_for_name(path), size = info.size,
+		modified_ms = time.duration_milliseconds(time.from_nanoseconds(i64(time.instant_to_unix_nanoseconds(info.modification_time)))),
+	}
 }
 
 // The MIME type a page sees for a file name (File.type), "" when unknown.
@@ -162,12 +171,91 @@ Drag_Item :: struct {
 }
 
 Drag_Store :: struct {
-	items:       collections.Array(Drag_Item),
+	items: collections.Array(Drag_Item),
+	dropped\ _files: ^Dropped_Files,
+	offered\ _files: int, // file slots advertised before the release
+	offers\  _files: bool, // a transport can advertise Files without sending a count
 	mode:        Drag_Mode,
 	drop_effect: Drag_Op,
 	effect_allowed: string, // one of EFFECT_ALLOWED (not owned)
 	image:        base.Handle, // setDragImage
 	image_offset: [2]i32,
+}
+
+// Immutable after publication. The store can outlive the session if a script kept its DataTransfer.
+Dropped_Files :: struct {
+	items:      []Drag_Item,
+	paths:      []byte,
+	references: Atomic(int),
+}
+
+// Worker only. A successful empty result still represents a completed release.
+dropped_files_prepare :: proc(paths: []string, cancelled: ^Atomic(bool)) -> ^Dropped_Files {
+	if cancelled.load(.Acquire) do return nil
+	Path_Info :: struct {
+		path: string,
+		info: os.File_Info,
+	}
+
+	allocator := base.process_allocator()
+	found     := collections.array_make(Path_Info, 0, allocator)
+	defer collections.array_destroy(&found)
+	path_bytes := 0
+	// Slice lengths use signed int. Leave room for each path before adding its length.
+	max_path_bytes :: int(~uint(0) >> 1)
+
+	for path in paths {
+		if cancelled.load(.Acquire) do return nil
+		info := os.stat(path, Allocator {}) or_continue
+		if len(path) > max_path_bytes - path_bytes do return nil
+		path_bytes += len(path)
+		if collections.array_append(&found, Path_Info { .path, .info }) != .None do return nil
+	}
+
+	if cancelled.load(.Acquire) do return nil
+	files := memory.new(Dropped_Files, allocator) or { return nil }
+	files.references.store(1, .Relaxed)
+	published := false
+	defer { if !published { dropped_files_destroy(files) } }
+	if found.count != 0 {
+		files.items = memory.make_slice(Drag_Item, found.count, allocator) or { return nil }
+		files.paths = memory.make_slice(byte, path_bytes, allocator) or { return nil }
+	}
+
+	remaining := files.paths
+
+	for source, index in collections.array_to_slice(&found) {
+		if cancelled.load(.Acquire) do return nil
+		path := remaining[:len(source.path)]
+		copy(path, transmute([]byte) source.path)
+		remaining = remaining[len(path):]
+		// The name is a view into the packed path. The MIME type is a table literal.
+		file := local_file_from_info(transmute(string) path, source.info)
+		files.items[index] = {is_file = true, is_dir = source.info.type == .Directory, type = file.mime, .file}
+	}
+
+	if cancelled.load(.Acquire) do return nil
+	published = true
+	return files
+}
+
+dropped_files_retain :: proc(files: ^Dropped_Files) -> ^Dropped_Files {
+	if files != nil { _ = files.references.add(1, .Relaxed) }
+	return files
+}
+
+dropped_files_destroy :: proc(files: ^Dropped_Files) {
+	if files == nil || files.references.sub(1, .Acq_Rel) != 1 do return
+	allocator := base.process_allocator()
+	memory.free(files.paths, allocator)
+	memory.free(files.items, allocator)
+	memory.free(files, allocator)
+}
+
+@(private)
+dropped_items :: proc(st: ^Drag_Store) -> []Drag_Item {
+	if st.dropped_files == nil do return {}
+	return st.dropped_files.items
 }
 
 EFFECT_ALLOWED := ["none", "copy", "copyLink", "copyMove", "link", "linkMove", "move", "all", "uninitialized"]
@@ -209,6 +297,8 @@ store_clear :: proc(st: ^Drag_Store) {
 	for &it in collections.array_to_slice(&st.items) { item_destroy(&it) }
 
 	collections.array_clear(&st.items)
+	dropped_files_destroy(st.dropped_files)
+	st.dropped_files = nil
 }
 
 // HTML: "text" means text/plain and "url" text/uri-list; other formats are lower cased.
@@ -256,15 +346,6 @@ store_add_file :: proc(st: ^Drag_Store, f: forms.File) {
 	_ = collections.array_append(&st.items, Drag_Item {is_file = true, type = (strings.clone(f.mime, context.allocator) or_else ""), file = file_clone(f)})
 }
 
-// A dropped folder: a file item with no type and no bytes, its path kept for the Entries API.
-@(private)
-store_add_dir :: proc(st: ^Drag_Store, path: string) {
-	slash := strings.last_index_any(strings.trim_right(path, "\\/"), "\\/")
-	name  := strings.trim_right(path, "\\/")[slash + 1:]
-	f     := forms.File {path = (strings.clone(path, context.allocator) or_else ""), name = (strings.clone(name, context.allocator) or_else ""), mime = (strings.clone("", context.allocator) or_else "")}
-	_      = collections.array_append(&st.items, Drag_Item {is_file = true, is_dir = true, type = (strings.clone("", context.allocator) or_else ""), file = f})
-}
-
 // The first URL of a text/uri-list ("" when none).
 uri_list_first :: proc(list: string) -> string {
 	rest := list
@@ -280,7 +361,7 @@ uri_list_first :: proc(list: string) -> string {
 
 @(private)
 file_count :: proc(st: ^Drag_Store) -> int {
-	n := 0
+	n := len(dropped_items(st))
 
 	for it in collections.array_to_slice(&st.items) { if it.is_file { n += 1 } }
 
@@ -297,6 +378,8 @@ nth_file :: proc(st: ^Drag_Store, index: i32) -> ^forms.File {
 		k += 1
 	}
 
+	files := dropped_items(st)
+	if index >= k && int(index - k) < len(files) do return &files[index - k].file
 	return nil
 }
 
@@ -351,7 +434,7 @@ api_host_data_transfer_set_drag_image :: proc(_: ^Call, dt: Api_DataTransfer, im
 
 api_host_data_transfer_type_list :: proc(_: ^Call, dt: Api_DataTransfer) -> string {
 	sb    := strings.builder_make(0, context.temp_allocator)
-	files := false
+	files := dt.data.offers_files || len(dropped_items(dt.data)) > 0
 
 	for it in collections.array_to_slice(&dt.data.items) {
 		if it.is_file { files = true; continue }
@@ -366,13 +449,26 @@ api_host_data_transfer_type_list :: proc(_: ^Call, dt: Api_DataTransfer) -> stri
 	return strings.to_string(&sb)
 }
 
-api_host_data_transfer_item_count :: proc(_: ^Call, dt: Api_DataTransfer) -> i32 { return i32(dt.data.items.count) }
+api_host_data_transfer_item_count :: proc(_: ^Call, dt: Api_DataTransfer) -> i32 {
+	return i32(dt.data.items.count + dt.data.offered_files + len(dropped_items(dt.data)))
+}
 
 @(private)
 item_at :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (^Drag_Item, Api_Error) {
-	if index < 0 || int(index) >= dt.data.items.count { return nil, fail(c, .Invalid_Argument, "no item at this index") }
-	return &dt.data.items.data[index]
+	if index >= 0 {
+		if int(index) < dt.data.items.count do return &dt.data.items.data[index]
+		offset := int(index) - dt.data.items.count
+		files  := dropped_items(dt.data)
+		if offset < len(files) do return &files[offset]
+		if offset < dt.data.offered_files {
+			// Protected offers have a kind but no readable metadata or filesystem object.
+			return &offered_file_item
+		}
+	}
+	return nil, fail(c, .Invalid_Argument, "no item at this index")
 }
+
+@(private) offered_file_item := Drag_Item {is_file = true}
 
 api_host_data_transfer_item_kind :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (Api_DragItemKind, Api_Error) {
 	it := item_at(c, dt, index) or_return
@@ -403,10 +499,14 @@ api_host_data_transfer_item_fs_handle :: proc(c: ^Call, dt: Api_DataTransfer, in
 	it, err := item_at(c, dt, index)
 	if err != .None do return "", err
 	if dt.data.mode == .Protected || !it.is_file || it.file.path == "" do return ""
-	info, e := os.stat(it.file.path, context.temp_allocator)
-	if e != .None do return ""
+	is_dir := it.is_dir
+	if dt.data.dropped_files == nil {
+		info, e := os.stat(it.file.path, context.temp_allocator)
+		if e != .None do return ""
+		is_dir = info.type == .Directory
+	}
 	b := strings.builder_make(0, context.temp_allocator)
-	fs_given_handle(c.page, it.file.path, info.type == .Directory, false, &b)
+	fs_given_handle(c.page, it.file.path, is_dir, false, &b)
 	return strings.trim_right(strings.to_string(&b), "\n")
 }
 
@@ -508,6 +608,10 @@ api_host_input_files_assign :: proc(c: ^Call, input: Api_Element, from: Api_Data
 	list := collections.array_make(forms.File, file_count(from.data), context.allocator)
 
 	for it in collections.array_to_slice(&from.data.items) { if it.is_file { _ = collections.array_append(&list, file_clone(it.file)) } }
+
+	if from.data.mode != .Protected {
+		for it in dropped_items(from.data) { _ = collections.array_append(&list, file_clone(it.file)) }
+	}
 
 	forms.set_files_quiet(f, H(input.handle), collections.array_to_slice(&list))
 	collections.array_destroy(&list)

@@ -8,9 +8,9 @@ config :: #import "trame:config"
 // process and no network call.
 
 US_IDENTITY_URL :: "https://identity.bitwarden.com"
-US_API_URL :: "https://api.bitwarden.com"
+US_API\    _URL :: "https://api.bitwarden.com"
 EU_IDENTITY_URL :: "https://identity.bitwarden.eu"
-EU_API_URL :: "https://api.bitwarden.eu"
+EU_API\    _URL :: "https://api.bitwarden.eu"
 
 Insecure_Fill :: enum u8 { Ask, Never }
 

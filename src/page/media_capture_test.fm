@@ -1,0 +1,45 @@
+#module page
+
+#import "std:os"
+#import "std:testing"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:host"
+#import "wb:webaudio"
+
+@(test)
+media_capture_binding_follows_the_element_lifetime :: proc(t: ^testing.T) {
+	test_pages(t)
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	settings := settings_default()
+	defer settings_destroy(&settings)
+	scope := base.scope_make("test")
+	defer base.scope_close(scope)
+	p       := page_create(&loop, nil, &settings, scope, "https://example.test/")
+	call    := Call {page = p, caller = p}
+	handle  := dom.create_element(p.doc, "audio")
+	element := Api_Element {handle = u64(handle)}
+	graph   := api_host_web_audio_create(&call, settings.webaudio.default_rate, 2, 0, 0, 0, 0)
+	if !testing.expect(t, graph != 0) do return
+	node := api_host_web_audio_node_create(&call, graph, i32(webaudio.Kind.Element_Source), 0, 1)
+	if !testing.expect(t, node >= 0) do return
+
+	// Attach to a fresh element before it has a player or any metadata.
+	if !testing.expect(t, api_host_web_audio_capture_element(&call, graph, node, element)) do return
+	el     := media_element(p, handle)
+	stream := el.capture.stream
+	testing.expect(t, stream != nil)
+	testing.expect(t, !api_host_web_audio_capture_element(&call, graph, node, element))
+	media_make_player(el)
+	testing.expect(t, el.player.capture == stream)
+	media_teardown(el)
+	testing.expect(t, el.player == nil && el.capture.stream == stream)
+	media_make_player(el)
+	testing.expect(t, el.player.capture == stream)
+
+	testing.expect_value(t, api_host_object_release(&call, {handle = graph}), Api_Error.None)
+	testing.expect(t, el.capture.stream == nil && el.player.capture == nil)
+}

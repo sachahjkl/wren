@@ -93,8 +93,8 @@ Images_Shell :: struct {
 	epoch:     u64,
 	page:      ^page.Page, // the page being laid out / painted
 	wake:      base.Handle, // timer of the next animation frame
-	next_ms:   f64, // earliest frame change among the images drawn this frame (< 0 = none)
-	now_ms:    f64,
+	next\ _ms: f64, // earliest frame change among the images drawn this frame (< 0 = none)
+	now\  _ms: f64,
 	evicted:   collections.Array(u64),
 	fake_next: Image_Texture,
 	device_generation: u64, // render.Renderer.device_generation the textures were made on

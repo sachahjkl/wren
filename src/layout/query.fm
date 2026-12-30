@@ -109,14 +109,14 @@ View :: struct {
 	transformed:  bool, // some space is under a transform
 	culled:       bool, // `visible` was computed for this view
 	// Backing buffers reused across view_update calls without reallocating once warmed up.
-	offs_buf:   collections.Array(Vec2),
-	mats_buf:   collections.Array(Matrix),
-	invs_buf:   collections.Array(Matrix),
-	accs_buf:   collections.Array(Matrix4),
-	sing_buf:   collections.Array(bool),
-	clips_buf:  collections.Array(Rect),
-	alphas_buf: collections.Array(f32),
-	vis_buf:    collections.Array(u32),
+	offs\   _buf: collections.Array(Vec2),
+	mats\   _buf: collections.Array(Matrix),
+	invs\   _buf: collections.Array(Matrix),
+	accs\   _buf: collections.Array(Matrix4),
+	sing\   _buf: collections.Array(bool),
+	clips\  _buf: collections.Array(Rect),
+	alphas\ _buf: collections.Array(f32),
+	vis\    _buf: collections.Array(u32),
 }
 
 // Fingerprint of every layout and viewport input that determines a View.

@@ -21,12 +21,23 @@ STACK_FLAGS :: []string { "-extra-linker-flags:/STACK:67108864" } #if target.OS 
 JS_THREAD_STACK_BYTES :: 64 << 20
 // What makes every Wren a test starts keep its connections on this machine (network.loopback_only).
 LOOPBACK_ONLY_ENV :: "WREN_NETWORK_LOOPBACK_ONLY"
+// Each object format has its own archive path, shared by the producers and the link plan.
+WINDOWS_NATIVE\ _LIBRARY :: "build/native/wren_native.lib"
+WINDOWS_LEXBOR\ _LIBRARY :: "build/lexbor/lexbor.lib"
+LINUX_NATIVE\   _LIBRARY :: "build/native-linux/libwren_native.a"
+LINUX_LEXBOR\   _LIBRARY :: "build/lexbor-linux/liblexbor.a"
+DARWIN_NATIVE\  _LIBRARY :: toolbox.DARWIN_NATIVE_DIR + "/libwren_native.a"
+DARWIN_LEXBOR\  _LIBRARY :: "build/lexbor/darwin-" + toolbox.DARWIN_ARM64_ARCH + "/liblexbor.a"
+
 #if target.OS == .Windows {
-	NATIVE_LIBRARY :: "build/native/wren_native.lib"
-	LEXBOR_LIBRARY :: "build/lexbor/lexbor.lib"
+	NATIVE_LIBRARY :: WINDOWS_NATIVE_LIBRARY
+	LEXBOR_LIBRARY :: WINDOWS_LEXBOR_LIBRARY
+} else #if target.OS == .Darwin {
+	NATIVE_LIBRARY :: DARWIN_NATIVE_LIBRARY
+	LEXBOR_LIBRARY :: DARWIN_LEXBOR_LIBRARY
 } else {
-	NATIVE_LIBRARY :: "build/native-linux/libwren_native.a"
-	LEXBOR_LIBRARY :: "build/lexbor-linux/liblexbor.a"
+	NATIVE_LIBRARY :: LINUX_NATIVE_LIBRARY
+	LEXBOR_LIBRARY :: LINUX_LEXBOR_LIBRARY
 }
 
 // The repository of the program that runs: its executable is in <repository>/build; WREN_REPO says otherwise.

@@ -61,12 +61,16 @@ Browser_Window :: struct {
 	surf:     render.Surface, // the window's swap chain, when it is not the primary one
 	primary:  bool, // its swap chain is the renderer's own (render.init)
 	headless_shared: bool, // a headless window with no Surface of its own: it renders into the primary offscreen target (window_activate resizes it to this window's size)
-	ui:        ^ui.State,
-	using ctx: Window_Ctx,
-	pacer:     Pacer, // its pacing (pacing.odin; the preferences and the timer are the process's: App.pacing)
-	minimized: bool, // seen minimized by the last pass: no frames until it comes back
-	closing:   bool, // its last tab was closed: it closes at the end of the pass
+	ui:   ^ui.State,
+	menu: Browser_Menu_State,
+	native_frame:  bool, // A system callback can run a full resize frame before its event pump returns.
+	using ctx:     Window_Ctx,
+	pacer:         Pacer, // its pacing (pacing.odin; the preferences and the timer are the process's: App.pacing)
+	minimized:     bool, // seen minimized by the last pass: no frames until it comes back
+	closing:       bool, // its last tab was closed: it closes at the end of the pass
 	closing_force: bool, // ... with the tabs it still has (a remote call asked)
+	finder:        Finder_Batch,
+	installed_proof: Installed_Window_Proof,
 	zone:        Drop_Zone, // where its tabs were laid out (tab_drag.odin)
 	drop:        Drop_Slot, // a tab is carried over its tabs (`dropping`): where it would go, and its mark (tab_drag.odin)
 	dropping:    bool,
@@ -127,10 +131,10 @@ window_own :: proc(app: ^App) -> ^Window_Own { return &active_window(app).own }
 
 // What a window's own state holds is freed (the window closes, or the browser ends: every window's, the front one's last). The
 // window is the active one (its developer tools are read as dev()).
-window_own_destroy :: proc(app: ^App, own: ^Window_Own) {
+window_own_destroy :: proc(app: ^App, own: ^Window_Own, storage: ^ui.Storage_Close = nil) {
 	assert(own == window_own(app))
 	ui.frame_effects_cancel(own)
-	palette_window_destroy(&own.palette) // palette.odin (before its toolkit state goes)
+	palette_window_destroy(&own.palette, storage) // Before the palette's toolkit State goes.
 	gesture_destroy(app, own)
 	devtools_view_destroy(app) // devtools.odin (their view, and its window, go with this window's State)
 	page_cursor_view_destroy(&own.cursor)
@@ -584,9 +588,10 @@ wake_window :: proc(user: rawptr) {
 
 @(private = "file")
 wake_retarget :: proc(app: ^App) {
-	w: rawptr
+	w: ^platform.Window
 	if front := window_front(app); front != nil && front.win != nil { w = front.win }
 	app.wake_target.store(uintptr(rawptr(w)), .Release)
+	instance_wake_retarget(app, w)
 }
 
 ////////////////////////////////
@@ -641,12 +646,15 @@ window_frame_allowed :: proc(app: ^App, bw: ^Browser_Window) -> bool {
 window_on_frame :: proc(user: rawptr) {
 	bw  := (^Browser_Window)(user)
 	app := the_app
-	if app == nil || bw.win == nil do return
+	if app == nil || app.shutting_down || bw.win == nil do return
 	if !window_frame_allowed(app, bw) { platform.frame_gate_defer(platform.frame_gate()); bw.win.paint_requested = true; return }
 	// the window whose frame polled (or the pass's) is the App's again afterwards: its frame goes on with its own tabs
 	prev := app.active
 	window_activate(app, bw)
+	native_frame   := bw.native_frame
+	bw.native_frame = true
 	window_frame(app) // shell_frames.odin
+	bw.native_frame = native_frame
 	if prev != nil && prev != bw && slice.contains(collections.to_slice(&app.windows), prev) { window_activate(app, prev) }
 }
 
@@ -710,15 +718,47 @@ window_open :: proc(app: ^App, size: [2]int, at: Maybe([2]int) = nil, show: bool
 	window_invalidate(bw, .Chrome)
 	devtools_view_init(app, &bw.own.devtools, false) // devtools.odin: closed until asked for in this window (or a tab brings its own)
 	_ = collections.append(&app.windows, bw)
+	finder_set_owner(bw, true)
 	if show && windows_shown(app) { window_show(bw) }
 	return bw
 }
 
 // Closes the window and the tabs it still has (their pages end with them: this is not a move). The last window is not closed
 // here: the loop ends and the browser's own shutdown closes it.
-window_close :: proc(app: ^App, w: ^Browser_Window) {
+window_close :: proc(app: ^App, w: ^Browser_Window, next_window: ^Browser_Window = nil) {
 	if w == nil || app.windows.count <= 1 do return
-	ui_cdp_window_closing(app, w) // ui_cdp.odin: the toolkit's endpoint of this window ends before its State
+	finder_set_owner(w, false)
+	successor := next_window
+	if successor == nil {
+		successor = app.windows.data[0]
+		if successor == w { successor = app.windows.data[1] }
+	}
+	if !instance_window_can_close(app, successor.win) {
+		// Native close has already revoked the owner. Keep its browser close pending.
+		if platform.is_closed(w.win) { w.closing, w.closing_force = true, true }
+		platform.cancel_close(w.win)
+		finder_set_owner(w, true)
+		return
+	}
+	if app.install.state == w.ui && !prefs_page.install_rebind(&app.install, successor.ui) {
+		// The old State still owns the controller and must keep accepting its replies.
+		w.closing, w.closing_force = false, false
+		platform.cancel_close(w.win)
+		finder_set_owner(w, true)
+		if w.tabs.count == 0 {
+			window_activate(app, w)
+			tab_open_new(app)
+		}
+		return
+	}
+	ui.post_close(w.ui)
+	if app.finder_target == w {
+		successor.finder, w.finder = w.finder, {}
+		app.finder_target = successor
+	} else {
+		finder_batch_release(w)
+	}
+	ui_cdp_window_closing(app, w)
 	was_front := app.front == w
 	// its tabs go with it (made active: what a tab's end reads is its window's), then what it owns
 	window_activate(app, w)
@@ -729,6 +769,7 @@ window_close :: proc(app: ^App, w: ^Browser_Window) {
 		tab_discard(app, t)
 	}
 
+	dnd_window_detach(w.win)
 	window_own_destroy(app, &w.own)
 	window_deactivate(app)
 	collections.destroy(&w.tabs)
@@ -760,7 +801,6 @@ window_close :: proc(app: ^App, w: ^Browser_Window) {
 	ui.destroy(w.ui)
 	memory.free(w.ui, context.allocator)
 	memory.free(w.title, context.allocator); memory.free(w.title_page, context.allocator); memory.free(w.title_url, context.allocator)
-	dnd_window_detach(w.win)
 	window_chrome_forget(app, w.win)
 	platform.destroy_window(w.win)
 	memory.free(w, context.allocator)
@@ -774,8 +814,10 @@ window_close :: proc(app: ^App, w: ^Browser_Window) {
 
 // Whether the window has something to draw: input waiting for it, frames it asked for, an animation or a wake of its toolkit, a
 // repaint the system asked for. (The page's own changes are seen by the frame, once the tasks have run.)
-@(private = "file")
+@(private)
 window_causes :: proc(app: ^App, w: ^Browser_Window) -> (causes: Loop_Causes) {
+	// A wake for this batch can already have been consumed by a native poll.
+	if finder_ready(app, w) { causes += { .Asked } }
 	if w.minimized || window_tabs(app, w).count == 0 do return
 	if w.win.events.count > w.win.returned || w.win.injected.count > 0 { causes += { .Input } }
 	if window_has_request(w) { causes += { .Asked } }
@@ -810,11 +852,15 @@ windows_pass :: proc(app: ^App) -> bool {
 	}
 
 	idled := false
-	app.rates.turns += 1
-	if !any_cause {
+	app.rates.turns        += 1
+	instance_close_pending := app.profile_instance != nil && app.profile_instance.retry_window_close
+	instance_close_ready   := instance_close_pending && !app.profile_instance.wake_busy.load()
+	if instance_close_ready { app.profile_instance.retry_window_close = false }
+	if !any_cause && !instance_work_pending(app) && !instance_close_ready {
 		timeout := view_windows_timeout(app, wake)
 		if t := host.next_timeout_ms(&app.loop); t >= 0 && (timeout <= 0 || t < timeout) { timeout = max(t, 1) }
 		if app.ub.cfg.enabled && app.ub.capture != nil { timeout = 1 }
+		if instance_close_pending && (timeout <= 0 || timeout > INSTANCE_WINDOW_CLOSE_WAIT_MS) { timeout = INSTANCE_WINDOW_CLOSE_WAIT_MS }
 		prof_begin(.Idle)
 		platform.wait_event(order[0].win, memcheck_wake(memory_trim_wake(app, timeout)))
 		prof_end(.Idle)
@@ -829,6 +875,7 @@ windows_pass :: proc(app: ^App) -> bool {
 		if w.minimized {
 			window_activate(app, w)
 			platform.poll_events(w.win, false)
+			finder_after_poll(app, w)
 
 			for tab in collections.to_slice(&w.tabs) { if tab.page != nil { page.set_page_visible(tab.page, false) } }
 
@@ -847,22 +894,34 @@ windows_pass :: proc(app: ^App) -> bool {
 	if app.quitting do return false
 	session_open_other_windows(app) // (windows Ctrl+Shift+T brought back)
 
-	// a closed window closes; the last one ends the loop
+	// AppKit can acknowledge Quit on every window in one poll. End the loop
+	// directly if there is no native window left to take a live dependency.
+	native_closed, shell_closed, survivor: ^Browser_Window
+
 	for w in collections.to_slice(&app.windows) {
 		if platform.is_closed(w.win) {
-			if app.windows.count == 1 do return false
-			window_close(app, w)
-			break
+			if native_closed == nil { native_closed = w }
+			continue
 		}
-		if w.closing && (w.closing_force || window_tabs(app, w).count == 0) {
-			if app.windows.count == 1 { // (its twin closed in the same pass: the browser keeps one, with a new tab)
-				w.closing, w.closing_force = false, false
-				window_activate(app, w)
-				if w.tabs.count == 0 { tab_open_new(app) }
-			} else {
-				window_close(app, w)
-			}
-			break
+		if survivor == nil { survivor = w }
+		if shell_closed == nil && w.closing && (w.closing_force || window_tabs(app, w).count == 0) {
+			shell_closed = w
+		}
+	}
+
+	if survivor == nil do return false
+	if native_closed != nil {
+		window_close(app, native_closed, survivor)
+	} else if shell_closed != nil {
+		if app.windows.count > 1 {
+			window_close(app, shell_closed)
+		} else {
+			// Its twin closed in the same pass. Keep one window and give it a tab.
+			w := shell_closed
+			w.closing, w.closing_force = false, false
+			finder_set_owner(w, true)
+			window_activate(app, w)
+			if w.tabs.count == 0 { tab_open_new(app) }
 		}
 	}
 
@@ -983,13 +1042,13 @@ window_label :: proc(app: ^App, w: ^Browser_Window) -> string {
 
 // The loop ended: the windows other than the front one give up what they own (the front window's is freed by the browser's
 // own steps, which read it as the active window's: urlbar_destroy, page_cursor_shutdown, forms_shell_destroy...).
-windows_shutdown_begin :: proc(app: ^App) {
+windows_shutdown_begin :: proc(app: ^App, storage: ^ui.Storage_Close) {
 	front := window_front(app)
 
 	for w in collections.to_slice(&app.windows) {
 		if w == front do continue
 		window_activate(app, w)
-		window_own_destroy(app, &w.own)
+		window_own_destroy(app, &w.own, storage)
 	}
 
 	window_activate(app, front)
@@ -1021,7 +1080,11 @@ windows_destroy_surfaces :: proc(app: ^App) {
 }
 
 windows_destroy :: proc(app: ^App) {
+	app.finder_target = nil
+
 	for w in collections.to_slice(&app.windows) {
+		finder_set_owner(w, false)
+		finder_batch_release(w)
 		memory.free(w.title, context.allocator); memory.free(w.title_page, context.allocator); memory.free(w.title_url, context.allocator)
 		collections.destroy(&w.tabs)
 		tab_groups_destroy(&w.groups)

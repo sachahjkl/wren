@@ -15,10 +15,10 @@ fe :: #import "frontend"
 
 LRE_HEADER_LEN :: 8
 LRE_STACK_MAX :: 8 << 20 // backtrack stack words before "out of memory in regexp execution"
-LRE_SEARCH_ANY_LEN :: 1 // the search prefix (has_search_prefix): the size of its any, of its goto, and its whole
-LRE_SEARCH_GOTO_LEN :: 5
+LRE_SEARCH_ANY\  _LEN :: 1 // the search prefix (has_search_prefix): the size of its any, of its goto, and its whole
+LRE_SEARCH_GOTO\ _LEN :: 5
 LRE_SEARCH_PREFIX_LEN :: 11
-RUN_SPLIT_LEN :: 5 // a split or a goto with its offset
+RUN_SPLIT\       _LEN :: 5 // a split or a goto with its offset
 
 Lre_Status :: enum u8 {
 	no_match,

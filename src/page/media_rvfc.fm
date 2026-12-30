@@ -13,20 +13,31 @@
 // that reads it synchronously sees the frame it fired for even though several may fire in the same turn.
 
 #import "wb:media"
+#import "wb:wasm"
 #import "std:collections"
 #import "std:memory"
 
+// Kept in sync with the guest. The table index never uses this bit.
+@(private = "file") RVFC_RELEASE_FLAG :: u32(1) << 31
+
 Rvfc_Callback :: struct {
-	id:       u64,
-	instance: u32, // the realm that registered it (its index in the page)
-	callback: u32, // the guest function table index
-	user:     i32,
+	id:        u64,
+	instance:  u32, // the realm that registered it (its index in the page)
+	callback:  u32, // the guest function table index and the optional release flag
+	user:      i32,
+	cancelled: bool, // keep the id in order while the batch is in use
+}
+
+Rvfc_Batch :: struct {
+	callbacks: collections.Array(Rvfc_Callback),
+	next:      int,
+	detached:  bool, // guest code replaced the document while a callback was running
 }
 
 // The seven numbers of VideoFrameCallbackMetadata, plus a mask of which optional fields are present (always 0 for now:
 // captureTime / receiveTime / rtpTimestamp are never defined — Wren is not a WebRTC endpoint).
 Rvfc_Metadata :: struct {
-	presentation_time:     f64, // DOMHighResTimeStamp when the frame was sent for composition
+	presentation\   _time: f64, // DOMHighResTimeStamp when the frame was sent for composition
 	expected_display_time: f64, // when it is expected to be visible (now + the screen-ahead)
 	width:      f64,
 	height:     f64,
@@ -39,21 +50,90 @@ Rvfc_Metadata :: struct {
 api_host_html_video_element_request_video_frame_callback :: proc(c: ^Call, e: Api_HTMLMediaElement, callback: u32, user: i32) -> u64 {
 	el := e.data
 	if el == nil || !el.is_video do return 0
+	if callback & RVFC_RELEASE_FLAG != 0 && (c.inst == nil || !c.inst.lenient) do return 0
+	if c.owner & FOREIGN_OWNER != 0 {
+		// Routing can fail to append the owner. Never retain a slot under a different realm's index.
+		index := int(c.owner &~ FOREIGN_OWNER)
+		if index >= el.page.foreign_owners.count || c.caller == nil || c.inst == nil do return 0
+		owner := el.page.foreign_owners.data[index]
+		if owner.page != page_id(c.caller) || owner.index != c.inst.index do return 0
+	}
 	if el.rvfc.count >= el.page.settings.media.max_video_frame_callbacks do return 0
-	el.rvfc_next_id += 1
-	_ = collections.array_append(&el.rvfc, Rvfc_Callback {id = el.rvfc_next_id, instance = c.owner, .callback, .user})
+	if el.rvfc_next_id >= u64(max(u32)) do return 0 // The Web API has 32-bit handles. Never alias an older handle.
+	id := el.rvfc_next_id + 1
+	if collections.array_append(&el.rvfc, Rvfc_Callback { .id, instance = c.owner, .callback, .user }) != .None do return 0
+	el.rvfc_next_id = id
 	// a registered callback wants the shell to keep drawing this video even if nothing else changed: the player's own
 	// present path drives it, but the element is kept busy so a headless embedder does not settle too early
 	el.viewed_ms = page_now_ms(el.page)
-	return el.rvfc_next_id
+	return id
 }
 
 api_host_html_video_element_cancel_video_frame_callback :: proc(_: ^Call, e: Api_HTMLMediaElement, id: u64) {
 	el := e.data
 	if el == nil do return
+	p := el.page
 
-	for cb, i in collections.array_to_slice(&el.rvfc) {
-		if cb.id == id { collections.ordered_remove(&el.rvfc, i); return }
+	if index, found := rvfc_find(collections.array_to_slice(&el.rvfc), id); found {
+		cb := el.rvfc.data[index]
+		collections.ordered_remove(&el.rvfc, index)
+		rvfc_release(p, cb)
+		return
+	}
+	if batch := el.rvfc_batch; batch != nil {
+		waiting := collections.array_to_slice(&batch.callbacks)[batch.next:]
+		if index, found := rvfc_find(waiting, id); found && !waiting[index].cancelled {
+			waiting[index].cancelled = true
+			rvfc_release(p, waiting[index])
+		}
+	}
+}
+
+@(private = "file")
+rvfc_find :: proc(callbacks: []Rvfc_Callback, id: u64) -> (int, bool) {
+	first, end := 0, len(callbacks)
+
+	for first < end {
+		middle := first + (end - first) / 2
+		if callbacks[middle].id == id do return middle, true
+		if callbacks[middle].id < id { first = middle + 1 } else { end = middle }
+	}
+
+	return 0, false
+}
+
+@(private = "file")
+rvfc_release :: proc(p: ^Page, cb: Rvfc_Callback) {
+	if cb.callback & RVFC_RELEASE_FLAG == 0 do return
+	owner, index := p, cb.instance
+	if index & FOREIGN_OWNER != 0 {
+		foreign     := p.foreign_owners.data[index &~ FOREIGN_OWNER]
+		owner, index = page_by_id(foreign.page), foreign.index
+	}
+	if owner == nil || owner.closed || owner.scope.closing || owner.close_pending do return
+	if inst := instance_by_index(owner, index); inst != nil {
+		// This export only frees a value. Do not start a microtask checkpoint during cancellation or teardown.
+		if wasm.call_raw(inst, "wj_drop_video_frame_callback", []u32 { u32(cb.user) }) != .Ok { guest_failed(owner, inst) }
+	}
+}
+
+@(private)
+media_rvfc_drop :: proc(el: ^Media_Element) {
+	p      := el.page
+	queued := el.rvfc
+	el.rvfc = {}
+	batch  := el.rvfc_batch
+	el.rvfc_batch = nil
+	if batch != nil { batch.detached = true }
+
+	for cb in collections.array_to_slice(&queued) { rvfc_release(p, cb) }
+
+	collections.array_destroy(&queued)
+
+	if batch != nil {
+		for cb in collections.array_to_slice(&batch.callbacks)[batch.next:] {
+			if !cb.cancelled { rvfc_release(p, cb) }
+		}
 	}
 }
 
@@ -62,8 +142,9 @@ api_host_html_video_element_cancel_video_frame_callback :: proc(_: ^Call, e: Api
 api_host_html_video_element_video_frame_metadata :: proc(_: ^Call, e: Api_HTMLMediaElement, id: u64) -> []u8 {
 	el := e.data
 	if el == nil || el.rvfc_meta_id == 0 || el.rvfc_meta_id != id do return nil
-	q   := el.rvfc_meta
-	out := (memory.make_slice(u8, size_of(q), context.temp_allocator) or_else nil)
+	q := el.rvfc_meta
+	out, error := memory.make_slice(u8, size_of(q), context.temp_allocator)
+	if error != .None do return nil
 	(^Rvfc_Metadata)(raw_data(out))^ = q
 	return out
 }
@@ -74,7 +155,7 @@ api_host_html_video_element_video_frame_metadata :: proc(_: ^Call, e: Api_HTMLMe
 @(private)
 media_rvfc_present :: proc(el: ^Media_Element, frame: ^media.Video_Frame, stats: media.Player_Stats, ahead_ns: i64) {
 	p := el.page
-	if p.closed || el.rvfc.count == 0 do return
+	if p.closed || p.close_pending || el.rvfc.count == 0 || el.rvfc_batch != nil do return
 	now := page_now_ms(p)
 	meta := Rvfc_Metadata {
 		presentation_time     = now,
@@ -88,20 +169,34 @@ media_rvfc_present :: proc(el: ^Media_Element, frame: ^media.Video_Frame, stats:
 	}
 	// the frame's visible size follows the element's rotation, as videoWidth/videoHeight do
 	if frame.rotation == 90 || frame.rotation == 270 { meta.width, meta.height = meta.height, meta.width }
-	batch       := el.rvfc
-	el.rvfc      = collections.array_make(Rvfc_Callback, 0, context.allocator)
-	el.rvfc_meta = meta
-	defer el.rvfc_meta_id = 0
+	batch        := Rvfc_Batch {callbacks = el.rvfc}
+	el.rvfc       = {}
+	el.rvfc_batch = &batch
+	el.rvfc_meta  = meta
+	defer {
+		if !batch.detached {
+			el.rvfc_meta_id = 0
+			el.rvfc_batch   = nil
+		}
+		collections.array_destroy(&batch.callbacks)
+	}
 
-	for cb in collections.array_to_slice(&batch) {
-		if p.closed do break
+	for batch.next < batch.callbacks.count && !batch.detached {
+		cb         := batch.callbacks.data[batch.next]
+		batch.next += 1
+		if cb.cancelled do continue
+		if p.closed || p.close_pending {
+			rvfc_release(p, cb)
+			continue
+		}
 		inst := instance_by_index(p, cb.instance)
-		if inst == nil do continue
+		if inst == nil {
+			rvfc_release(p, cb)
+			continue
+		}
 		el.rvfc_meta_id = cb.id
 		bits := transmute(u64) now
 		argv := [3]u32 {u32(cb.user), u32(bits), u32(bits >> 32)} // (user: i32, now: f64)
-		call_guest(p, inst, cb.callback, argv)
+		call_guest(p, inst, cb.callback &~ RVFC_RELEASE_FLAG, argv)
 	}
-
-	collections.array_destroy(&batch)
 }

@@ -39,9 +39,9 @@ TRAME_ROOT :: #config(WREN_TOOLKIT, "../../ext/trame")
 TRAME_LICENSE :: TRAME_ROOT + "/LICENSE"
 TRAME_NOTICE :: TRAME_ROOT + "/NOTICE.md"
 SLUG_LICENSE :: TRAME_ROOT + "/src/font/slug_ref/LICENSE-MIT"
-ROBOTO_LICENSE :: TRAME_ROOT + "/src/font/data/Roboto-LICENSE.txt"
-RYSANA_MONO_LICENSE :: TRAME_ROOT + "/src/font/data/RysanaMono-LICENSE.txt"
-NOTO_EMOJI_LICENSE :: TRAME_ROOT + "/src/font/data/NotoColorEmoji-OFL.txt"
+ROBOTO\      _LICENSE :: TRAME_ROOT + "/src/font/data/Roboto-LICENSE.txt"
+RYSANA_MONO\ _LICENSE :: TRAME_ROOT + "/src/font/data/RysanaMono-LICENSE.txt"
+NOTO_EMOJI\  _LICENSE :: TRAME_ROOT + "/src/font/data/NotoColorEmoji-OFL.txt"
 LEXBOR_ROOT :: #config(WREN_LEXBOR, "../../ext/lexbor")
 LEXBOR_LICENSE :: LEXBOR_ROOT + "/LICENSE"
 LEXBOR_NOTICE :: LEXBOR_ROOT + "/NOTICE"

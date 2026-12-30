@@ -6,7 +6,7 @@
 #import "std:collections"
 #import "std:memory"
 
-JSON_PARSE_MAX_DEPTH :: 5000 // arrays and objects nested in a JSON text (JSON.parse, and the walk of its reviver)
+JSON_PARSE_MAX\   _DEPTH :: 5000 // arrays and objects nested in a JSON text (JSON.parse, and the walk of its reviver)
 JSON_STRINGIFY_MAX_DEPTH :: 4000 // values nested in what JSON.stringify writes
 JSON_ERROR_CONTEXT_CHARS :: 20 // the characters quoted on each side of where a parse failed
 
@@ -377,14 +377,14 @@ json_parse :: proc(ctx: ^_Pkg_Context, _: Value, args: []Value, _: i32) -> Value
 
 @(private = "file")
 JSON_Writer :: struct {
-	ctx:       ^_Pkg_Context,
-	sb:        String_Builder,
-	replacer:  Value,
-	prop_list: collections.Array(Atom),
-	has_list:  bool,
-	gap:       ^JS_String,
-	indent:    collections.Array(u16),
-	stack:     collections.Array(^Object),
+	ctx:      ^_Pkg_Context,
+	sb:       String_Builder,
+	replacer: Value,
+	prop\ _list: collections.Array(Atom),
+	has\  _list: bool,
+	gap:         ^JS_String,
+	indent:      collections.Array(u16),
+	stack:       collections.Array(^Object),
 }
 
 json_quote :: proc(sb: ^String_Builder, s: ^JS_String) {

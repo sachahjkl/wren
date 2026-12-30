@@ -113,7 +113,7 @@ unicode_case_code_contains :: proc(line, excerpt: string) -> bool {
 	line_tokens, line_ok       := lexer.tokenize(line, context.temp_allocator)
 	excerpt_tokens, excerpt_ok := lexer.tokenize(excerpt, context.temp_allocator)
 	if !line_ok || !excerpt_ok || excerpt_tokens.count <= 1 do return false
-	line_code    := line_tokens.tokens[:line_tokens.count - 1]
+	line\  _code := line_tokens.tokens[:line_tokens.count - 1]
 	excerpt_code := excerpt_tokens.tokens[:excerpt_tokens.count - 1]
 	last         := excerpt_code[len(excerpt_code) - 1]
 	before       := excerpt[:int(excerpt_code[0].start)]
@@ -121,14 +121,14 @@ unicode_case_code_contains :: proc(line, excerpt: string) -> bool {
 	if strings.trim(before, " \t") != "" || strings.trim(after, " \t") != "" { return false }
 
 	candidate: for offset := 0; offset + len(excerpt_code) <= len(line_code); offset += 1 {
-		line_end    := int(line_code[offset].start)
+		line\  _end := int(line_code[offset].start)
 		excerpt_end := int(excerpt_code[0].start)
 
 		for expected, index in excerpt_code {
 			actual := line_code[offset + index]
 			if lexer.token_text(line, actual) != lexer.token_text(excerpt, expected) { continue candidate }
 			// The lexer skips comments. Keep their text if the excerpt spans one.
-			line_gap    := line[line_end:int(actual.start)]
+			line\  _gap := line[line_end:int(actual.start)]
 			excerpt_gap := excerpt[excerpt_end:int(expected.start)]
 			if strings.trim(line_gap, " \t") != strings.trim(excerpt_gap, " \t") { continue candidate }
 			line_end    = int(actual.start + actual.length)

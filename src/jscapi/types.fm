@@ -192,7 +192,7 @@ Native_Magic :: proc "c" (ctx: ^_Pkg_Context, this_val: JSValue, argc: i32, argv
 Native_Data :: proc "c" (ctx: ^_Pkg_Context, this_val: JSValue, argc: i32, argv: [^]JSValue, magic: i32, func_data: [^]JSValue) -> JSValue
 Getter :: proc "c" (ctx: ^_Pkg_Context, this_val: JSValue) -> JSValue
 Setter :: proc "c" (ctx: ^_Pkg_Context, this_val: JSValue, value: JSValue) -> JSValue
-Job_Func :: proc "c" (ctx: ^_Pkg_Context, argc: i32, argv: [^]JSValue) -> JSValue
+Job\      _Func :: proc "c" (ctx: ^_Pkg_Context, argc: i32, argv: [^]JSValue) -> JSValue
 Realloc_AB_Func :: proc "c" (rt: ^Runtime, opaque: rawptr, ptr: rawptr, size: uint) -> rawptr
 
 Class_Finalizer :: proc "c" (rt: ^Runtime, val: JSValue)
@@ -201,7 +201,7 @@ Class_GC_Mark :: proc "c" (rt: ^Runtime, val: JSValue, mark_func: Mark_Func)
 Class_Exotic_Methods :: struct {
 	get_own_property:       proc "c" (ctx: ^_Pkg_Context, desc: ^Property_Descriptor, obj: JSValue, prop: Atom) -> i32,
 	get_own_property_names: proc "c" (ctx: ^_Pkg_Context, ptab: ^[^]Property_Enum, plen: ^u32, obj: JSValue) -> i32,
-	delete_property:        proc "c" (ctx: ^_Pkg_Context, obj: JSValue, prop: Atom) -> i32,
+	delete\   _property:    proc "c" (ctx: ^_Pkg_Context, obj: JSValue, prop: Atom) -> i32,
 	define_own_property:    proc "c" (ctx: ^_Pkg_Context, this_obj: JSValue, prop: Atom, val, getter, setter: JSValue, flags: i32) -> i32,
 	has_property: proc "c" (ctx: ^_Pkg_Context, obj: JSValue, prop: Atom) -> i32,
 	get_property: proc "c" (ctx: ^_Pkg_Context, obj: JSValue, prop: Atom, receiver: JSValue) -> JSValue,
@@ -294,9 +294,9 @@ PROP_THROW :: 1 << 14
 PROP_THROW_STRICT :: 1 << 15
 PROP_NO_EXOTIC :: 1 << 17
 
-GPN_STRING_MASK :: 1 << 0
-GPN_SYMBOL_MASK :: 1 << 1
-GPN_PRIVATE_MASK :: 1 << 2
+GPN_STRING\  _MASK :: 1 << 0
+GPN_SYMBOL\  _MASK :: 1 << 1
+GPN_PRIVATE\ _MASK :: 1 << 2
 GPN_ENUM_ONLY :: 1 << 4
 
 CFUNC_generic :: 0

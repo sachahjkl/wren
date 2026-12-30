@@ -146,7 +146,9 @@ cdp_start :: proc(app: ^App, cli_port: int, have_cli: bool, cli_address: string)
 cdp_stop :: proc(app: ^App) {
 	c := &the_cdp
 	if !c.active do return
-	if c.started { remote.tcp_stop() }
+	if c.started {
+		browser_shutdown_work("CDP transport", proc(_: rawptr) { remote.tcp_stop() }, nil, app.cfg.shutdown_force_ms)
+	}
 
 	for _me0 in c.clients.entries { if _me0.state != .Occupied do continue; cl := _me0.value; cdp_client_free(cl) }
 

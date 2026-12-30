@@ -63,7 +63,7 @@ Font_Decode_Job :: struct {
 	font:        ^Web_Font, // nil once the face is gone (fonts_destroy): the job then frees itself only (loop thread)
 	url:         string,
 	data:        []byte,
-	max_bytes:   int,
+	max\ _bytes: int,
 	cache_bytes: int,
 	sfnt:        []byte,
 	format:      webfont.Format,

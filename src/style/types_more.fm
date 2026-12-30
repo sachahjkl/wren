@@ -57,7 +57,7 @@ Gradient :: struct {
 	// Linear from -webkit-gradient(): the line runs from line_points[0] to line_points[1] (x, y in the box), not
 	// through the center at `angle`. See `linear_gradient_line`.
 	has_line_points: bool,
-	line_points:     [2][2]Length,
+	line\   _points: [2][2]Length,
 	shape:    Radial_Shape,
 	extent:   Radial_Extent,
 	radius:   [2]Length, // Radial with an explicit size (circle: radius[0] only)
@@ -99,8 +99,8 @@ Backface_Visibility :: enum u8 { Visible, Hidden }
 
 // The individual transform properties (CSS Transforms 2). `set` is false for `none`.
 Translate_Value :: struct { set: bool, x, y: Length, z: f32 }
-Rotate_Value :: struct { set: bool, angle: f32, axis: [3]f32 } // radians; a non-z axis is flattened like rotateX/Y
-Scale_Value :: struct { set: bool, s: [3]f32 }
+Rotate\  _Value :: struct { set: bool, angle: f32, axis: [3]f32 } // radians; a non-z axis is flattened like rotateX/Y
+Scale\   _Value :: struct { set: bool, s: [3]f32 }
 
 ////////////////////////////////
 // Transitions and animations
@@ -239,8 +239,8 @@ Track_Breadth :: struct {
 	fr:   f32,
 }
 
-Grid_Track_Kind :: enum u8 { Breadth, Minmax, Fit_Content, Repeat }
-Grid_Repeat_Kind :: enum u8 { Count, Auto_Fill, Auto_Fit }
+Grid_Track\  _Kind :: enum u8 { Breadth, Minmax, Fit_Content, Repeat }
+Grid_Repeat\ _Kind :: enum u8 { Count, Auto_Fill, Auto_Fit }
 
 // One track (or a repeat() of tracks) with the line names written before it.
 Grid_Track :: struct {

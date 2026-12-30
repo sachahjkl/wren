@@ -53,7 +53,7 @@ Named_Cache :: struct {
 	name:        string,
 	entries:     collections.Array(Cached_Response),
 	by_id:       collections.Map(u64, int), // entry id -> index in `entries`
-	by_url:      collections.Map(string, collections.Array(u64)), // url without fragment -> entry ids in insertion order
+	by\    _url: collections.Map(string, collections.Array(u64)), // url without fragment -> entry ids in insertion order
 	by_base_url: collections.Map(string, collections.Array(u64)), // url without query or fragment -> entry ids in insertion order
 }
 
@@ -411,7 +411,7 @@ cache_writer_main :: proc(data: rawptr) {
 
 		stopping     := w.stopping
 		target_flush := w.flush_req
-		do_flush     := stopping || target_flush > w.done_seq || (w.dirty_pending && time.monotonic_since(w.dirty_since) >= debounce)
+		do\   _flush := stopping || target_flush > w.done_seq || (w.dirty_pending && time.monotonic_since(w.dirty_since) >= debounce)
 		if do_flush {
 			w.dirty_pending = false
 		}

@@ -30,7 +30,7 @@ Thread_Settings :: struct {
 	parse_html: bool,
 	parse_html_min_bytes: int,
 	parse_css: bool,
-	parse_css_min_bytes:    int,
+	parse_css_min\  _bytes: int,
 	inline_style_min_bytes: int,
 	style_threads:   int, // -1 = automatic
 	style_min_nodes: int,
@@ -257,7 +257,7 @@ parsed_document_destroy :: proc(d: ^Parsed_Document) {
 html_done :: proc(data: rawptr) {
 	j := (^Html_Job)(data)
 	if p := j.page; p != nil {
-		job_forget(j)
+		job_forget(&j.job)
 		j.done(p, j.user, &j.out)
 	}
 	html_job_free(j)
@@ -383,7 +383,7 @@ css_done :: proc(data: rawptr) {
 	defer css_job_free(j)
 	p := j.page
 	if p == nil do return
-	job_forget(j)
+	job_forget(&j.job)
 	css_apply(p, j)
 }
 

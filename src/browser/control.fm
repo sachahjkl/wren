@@ -96,8 +96,8 @@ control_tab :: proc(app: ^App, id: int) -> ^Tab {
 // What a wait may also say (0: the channel's defaults).
 Wait_Limits :: struct {
 	timeout_ms: int,
-	idle_ms:    int, // how long the network stays quiet for a wait for idle or stable
-	quiet_ms:   int,
+	idle\  _ms: int, // how long the network stays quiet for a wait for idle or stable
+	quiet\ _ms: int,
 	max_cpu:    f64,
 }
 

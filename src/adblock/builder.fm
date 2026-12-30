@@ -585,12 +585,12 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 	}
 
 	////// 4. cosmetic filters
-	cos_records     := collections.array_make(Cos_Filter, b.cos.count, tmp)
-	cos_key_pairs   := collections.array_make(Pair, 1024, tmp)
-	cos_host_pairs  := collections.array_make(Pair, 1024, tmp)
-	cos_generic     := collections.array_make(u32, 64, tmp)
-	cos_generic_exc := collections.array_make(u32, 64, tmp)
-	cos_seen        := collections.map_make(u64, struct {}, b.cos.count, tmp)
+	cos_records      := collections.array_make(Cos_Filter, b.cos.count, tmp)
+	cos_key\  _pairs := collections.array_make(Pair, 1024, tmp)
+	cos_host\ _pairs := collections.array_make(Pair, 1024, tmp)
+	cos_generic      := collections.array_make(u32, 64, tmp)
+	cos_generic_exc  := collections.array_make(u32, 64, tmp)
+	cos_seen         := collections.map_make(u64, struct {}, b.cos.count, tmp)
 
 	for d in collections.to_slice(&b.cos) {
 		// duplicates (the same selector, flags and domains from several lists)

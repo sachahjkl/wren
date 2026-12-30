@@ -1,0 +1,34 @@
+#module tooling
+
+#import "std:collections"
+
+// Scenario runs share one browser process and need the prepared engine to stay within their time limits.
+E2E_BUILD_DEFINES :: []string {
+	"WREN_TRACK_MEMORY=true",
+	"WREN_POISON_MEMORY=true",
+	"FONT_BACKEND=native",
+	"FONT_NATIVE_LINK=false",
+	"WREN_CHANNEL=dev",
+	"WREN_SHIPPED_CODE=true",
+	// Match the browser's 64 KiB temporary allocator backing.
+	"DEFAULT_TEMP_ALLOCATOR_BACKING_SIZE=65536",
+	"ODIN_TEST_THREADS=1",
+	"ODIN_TEST_FANCY=false",
+}
+
+e2e_build_defines :: proc(selected_target: string, extra: []string = nil) -> []string {
+	platform_defines: []string
+	switch selected_target {
+	case "windows":
+		// The Windows archive carries the AccessKit UI Automation adapter.
+		platform_defines = {"D3D_DEBUG=false", "A11Y_ACCESSKIT=true", "A11Y_NATIVE_LINK=false"}
+	case "darwin":
+		platform_defines = {"DEBUG=true"}
+	}
+
+	defines := collections.array_make(string, len(E2E_BUILD_DEFINES) + len(platform_defines) + len(extra), context.temp_allocator)
+	_        = collections.append_slice(&defines, E2E_BUILD_DEFINES)
+	_        = collections.append_slice(&defines, platform_defines)
+	_        = collections.append_slice(&defines, extra)
+	return collections.to_slice(&defines)
+}

@@ -1,23 +1,26 @@
-#+build linux
+#+build !windows
 #module test_all
 
 #import "wb:tools/tooling"
 #import "std:os"
+#import "base:target"
 
-// -Profile reads the job objects of Windows. On Linux a run says each step's CPU (build/test_steps.tsv, the end of the run): what wait4 reports.
+// The scheduler stores a completion port only on Windows.
 Profile :: struct {}
 
-profile_begin :: proc() -> ^Profile {
-	_ = os.write_standard_output("-Profile: only on Windows; build/test_steps.tsv has each step's CPU\n")
-	return nil
+#if target.OS == .Linux {
+	profile_begin :: proc() -> ^Profile {
+		_ = os.write_standard_output("-Profile: only on Windows; build/test_steps.tsv has each step's CPU\n")
+		return nil
+	}
+
+	profile_end :: proc(_: ^Profile) {}
+
+	profile_port :: proc(_: ^Profile) -> rawptr { return nil }
+
+	profile_spawn :: proc(_: ^Profile, _: ^Step_Run, _: []string, _: Command) -> tooling.Spawn { return {} }
+
+	profile_report :: proc(_: string) { _ = os.write_standard_output("-Profile: only on Windows\n") }
+
+	profile_compare :: proc(_, _: string) { _ = os.write_standard_output("-Profile: only on Windows\n") }
 }
-
-profile_end :: proc(_: ^Profile) {}
-
-profile_port :: proc(_: ^Profile) -> rawptr { return nil }
-
-profile_spawn :: proc(_: ^Profile, _: ^Step_Run, _: []string, _: Command) -> tooling.Spawn { return {} }
-
-profile_report :: proc(_: string) { _ = os.write_standard_output("-Profile: only on Windows\n") }
-
-profile_compare :: proc(_, _: string) { _ = os.write_standard_output("-Profile: only on Windows\n") }

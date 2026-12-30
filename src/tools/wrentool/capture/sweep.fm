@@ -23,10 +23,10 @@ SWEEP_SIZE :: [1280, 800]
 SWEEP_LOAD_LIMIT :: 30 * time.Second
 // How long a loaded page may take to calm down, a link to take us somewhere, a step's frames to be drawn.
 SWEEP_SETTLE_LIMIT :: 4 * time.Second
-SWEEP_LINK_LIMIT :: 6 * time.Second
+SWEEP_LINK\ _LIMIT :: 6 * time.Second
 // What a scrolled page gets to fetch what it shows late.
-SWEEP_DWELL_LIMIT :: 2 * time.Second
-SWEEP_FRAMES_LIMIT :: 10 * time.Second
+SWEEP_DWELL\  _LIMIT :: 2 * time.Second
+SWEEP_FRAMES\ _LIMIT :: 10 * time.Second
 // The interface must answer within this, twice: else the process is hung.
 SWEEP_PING_MS :: 15_000
 // A load interrupted this long after it began: a tab closed, another navigation, reload and back on top of it.
@@ -49,7 +49,7 @@ SWEEP_LINK_SKIP :: []string {"login", "log-in", "logout", "signin", "sign-in", "
 Sweep_Step :: enum u8 { Start, Load, Settle, Scroll, Devtools, Link, Back, Reload, Tab, Race, Close }
 Sweep_Verdict :: enum u8 { Passed, Crash, Hang, Unclean, No_Start }
 
-SWEEP_STEP_NAMES    := [Sweep_Step]string {.Start = "start", .Load = "load", .Settle = "settle", .Scroll = "scroll", .Devtools = "devtools", .Link = "link", .Back = "back", .Reload = "reload", .Tab = "tab", .Race = "race", .Close = "close"}
+SWEEP_STEP\  _NAMES := [Sweep_Step]string {.Start = "start", .Load = "load", .Settle = "settle", .Scroll = "scroll", .Devtools = "devtools", .Link = "link", .Back = "back", .Reload = "reload", .Tab = "tab", .Race = "race", .Close = "close"}
 SWEEP_VERDICT_NAMES := [Sweep_Verdict]string {.Passed = "passed", .Crash = "CRASH", .Hang = "HANG", .Unclean = "UNCLEAN", .No_Start = "NO-START"}
 
 // One page's visit: the step it is at, what each took, how it ended.
@@ -74,11 +74,11 @@ Sweep_Run :: struct {
 	keep:     bool, // the profile stays when a page passed too
 	memory_reports: bool, // the biggest allocations after each page: <slug>.vmmap.txt
 	memory:         os.File, // memory_<shard>.tsv
-	one:      bool, // one Wren for every page, until it dies: what a long session does
-	close_ms: int, // how long a close may take (0: what api.finish gives; a sanitizer build needs more)
-	ping_ms:  int, // how long the interface may take to answer, twice
-	wren:     bench.Wren,
-	running:  bool,
+	one:        bool, // one Wren for every page, until it dies: what a long session does
+	close\ _ms: int, // how long a close may take (0: what api.finish gives; a sanitizer build needs more)
+	ping\  _ms: int, // how long the interface may take to answer, twice
+	wren:       bench.Wren,
+	running:    bool,
 	profile, stderr: string,
 }
 

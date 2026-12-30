@@ -197,13 +197,13 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 	row      := cs.flex_direction == .Row || cs.flex_direction == .Row_Reverse
 	main_rev := cs.flex_direction == .Row_Reverse || cs.flex_direction == .Column_Reverse
 	if row && is_rtl(cs) { main_rev = !main_rev }
-	wrap        := cs.flex_wrap != .Nowrap
-	cross_rev   := cs.flex_wrap == .Wrap_Reverse
-	cx, cy      := content_x(b), content_y(b)
-	gap_main    := gap_px(c, row ?cs.column_gap: cs.row_gap, row ?cw: ch_def)
-	gap_cross   := gap_px(c, row ?cs.row_gap: cs.column_gap, row ?ch_def: cw)
-	main_avail  := row ?cw: ch_def
-	cross_avail := row ?ch_def: cw
+	wrap      := cs.flex_wrap != .Nowrap
+	cross_rev := cs.flex_wrap == .Wrap_Reverse
+	cx, cy    := content_x(b), content_y(b)
+	gap_main  := gap_px(c, row ?cs.column_gap: cs.row_gap, row ?cw: ch_def)
+	gap_cross := gap_px(c, row ?cs.row_gap: cs.column_gap, row ?ch_def: cw)
+	main\  _avail := row ?cw: ch_def
+	cross\ _avail := row ?ch_def: cw
 
 	ids   := flex_items(c, bi)
 	items := (memory.make_slice(Flex_Item, ids.count, context.temp_allocator) or_else nil)

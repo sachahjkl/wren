@@ -24,6 +24,19 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - **Report shutdown waits without a stack reader.** Each joined thread has one owner. Keep its caller location
   with the thread so simultaneous joins cannot overwrite each other. Copy names and the current step under their
   respective locks. Write the wait sites directly to standard error on forced exit because the logger can lag.
+  On Darwin, raise the teardown thread to user-initiated QoS only if its requested class is lower.
+  A refused QoS change leaves the thread alone. End the process through libSystem's immediate exit so pending
+  flushes and exit handlers cannot wait for the stuck thread.
+
+- **Use the Darwin stack that the system reserved.** Wren starts joinable workers through Formula's thread library.
+  If the system rejects an explicit stack request, return failure without starting a worker.
+  An unspecified request uses Formula's default.
+  Keep the caller's context and give each worker its own temporary arena.
+  Use the standard Darwin bindings for best-effort QoS changes. The native join supplies priority inheritance.
+  Link executables that run Wasm on the main thread with room for the guest budget and host reserve.
+  Sample the libSystem bounds in the executable entry point before guest setup or the event loop.
+  WPT keeps guest setup and execution on its existing child worker. Host workers sample their bounds before the callback.
+  Read only the cached bounds at Wasmtime entry. An unsampled or invalid interval gives no stack budget.
 
 - **Keep host names separate from guest names.** Bindgen gives mixed-case Formula host procedures an
   `api_host_` name. The WIDL import names and JavaScript properties keep their spelling. Use a WIDL
@@ -126,7 +139,7 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   At shutdown, give the worker exclusive ownership of the history to finish deletions that the user already requested.
 - **Publish the current tab mute.** A worker holds the player while it applies the requested mute.
   If the user changes it again while the worker runs, the worker applies the latest value before it releases the player.
-- **Keep memory diagnostics out of frame callbacks.** In the Linux and Windows check builds, publish allocations,
+- **Keep memory diagnostics out of frame callbacks.** In check builds, publish allocations,
   resizes and frees in one order across threads. Claim the old address before touching its data or heap
   metadata. Keep release marks outside the heap blocks until the allocator returns the address again.
   The queue and quarantine both lose entries, so neither can reject a stale resize synchronously.
@@ -142,6 +155,10 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   guarded block before publishing its release so the next access faults, even if the worker has not run.
   In the normal poison mode, the worker adds releases from the Formula allocator to the quarantine.
   The Windows native heap hooks still cover allocations that never pass through the Formula allocator.
+  Darwin poisons only blocks issued by Wren's allocator, including arena chunks.
+  Use the Formula heap for aligned storage and keep the block size in the address record.
+  The claim rejects an unknown address before a release can read it or alter its bytes.
+  Use the queue on Darwin even when tracking is off, so release checks and quarantine still work.
   Scan quarantined blocks while holding the quarantine lock. Copy the evidence before unlocking
   because a native free can evict and release the block before the report is written.
 
@@ -175,23 +192,52 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - **Keep the quick engine separate.** Formula needs a literal path for `#load`. Select the image and its
   precompiled code from the same directory so a quick build cannot embed a release engine.
 
+- **Build the macOS tool and Lexbor before the browser.** The Apple Silicon tool checks and rebuilds its own
+  package through Trame, then builds Lexbor and Wren's C shims with the same architecture and SDK floor.
+  Keep the macOS command table separate. The package uses the prepared native libraries and the development channel.
+  The private Finder build exposes the diagnostic connection. Disable it in the executable that goes into the disk image.
+  The host target does not determine the target of a guest module: the JavaScript engine stays
+  `freestanding_wasm32`. Its snapshot and Wasmtime machine code are separate build products.
+
 - **Wren is a thin layer over the toolkit.** If the toolkit has a system, Wren uses it. If it lacks an option that Wren
   needs, the toolkit gets the option; Wren does not keep its own copy.
 - **The designs written before this folder** are in `docs/`, which the documentation site publishes:
   [architecture](../../docs/architecture.md) (the design rules and the security model),
   [portability](../../docs/portability.md), [testing](../../docs/testing.md), and one file per feature.
   A new design goes in this folder.
-- **Every package imports the toolkit through the `toolkit` collection**, never by a relative path. So every build of
-  Wren, of its tools and of its tests passes `-collection:toolkit=ext/trame/src` beside `-collection:wb=src`. The
-  toolkit's own tests name it `gt`.
+- **Keep Trame imports independent of the checkout path.** Formula resolves `trame:` and `vendor:` through
+  their collections. Wren's own packages use the `wb:` collection.
 
 ## File Index
 
+- [features/appearance-caches.md](features/appearance-caches.md): system colours and the browser theme across window updates.
+- [infrastructure/browser-shutdown.md](infrastructure/browser-shutdown.md): profile ownership, final writes and window teardown.
+- [infrastructure/poison-allocator.md](infrastructure/poison-allocator.md): delayed releases and checks with or without allocation tracking.
+- [infrastructure/media-capture.md](infrastructure/media-capture.md): decoded channels and playback timing for Web Audio.
+- [infrastructure/video-callbacks.md](infrastructure/video-callbacks.md): video frame callback identity, cancellation and ownership.
 - [startup-profile.md](startup-profile.md): profile selection, worker ownership and startup order.
 - [crash-start.md](crash-start.md): crash session ownership across concurrent browser instances.
 - [http-cache-start.md](http-cache-start.md): disk readiness, cancellation and memory-only operation.
 - [demo-files.md](demo-files.md): local demo links and generated pages available at startup.
 - [remote-tooltip.md](remote-tooltip.md): channel path ownership for the status bar.
+- [infrastructure/remote-darwin.md](infrastructure/remote-darwin.md): local channel ownership and shutdown on macOS.
+- [infrastructure/native-darwin.md](infrastructure/native-darwin.md): Apple Silicon archives and the JavaScript engine image.
+- [infrastructure/macos-checks.md](infrastructure/macos-checks.md): separate checks for the GPU process, local page and installed window.
+- [infrastructure/installed-window.md](infrastructure/installed-window.md): the current document and chrome establish readiness for the installed window.
+- [infrastructure/macos-icon.md](infrastructure/macos-icon.md): full-size app icon from the original drawing.
+- [infrastructure/directory-darwin.md](infrastructure/directory-darwin.md): directory entries and file URLs on Darwin.
+- [infrastructure/idb-darwin.md](infrastructure/idb-darwin.md): positional I/O for IndexedDB files.
+- [infrastructure/helper-pipe-darwin.md](infrastructure/helper-pipe-darwin.md): broken pipe handling for a helper process.
+- [infrastructure/e2e-darwin.md](infrastructure/e2e-darwin.md): local page, script, font and Metal pixel checks.
+- [infrastructure/formula-runtime.md](infrastructure/formula-runtime.md): typed style values, shared defaults and completed work.
+- [infrastructure/media-darwin.md](infrastructure/media-darwin.md): software video decoders and CoreAudio output.
+- [infrastructure/media-windows.md](infrastructure/media-windows.md): Media Foundation interface receivers.
+- [infrastructure/opus-channels.md](infrastructure/opus-channels.md): Opus channel mapping, output order and seek state.
+- [infrastructure/page-darwin.md](infrastructure/page-darwin.md): route availability and local file truncation.
+- [infrastructure/timezone-darwin.md](infrastructure/timezone-darwin.md): local time rules shared by JavaScript, history and the console.
+- [infrastructure/wasm-darwin.md](infrastructure/wasm-darwin.md): Wasmtime stack limits and the Apple Silicon target.
+- [infrastructure/webgl-metal.md](infrastructure/webgl-metal.md): Metal adapter selection and WebGL readback.
+- [infrastructure/webgl-ipc-darwin.md](infrastructure/webgl-ipc-darwin.md): WebGL frame ownership across processes on macOS.
 - [features/network-timing.md](features/network-timing.md): inspect phases without inventing time or flattening overlaps.
 
 - [features/blocker-journal.md](features/blocker-journal.md): request ownership, pause and stable menu targets.
@@ -203,6 +249,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - [features/js-engine.md](features/js-engine.md): why the JavaScript engine is the toolkit's `trame:js`, and what Wren keeps around it (Wasmtime, glue, bindings, the Wasm test262).
 - [features/keys.md](features/keys.md): how Wren connects the toolkit's keymap, and the command that opens a page in a new tab.
 - [features/tab-drag.md](features/tab-drag.md): tab ownership, Wayland previews and drop targets.
+- [features/file-drop.md](features/file-drop.md): external file offers, worker preparation and delivery to the original page.
+- [features/macos-title.md](features/macos-title.md): AppKit controls with horizontal tabs and sidebars.
+- [features/native-menus.md](features/native-menus.md): native menu state and command targets for each window.
 - [features/licence.md](features/licence.md): Wren's licence as the toolkit's Licence page and card, what Wren gives it, and the HTML card with its CSS shaders that it replaces.
 - [features/network-detail-fold.md](features/network-detail-fold.md): the developer tools' Network detail beside the table as the toolkit's foldable side panel: the table's least, the share kept, the fold saved, what the rail shows.
 - [features/profile.md](features/profile.md): where the profile lives, and its move to `FromentSoftware/Wren`.
@@ -213,3 +262,4 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - [infrastructure/media-player-lifetime.md](infrastructure/media-player-lifetime.md): why closing a page never waits for a media player's threads: the player and its track stores by reference count, the callbacks cut under a lock, `players_settle` at the process's end, and what was refused.
 - [infrastructure/native-cache.md](infrastructure/native-cache.md): sharing release libraries across tags.
 - [infrastructure/profile-stores.md](infrastructure/profile-stores.md): the leaf profile stores package (`src/profile`: `Store_Host`, bookmarks, closed tabs, search engines, global history) with zero `browser` or `toolkit:ui` dependency.
+- [infrastructure/remote-child-processes.md](infrastructure/remote-child-processes.md): Darwin child ownership, identity, exit watches and redirection.

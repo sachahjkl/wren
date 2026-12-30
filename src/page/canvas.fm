@@ -51,7 +51,7 @@ Canvas_Obj :: struct {
 	metrics:    canvas2d.Text_Metrics, // Metrics
 	bmp:        canvas2d.Bitmap, // Bitmap (ImageBitmap): premultiplied pixels
 	tainted:    bool, // Bitmap: made from something the page may not read
-	fill_obj:   u64, // Context: the script objects the styles were set from (style getters)
+	fill\ _obj: u64, // Context: the script objects the styles were set from (style getters)
 	stroke_obj: u64,
 	alpha:      bool, // Context: getContext's alpha
 	read_freq:  bool,

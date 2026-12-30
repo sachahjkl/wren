@@ -103,11 +103,11 @@ Extension_Inputs :: struct {
 	large_blob_support:   Large_Blob_Support, // create
 	has_large_blob:       bool,
 	large_blob_read:      bool, // get
-	large_blob_write:     []byte, // get
+	large_blob\   _write: []byte, // get
 	has_large_blob_write: bool,
-	cred_protect:         Cred_Protect, // create (CTAP2: credentialProtectionPolicy)
+	cred\       _protect: Cred_Protect, // create (CTAP2: credentialProtectionPolicy)
 	enforce_cred_protect: bool,
-	cred_blob:      []byte, // create (CTAP2.1: credBlob)
+	cred\   _blob:  []byte, // create (CTAP2.1: credBlob)
 	has_cred_blob:  bool,
 	get_cred_blob:  bool, // get
 	min_pin_length: bool, // create
@@ -115,7 +115,7 @@ Extension_Inputs :: struct {
 }
 
 Creation_Options :: struct {
-	rp_id:     string,
+	rp\   _id: string,
 	has_rp_id: bool,
 	rp_name:   string,
 	user_id:   []byte,
@@ -139,7 +139,7 @@ Request_Options :: struct {
 	challenge:   []byte,
 	timeout_ms:  u32,
 	has_timeout: bool,
-	rp_id:       string,
+	rp\   _id:   string,
 	has_rp_id:   bool,
 	allow:       collections.Array(Descriptor),
 	user_verification: Requirement,
@@ -156,21 +156,21 @@ Extension_Outputs :: struct {
 	cred_props_rk:     bool,
 	has_cred_props:    bool, // credProps was asked for
 	has_cred_props_rk: bool, // ... and the platform knows whether the credential is discoverable
-	prf_enabled:       bool,
+	prf\   _enabled:   bool,
 	has_prf_enabled:   bool,
-	prf_results:       Prf_Values,
+	prf\   _results:   Prf_Values,
 	has_prf_results:   bool,
 	has_prf: bool,
-	large_blob_supported:     bool,
+	large_blob\   _supported: bool,
 	has_large_blob_supported: bool,
-	large_blob_blob:        []byte,
+	large_blob\   _blob:    []byte,
 	has_large_blob_blob:    bool,
-	large_blob_written:     bool,
+	large_blob\   _written: bool,
 	has_large_blob_written: bool,
 	has_large_blob:         bool,
 	cred_blob_stored:       bool, // create: credBlob
-	has_cred_blob:      bool,
-	get_cred_blob:      []byte, // get: getCredBlob
+	has_cred\   _blob:  bool,
+	get_cred\   _blob:  []byte, // get: getCredBlob
 	has_get_cred_blob:  bool,
 	hmac_create_secret: bool,
 	has_hmac_create_secret: bool,
@@ -218,7 +218,7 @@ Credential :: struct {
 	attestation_object: []byte, // create
 	transports:         Transports, // create: getTransports()
 	signature:       []byte, // get
-	user_handle:     []byte, // get
+	user\   _handle: []byte, // get
 	has_user_handle: bool,
 	attachment:      Attachment, // Any = unknown (authenticatorAttachment null)
 	used_transport:  Transports, // how the authenticator was reached, when the platform says

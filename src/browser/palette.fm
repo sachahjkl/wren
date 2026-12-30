@@ -30,18 +30,17 @@ i18n :: #import "trame:i18n"
 #import "std:collections"
 #import "std:memory"
 
-// The registry's commands as the toolkit's table: one for the windows' palettes, made again when the registry's keys
-// change (Command_Registry.version).
+// The registry's commands as the toolkit's table, shared by every window.
 Palette_Table :: struct {
-	arena: base.Arena,
-	ready: bool,
-	table: []ui.Command, // the commands the palette lists (the hidden ones left out), in the registry's order
-	rows:  []int, // each one's index in the registry
-	gated: []int, // the table's commands that have a condition (`enabled`)
+	allocator: Allocator,
+	table:     []ui.Command, // the commands the palette lists (the hidden ones left out), in the registry's order
+	rows:      []int, // each one's index in the registry
+	gated:     []int, // the table's commands that have a condition (`enabled`)
 	// the pages tab.open_page offers: each command's that opens one (Command.url), its label (English) and its address
 	page_labels, page_urls: []string,
-	registry: u64, // the registry's version it was made from
-	version:  u64, // counts the makes
+	shortcut_row: int, // The Vault shortcut is the only command binding owned by Wren that can change.
+	registry:     u64, // the registry's version it was made from
+	version:      u64, // counts the makes
 }
 
 // A window's palette and Wren's sources in it. In Window_Own: it does not move while the palette holds the sources.
@@ -59,11 +58,11 @@ Window_Palette :: struct {
 	table:    u64, // the table's version `disabled` is for
 	version:  u64, // of the table and of `disabled`, as the palette compares them
 
-	tabs_seen:   u64, // the tabs' and the closed tabs' fingerprint at the last look
-	prefs_seen:  u64, // the preferences' version at the last look
-	prefs_count: int, // and how many were registered
-	flipped:     bool, // the palette flipped a switch since: its own change does not read the settings again
-	vault_seen:  u64, // the Vault's state at the last look
+	tabs\  _seen: u64, // the tabs' and the closed tabs' fingerprint at the last look
+	prefs\ _seen: u64, // the preferences' version at the last look
+	prefs_count:  int, // and how many were registered
+	flipped:      bool, // the palette flipped a switch since: its own change does not read the settings again
+	vault_seen:   u64, // the Vault's state at the last look
 
 	// asked from outside a build (a command's key, a menu of another window, the remote control): done at the next one
 	due, due_close: bool,
@@ -164,10 +163,12 @@ palette_frame :: proc(app: ^App) {
 
 // Before the window's toolkit state goes (window_own_destroy, the browser's end): a question still held is ended, and
 // the last palette writes the usage memory.
-palette_window_destroy :: proc(wp: ^Window_Palette) {
+palette_window_destroy :: proc(wp: ^Window_Palette, storage: ^ui.Storage_Close = nil) {
 	ui.frame_effects_cancel(wp)
 	vault_question_end(wp)
-	ui.palette_destroy(&wp.pal)
+	// Closing one browser window leaves another owner of the shared palette history.
+	if storage == nil { ui.palette_destroy(&wp.pal) }
+	else { ui.palette_destroy_begin(&wp.pal, storage) }
 	collections.destroy(&wp.disabled)
 	memory.free(wp.due_typed, context.allocator)
 	memory.free(wp.vault_query, context.allocator)
@@ -175,7 +176,11 @@ palette_window_destroy :: proc(wp: ^Window_Palette) {
 }
 
 palette_table_destroy :: proc(pt: ^Palette_Table) {
-	if pt.ready { base.arena_destroy(&pt.arena) }
+	memory.free(pt.table, pt.allocator)
+	memory.free(pt.rows, pt.allocator)
+	memory.free(pt.gated, pt.allocator)
+	memory.free(pt.page_labels, pt.allocator)
+	memory.free(pt.page_urls, pt.allocator)
 	pt^ = {}
 }
 
@@ -304,46 +309,63 @@ palette_run :: proc(app: ^App, wp: ^Window_Palette, c: ui.Palette_Choice) {
 ////////////////////////////////
 // `>` The commands
 
-// The table, made again when the registry's keys changed.
-palette_table :: proc(app: ^App) -> ^Palette_Table {
-	pt   := &app.pal
-	list := commands(app)
-	if pt.ready && pt.registry == app.cmds.version do return pt
-	if pt.ready { base.arena_free_all(&pt.arena) } else { _ = base.arena_init_growing(&pt.arena); pt.ready = true }
-	a := base.arena_allocator(&pt.arena)
-	n := 0
-
-	for c in list { if !c.hidden { n += 1 } }
-
-	table := (memory.make_slice(ui.Command, n, a) or_else nil)
-	rows  := (memory.make_slice(int, n, a) or_else nil)
-	gated := collections.array_make(int, n, a)
-	k     := 0
-
-	for c, i in list {
-		if c.hidden do continue
-		// (a command with a state on or off is a switch: its row has the mark, and choosing it keeps the palette)
-		table[k]        = c.spec
-		table[k].toggle = c.checked != nil
-		rows[k]         = i
-		if c.enabled != nil { _ = collections.append(&gated, k) }
-		k += 1
+palette_table :: proc(app: ^App, allocator: Allocator = base.process_allocator()) -> ^Palette_Table {
+	pt := &app.pal
+	if pt.version == 0 {
+		if !palette_table_build(pt, commands(app), allocator) do return pt
+	} else if pt.registry == app.cmds.version {
+		return pt
 	}
-
-	labels := collections.array_make(string, n, a)
-	urls   := collections.array_make(string, n, a)
-
-	for c in list {
-		if c.hidden || c.url == "" do continue
-		_ = collections.append(&labels, c.label)
-		_ = collections.append(&urls, c.url)
+	if pt.shortcut_row >= 0 {
+		pt.table[pt.shortcut_row].keys = app.cmds.list.data[pt.rows[pt.shortcut_row]].keys
 	}
-
-	pt.page_labels, pt.page_urls = collections.to_slice(&labels), collections.to_slice(&urls)
-	pt.table, pt.rows, pt.gated  = table, rows, collections.to_slice(&gated)
 	pt.registry = app.cmds.version
 	pt.version += 1
 	return pt
+}
+
+@(private = "file")
+palette_table_build :: proc(table: ^Palette_Table, commands: []Command, allocator: Allocator) -> bool {
+	command_count, gated_count, page_count: int
+
+	for command in commands {
+		if command.hidden do continue
+		command_count += 1
+		if command.enabled != nil do gated_count += 1
+		if command.url != "" do page_count += 1
+	}
+
+	next  := Palette_Table {.allocator, shortcut_row = -1}
+	ready := false
+	defer if !ready do palette_table_destroy(&next)
+	next.table       = memory.make_slice(ui.Command, command_count, allocator) or { return false }
+	next.rows        = memory.make_slice(int, command_count, allocator) or { return false }
+	next.gated       = memory.make_slice(int, gated_count, allocator) or { return false }
+	next.page_labels = memory.make_slice(string, page_count, allocator) or { return false }
+	next.page_urls   = memory.make_slice(string, page_count, allocator) or { return false }
+
+	row, gated, page: int
+
+	for command, index in commands {
+		if command.hidden do continue
+		next.table[row]        = command.spec
+		next.table[row].toggle = command.checked != nil
+		next.rows[row]         = index
+		if command.id == "vault.fill" do next.shortcut_row = row
+		if command.enabled != nil {
+			next.gated[gated] = row
+			gated += 1
+		}
+		if command.url != "" {
+			next.page_labels[page], next.page_urls[page] = command.label, command.url
+			page += 1
+		}
+		row += 1
+	}
+
+	table^ = next
+	ready  = true
+	return true
 }
 
 // The commands source given its table, compared by the version: what can act is read at a build while the palette is
@@ -353,8 +375,11 @@ palette_commands_give :: proc(app: ^App, wp: ^Window_Palette) {
 	pt      := palette_table(app)
 	changed := false
 	if wp.table != pt.version || wp.disabled.count != len(pt.table) {
+		if collections.resize(&wp.disabled, len(pt.table)) != .None {
+			ui.palette_commands(&wp.pal, nil, nil)
+			return
+		}
 		wp.table = pt.version
-		_        = collections.resize(&wp.disabled, len(pt.table))
 		slice.fill(collections.to_slice(&wp.disabled), false)
 		changed = true
 	}
@@ -402,7 +427,7 @@ tabs_source_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.
 	closed    := closed_items(app)
 	job       := palette_job_new(q, w.tabs.count + len(closed))
 	job.unique = true // (two closed tabs of one address: one row)
-	open_group   := palette_job_text(job, i18n.tr("Open tabs"))
+	open\ _group := palette_job_text(job, i18n.tr("Open tabs"))
 	closed_group := palette_job_text(job, i18n.tr("Closed tabs"))
 
 	for x in collections.to_slice(&w.tabs) {

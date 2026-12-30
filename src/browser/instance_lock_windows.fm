@@ -1,0 +1,16 @@
+#+build windows
+#module browser
+
+#import "std:sys/windows"
+#import "trame:instance"
+
+@(private)
+instance_lock_duplicate :: proc(owner: ^instance.Owner) -> (windows.HANDLE, bool) {
+	process := windows.GetCurrentProcess()
+	handle: windows.HANDLE
+	kept := windows.DuplicateHandle(process, owner.mutex, process, &handle, 0, false, windows.DUPLICATE_SAME_ACCESS)
+	return handle, bool(kept)
+}
+
+@(private)
+instance_lock_close :: proc(handle: windows.HANDLE) { windows.CloseHandle(handle) }

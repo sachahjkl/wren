@@ -2,8 +2,8 @@
 
 #import "wb:media"
 
-MP4_FILES  := []Seed_Files {{dir = "examples/site/media", suffixes = {".mp4", ".m4a", ".m4v"}}}
-WEBM_FILES := []Seed_Files {{dir = "examples/site/media", suffixes = {".webm", ".mkv"}}}
+MP4\  _FILES := []Seed_Files {{dir = "examples/site/media", suffixes = {".mp4", ".m4a", ".m4v"}}}
+WEBM\ _FILES := []Seed_Files {{dir = "examples/site/media", suffixes = {".webm", ".mkv"}}}
 
 // A box tree with the boxes the demuxer descends into, sizes left to the mutations.
 MP4_SEEDS := []string {

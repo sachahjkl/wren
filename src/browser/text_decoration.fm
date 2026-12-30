@@ -39,8 +39,8 @@ DECO_INSET_AUTO :: 1.0 / 16
 // Emphasis marks: their size, in font sizes.
 EMPHASIS_SCALE :: 0.5
 // The lines of ::spelling-error and ::grammar-error's text-decoration values: what no other property changes.
-DECO_SPELLING_COLOR :: draw.Color {1, 0, 0, 1}
-DECO_GRAMMAR_COLOR :: draw.Color {0, 0.6, 0, 1}
+DECO_SPELLING\ _COLOR :: draw.Color {1, 0, 0, 1}
+DECO_GRAMMAR\  _COLOR :: draw.Color {0, 0.6, 0, 1}
 
 // How a text item is drawn: fill and stroke.
 Text_Ink :: struct {

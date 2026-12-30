@@ -22,7 +22,7 @@ Ix :: struct {
 	sizes:    collections.Map(base.Handle, [2]f32), // natural sizes of images that "decoded"
 	images_gen, fonts_gen: u64,
 	web_font:       bool, // the face of family "web" arrived (wider glyphs)
-	full_styles:    bool, // every mutation restyles the whole document (no style.restyle_dom)
+	full\  _styles: bool, // every mutation restyles the whole document (no style.restyle_dom)
 	partial_styles: int, // restyles done by style.restyle_dom
 	threads:        bool, // text measured from several threads: paragraphs laid out ahead (parallel.odin)
 }

@@ -9,14 +9,14 @@ config :: #import "trame:config"
 Language :: enum u8 { English, French }
 
 Settings :: struct {
-	max_value_bytes:  int, // longest value a control holds (typing, pasting and scripts are all cut there)
-	undo_depth:       int, // undo steps kept per control
-	undo_merge_ms:    f64, // consecutive typing within this delay is one undo step
-	caret_blink_ms:   int, // 0 = the system setting
-	double_click_ms:  int, // 0 = the system setting
-	upload_max_file:  int, // bytes, per file
-	upload_max_total: int, // bytes, all files of one submission
-	upload_max_files: int,
+	max_value_bytes:   int, // longest value a control holds (typing, pasting and scripts are all cut there)
+	undo_depth:        int, // undo steps kept per control
+	undo_merge\   _ms: f64, // consecutive typing within this delay is one undo step
+	caret_blink\  _ms: int, // 0 = the system setting
+	double_click\ _ms: int, // 0 = the system setting
+	upload_max_file:   int, // bytes, per file
+	upload_max_total:  int, // bytes, all files of one submission
+	upload_max_files:  int,
 	pattern_max_program: int, // instructions of one compiled `pattern`
 	pattern_max_steps:   int, // work allowed to test one value against a pattern
 	language:      Language, // of validation messages

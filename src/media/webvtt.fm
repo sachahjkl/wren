@@ -16,7 +16,7 @@
 #import "std:collections"
 #import "std:memory"
 
-Vtt_Align :: enum u8 { Center, Start, End, Left, Right }
+Vtt\    _Align :: enum u8 { Center, Start, End, Left, Right }
 Vtt_Line_Align :: enum u8 { Start, Center, End }
 Vtt_Position_Align :: enum u8 { Auto, Line_Left, Center, Line_Right }
 
@@ -57,7 +57,7 @@ Vtt_Region :: struct {
 	id:    string, // owned
 	width: f64, // percentage
 	lines: int,
-	region_anchor:   [2]f64, // x, y percentages
+	region\ _anchor: [2]f64, // x, y percentages
 	viewport_anchor: [2]f64,
 	scroll: bool, // "up" scrolling
 }

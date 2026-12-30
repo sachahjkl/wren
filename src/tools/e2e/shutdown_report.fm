@@ -4,6 +4,7 @@
 // This program again, as a process that hangs: `wren ctl stacks` is what reads a process from outside, and this one answers that command too (src/e2e/e2e.odin).
 
 fmt :: #import "std:format"
+#import "base:target"
 #import "std:os"
 #import "std:strings"
 #import "std:sync"
@@ -16,18 +17,21 @@ crash :: #import "trame:crash"
 @(private = "file") HANG_FOLDER_VAR :: "WREN_TEST_TEARDOWN_HANG_FOLDER"
 @(private = "file") HANG_STEP :: "the step that hangs"
 @(private = "file") HANG_THREAD :: "test-hanging-thread"
-// The watchdog speaks and ends the process at its first look.
-@(private = "file") HANG_MS :: 1
+// Give the child time to enter thread_join before the deadline, even on a loaded runner.
+@(private = "file") HANG_MS :: 500
+// Let the parent enforce its deadline first if the watchdog fails.
+@(private = "file") HANG_LIMIT :: 2 * e2e.DEFAULT_DEADLINE
 
 @(private = "file")
 teardown_that_hangs :: proc(folder: string) {
 	never: sync.Sema
 	crash.install({program = "e2e", version = "a test", report_dir = folder})
 	crash.begin_session()
-	host.shutdown_on_force = crash.end_session
 	host.shutdown_begin(fmt.temp("{}/shutdown.log", folder), warn_ms = HANG_MS, force_ms = HANG_MS)
 	host.shutdown_step(HANG_STEP)
-	host.thread_join(host.thread_start(proc(data: rawptr) { sync.sema_wait((^sync.Sema)(data)) }, &never, name = HANG_THREAD))
+	host.thread_join(host.thread_start(proc(data: rawptr) {
+				_ = sync.sema_wait_with_timeout((^sync.Sema)(data), HANG_LIMIT)
+			}, &never, name = HANG_THREAD))
 }
 
 @(test)
@@ -45,5 +49,11 @@ a_teardown_that_hangs_says_where_on_its_standard_error :: proc(t: ^testing.T) {
 		testing.expectf(t, strings.contains(r.err, said), "it says {:q}: {}", said, r.err)
 	}
 
-	testing.expect(t, len(e2e.files_with_prefix(folder, crash.SESSION_PREFIX, crash.REPORT_EXTENSION)) == 0, "the watchdog ended it on purpose: the next start has no unclean exit to report")
+	// Match the public shutdown timeout status, which scripts use to identify a failed teardown.
+	EXPECTED_TIMEOUT_STATUS :: 124
+	testing.expect_value(t, r.code, EXPECTED_TIMEOUT_STATUS)
+	testing.expect_value(t, len(e2e.files_with_prefix(folder, crash.SESSION_PREFIX, crash.REPORT_EXTENSION)), 1)
+	#if target.OS == .Windows {
+		testing.expect(t, os.exists(fmt.temp("{}/shutdown.log{}", folder, host.SHUTDOWN_STACKS_SUFFIX)), "the external reader wrote the stacks")
+	}
 }

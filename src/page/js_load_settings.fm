@@ -8,7 +8,7 @@ Js_Load_Settings :: struct {
 	scripts_wait_styles:  bool, // parser-blocking scripts wait for the stylesheets that block scripts
 	load_waits_resources: bool, // the load event waits for images, stylesheets and fonts
 	load_timeout_ms:      f64, // ... at most this long after DOMContentLoaded (-1 = no limit)
-	pump_slice_ms:        f64, // scripts run back to back for this long before a turn of the loop (0 = no limit)
+	pump_slice\ _ms:      f64, // scripts run back to back for this long before a turn of the loop (0 = no limit)
 	slice_per_frame:      f64, // ... and at least this many times what the page's last frame took, once it painted
 	paint_deadline_ms:    f64, // how long a script before the first paint waits for the frame (a paint turn: paint_turn_due)
 	write_max_bytes:      int, // document.write: total markup one document may write
@@ -19,7 +19,7 @@ Js_Load_Settings :: struct {
 	javascript_urls:   bool, // <a href="javascript:..."> and location = "javascript:..."
 	compile_threads:   int, // off-thread compilation of large scripts (-1 = automatic, 0 = none)
 	import_scripts_ms: i64, // importScripts: longest wait for one script (-1 = no limit)
-	sync_xhr_ms:       i64, // a document's synchronous XMLHttpRequest: longest wait (-1 = no limit)
+	sync_xhr\     _ms: i64, // a document's synchronous XMLHttpRequest: longest wait (-1 = no limit)
 }
 
 JS_LOAD_PREFS := [16]config.Def {

@@ -75,13 +75,13 @@ tab_with_id :: proc(s: ^e2e.Session, id: int) -> (found: e2e.Tab) {
 // Three tabs, the middle one current: the tab `side` of it (-1, 1) closes. The page, the toolbar and the status bar are in every frame, and the current tab stays.
 @(private = "file")
 close_in_the_back :: proc(t: ^testing.T, by: Close_By, side: int, prefs: []string = nil) {
-	dir       := e2e.temp_folder(t)
-	kept_url  := e2e.file_page(dir, "kept.html", `<!doctype html><html style="background:rgb(46,139,87)"><title>Kept</title>`)
-	other_url := e2e.file_page(dir, "other.html", `<!doctype html><html style="background:rgb(200,30,30)"><title>Other</title>`)
-	s         := e2e.start(t, {pixels = true, size = WINDOW_SIZE, url = other_url, .prefs})
-	before    := e2e.targets(s).tabs[0].id
-	kept      := e2e.new_tab(s, kept_url)
-	s.tab      = kept
+	dir         := e2e.temp_folder(t)
+	kept\  _url := e2e.file_page(dir, "kept.html", `<!doctype html><html style="background:rgb(46,139,87)"><title>Kept</title>`)
+	other\ _url := e2e.file_page(dir, "other.html", `<!doctype html><html style="background:rgb(200,30,30)"><title>Other</title>`)
+	s      := e2e.start(t, {pixels = true, size = WINDOW_SIZE, url = other_url, .prefs})
+	before := e2e.targets(s).tabs[0].id
+	kept   := e2e.new_tab(s, kept_url)
+	s.tab   = kept
 	e2e.wait_load(s)
 	after := e2e.new_tab(s, other_url, background = true)
 	e2e.wait_frames(s, FRAMES_AFTER)

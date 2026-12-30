@@ -12,7 +12,7 @@
 // Writes icons/<n>.png at every size of the hicolor icon theme's apps (LOGO_FILE_SIZES: what a desktop asks for, at any scale, is
 // drawn for that size, not stretched from the nearest) and wren.ico (16/24/32/48/64/128/256) into -Out; for -Variant dev, into
 // assets/dev by default, the icon named wren_dev.ico (src/browser/wren_dev.rc). The flake and the desktop integration
-// install every file of icons/.
+// install every file of icons/. The amber and dev variants also write logo.png for the macOS bundle.
 //   wrentool logo -Out build/logo_variants -Variant violet -Single
 // With -Single, only writes logo_<variant>.png (512) and a check sheet logo_<variant>_sizes.png: every size on a dark and on a light
 // background, plus 48/32/24/16 magnified (nearest neighbour) on both.
@@ -29,8 +29,12 @@ turn :: #import "trame:turn"
 // Drawn at LOGO_UNITS * LOGO_SUPERSAMPLE in LOGO_UNITS-unit coordinates, then scaled down.
 LOGO_SUPERSAMPLE :: 4
 LOGO_UNITS :: 512
+
 LOGO_FILE_SIZES :: [16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512] // the hicolor theme's <n>x<n>/apps
+
 LOGO_ICO_SIZES :: [16, 24, 32, 48, 64, 128, 256]
+
+MACOS_ICON_SIZE :: 1024 // The largest icon size in the macOS bundle.
 // From this size an icon's picture is a PNG; below, a classic DIB.
 LOGO_ICO_PNG_FROM :: 64
 // The wing's curve, cut in lines that stray this far from it (in units).
@@ -112,6 +116,13 @@ run_logo :: proc(args: []string) -> int {
 	ico := fmt.temp("{}/{}", out, variant.name == "dev" ?"wren_dev.ico": "wren.ico")
 	if os.write_entire_file(ico, paint.ico_encode(entries, context.temp_allocator)) != .None { _ = os.write_standard_error(fmt.to_string("logo: {} cannot be written\n", ico)); return 1 }
 	_ = os.write_standard_output(fmt.to_string("wrote {}/<size>.png ({}), {}\n", icons, fmt.temp("[len={}]", len(LOGO_FILE_SIZES)), ico))
+	if variant.name == "amber" || variant.name == "dev" {
+		path   := fmt.temp("{}/logo.png", out)
+		canvas := logo_render(variant, MACOS_ICON_SIZE, detail_for(MACOS_ICON_SIZE))
+		defer paint.canvas_destroy(&canvas)
+		if !paint.write_png(canvas, path) { _ = os.write_standard_error(fmt.to_string("logo: {} cannot be written\n", path)); return 1 }
+		_ = os.write_standard_output(fmt.to_string("wrote {}\n", path))
+	}
 	return 0
 }
 

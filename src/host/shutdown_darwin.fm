@@ -1,0 +1,17 @@
+#+build darwin
+#module host
+
+#import "std:os"
+#import "std:sys/darwin"
+
+@(private)
+shutdown_raise_priority :: proc() {
+	if darwin.qos_class_self() < darwin.QOS_CLASS_USER_INITIATED {
+		_ = darwin.pthread_set_qos_class_self_np(darwin.QOS_CLASS_USER_INITIATED, QOS_PRIORITY_OFFSET)
+	}
+}
+
+// Darwin's std:os.exit calls libSystem's _exit. Exit handlers and stdio flushes can wait for a stuck thread.
+process_end :: proc(code: int) -> ! {
+	os.exit(code)
+}

@@ -560,10 +560,10 @@ step_text :: proc(s: ^Step, allocator: Allocator = context.temp_allocator) -> st
 	for a in s.actions {
 		switch v in a {
 		case Command:
-			argv_s := strings.join(v.argv, "\x1f", context.temp_allocator) or_else ""
-			env_s  := strings.join(v.env, "\x1f", context.temp_allocator) or_else ""
-			only_s := strings.join(v.only, "\x1f", context.temp_allocator) or_else ""
-			_, _    = fmt.write(&b, "[{}] | [{}] | {} | {} | {} | [{}]\n", argv_s, env_s, v.dir, v.tests_of, v.also, only_s)
+			argv\ _s := strings.join(v.argv, "\x1f", context.temp_allocator) or_else ""
+			env\  _s := strings.join(v.env, "\x1f", context.temp_allocator) or_else ""
+			only\ _s := strings.join(v.only, "\x1f", context.temp_allocator) or_else ""
+			_, _      = fmt.write(&b, "[{}] | [{}] | {} | {} | {} | [{}]\n", argv_s, env_s, v.dir, v.tests_of, v.also, only_s)
 		case Task:
 			_, _ = fmt.write(&b, "task {} {}\n", v.name, v.arg)
 		}

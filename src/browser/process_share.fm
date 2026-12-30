@@ -2,11 +2,9 @@
 
 #import "std:sync"
 #import "std:log"
-#import "wb:host"
 js_code :: #import "wb:js/image/code"
 #import "wb:page"
 #import "wb:wasm"
-crash :: #import "trame:crash"
 
 // What the Apps of a process share (docs/architecture.md, Where state lives): the Wasm engine and its host functions, the bytecode cache,
 // the image decoders, the layout threads, the decoded web fonts (page.process_shutdown), the crash session. The first App to start sets it
@@ -77,7 +75,6 @@ process_setup :: proc(app: ^App) -> bool {
 		log.error("could not start the crash report worker")
 		return false
 	}
-	host.shutdown_on_force = shutdown_forced // (shutdown.log says what a watchdog ended, and the profile was saved first: no crash)
 	rs := wasm.runtime_settings_from_prefs(&app.prefs, app.cfg.persist_profile ?app.profile_dir: "") // nothing on disk without a kept profile
 	wasm.configure(rs)
 	wasm.runtime_settings_destroy(&rs)
@@ -85,13 +82,6 @@ process_setup :: proc(app: ^App) -> bool {
 	wasm.shipped_set(js_code.CODE)
 	page.js_startup(&app.prefs, app.cfg.persist_profile ?app.profile_dir: "")
 	return true
-}
-
-// The watchdog ends the process at once after this: the session ends clean, and the log has the watchdog's last lines in its file.
-@(private = "file")
-shutdown_forced :: proc() {
-	crash.end_session()
-	program_log_flush() // program_log.odin
 }
 
 @(private = "file")

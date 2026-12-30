@@ -38,7 +38,7 @@ Abort_Signal :: struct {
 
 Abort_Controller :: struct { signal: u64 }
 
-ABORT_REASON :: "AbortError: signal is aborted without reason"
+ABORT\ _REASON :: "AbortError: signal is aborted without reason"
 TIMEOUT_REASON :: "TimeoutError: signal timed out"
 
 abort_signal_vt := Object_VTable {

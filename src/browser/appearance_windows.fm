@@ -1,0 +1,35 @@
+#module browser
+
+#import "wb:style"
+
+// Keep the read, write and published slots distinct. A new value can replace an unread one.
+@(private) APPEARANCE_SLOT_COUNT :: 3
+@(private) Appearance_Snapshots :: struct {
+	values: [APPEARANCE_SLOT_COUNT]style.Os_Appearance,
+	read_slot, write_slot: int,
+	published_slot:        Atomic(int),
+}
+
+@(private)
+appearance_snapshots_init :: proc(snapshots: ^Appearance_Snapshots) {
+	// Assign one slot to each role before starting the producer.
+	snapshots.read_slot, snapshots.write_slot = 0, 1
+	snapshots.published_slot.store(2)
+}
+
+@(private)
+appearance_snapshot_publish :: proc(snapshots: ^Appearance_Snapshots, appearance: style.Os_Appearance) {
+	slot := snapshots.write_slot
+	snapshots.values[slot] = appearance
+	// Values above the last slot index mark a publication that the consumer has not seen.
+	previous := snapshots.published_slot.exchange(slot + APPEARANCE_SLOT_COUNT)
+	snapshots.write_slot = previous % APPEARANCE_SLOT_COUNT
+}
+
+@(private)
+appearance_snapshot_take :: proc(snapshots: ^Appearance_Snapshots) -> (style.Os_Appearance, bool) {
+	if snapshots.published_slot.load() < APPEARANCE_SLOT_COUNT do return {}, false
+	published := snapshots.published_slot.exchange(snapshots.read_slot)
+	snapshots.read_slot = published - APPEARANCE_SLOT_COUNT
+	return snapshots.values[snapshots.read_slot], true
+}

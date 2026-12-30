@@ -1,0 +1,106 @@
+#module builder
+
+fmt :: #import "std:format"
+#import "std:collections"
+#import "wb:tools/tooling"
+#import "wb:tools/wrentool/darwintests"
+
+Darwin_Build :: enum { Browser, Release, E2e, Tests }
+
+@(private)
+darwin_package_spec := Variant_Spec {
+	release = true,
+	defines = {"TRAME_DEVTOOLS=false", "TRAME_DEBUG_WINDOW=false"},
+}
+
+@(private)
+darwin_browser_plan :: proc(build: Darwin_Build, options: Options) -> (program: tooling.Formula_Options, unsupported: string) {
+	spec := VARIANTS[.Debug]
+	if build == .Release {
+		// Extra flags can change defines or the link. The package uses a fixed profile.
+		if options.formula_extra != "" do return {}, "WREN_FORMULA_EXTRA"
+		if options.embedded_license != "" do return {}, "WREN_EMBEDDED_LICENSE"
+		if options.accept_dev_key do return {}, "WREN_ACCEPT_DEV_LICENSE_KEY"
+		if options.dwrite do return {}, "WREN_TEXT=dwrite"
+		if options.tracy do return {}, "WREN_TRACY"
+		spec = darwin_package_spec
+	}
+
+	defines, link_flags, extra_release := common_build_args(options, spec)
+	return {
+		pkg     = "src/browser",
+		out     = "build/wren",
+		toolkit = options.toolkit,
+		.defines,
+		extra_link_flags = link_flags,
+		release     = spec.release || extra_release,
+		link_native = true,
+		link_lexbor = true,
+		stack_bytes = STACK_BYTES,
+	}, ""
+}
+
+// Use the prepared engine image in every executable that runs scripts, as the browser does.
+build_prepared_darwin :: proc(build: Darwin_Build) -> bool {
+	options := options_from_env(.Debug)
+	programs: []tooling.Formula_Options
+	switch build {
+	case .Browser, .Release:
+		program, unsupported := darwin_browser_plan(build, options)
+		if unsupported != "" {
+			return say_fail(options, fmt.temp("wrentool build release: {} is not supported for the macOS development DMG", unsupported))
+		}
+		return tooling.formula_build_exe(program)
+	case .E2e:
+		// The scenario runner selects tests by name through its own main procedure.
+		extra_defines, link_flags, release := tooling.formula_split_extra_flags(options.formula_extra)
+		return tooling.formula_build_exe({
+				pkg     = "src/tools/e2e",
+				out     = "build/e2e_test",
+				toolkit = options.toolkit,
+				defines = tooling.e2e_build_defines("darwin", extra_defines),
+				extra_link_flags = link_flags,
+				.release,
+				link_native = true,
+				link_lexbor = true,
+				stack_bytes = STACK_BYTES,
+			})
+	case .Tests:
+		tests := collections.array_make(tooling.Formula_Options, len(darwintests.PACKAGES), context.temp_allocator)
+
+		for package in darwintests.PACKAGES {
+			_ = collections.append(&tests, tooling.Formula_Options {
+					pkg         = package.source,
+					out         = darwintests.executable_path(package),
+					defines     = package.defines,
+					link_native = package.link_native,
+					link_lexbor = package.link_lexbor,
+				})
+		}
+
+		programs = collections.to_slice(&tests)
+	}
+
+	defines, link_flags, release := common_build_args(options, VARIANTS[.Debug])
+	ok := true
+
+	for program in programs {
+		program.toolkit = options.toolkit
+		if len(program.defines) == 0 {
+			program.defines = defines
+		} else {
+			extra := collections.array_make(string, len(defines) + len(program.defines), context.temp_allocator)
+			_      = collections.append_slice(&extra, defines)
+			_      = collections.append_slice(&extra, program.defines)
+			program.defines = collections.to_slice(&extra)
+		}
+		program.extra_link_flags = link_flags
+		program.release = release
+		program.test    = build == .Tests
+		// The process main thread needs the same Wasmtime budget as browser workers.
+		if program.link_native { program.stack_bytes = STACK_BYTES }
+		if !tooling.formula_build_exe(program) { ok = false }
+	}
+
+	return ok
+}

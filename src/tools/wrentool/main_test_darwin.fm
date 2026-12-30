@@ -1,0 +1,51 @@
+#module wrentool
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:testing"
+#import "trame:cli"
+toolbox :: #import "trame:toolbox"
+
+@(test)
+darwin_finder_directory_url_preserves_separators :: proc(test: ^testing.T) {
+	// Use a decomposed accent to check byte escaping without Unicode normalization.
+	directory :: "/private/tmp/Café #1/100% ready:docs/"
+	expected :: "file:///private/tmp/Cafe%CC%81%20%231/100%25%20ready:docs/"
+	testing.expect_value(test, finder_directory_url(directory), expected)
+}
+
+@(test)
+darwin_commands_refuse_unknown_selections :: proc(test: ^testing.T) {
+	testing.expect_value(test, build_tool({"quick"}, nil), cli.Exit.Usage)
+	testing.expect_value(test, test_tool({"browser"}), cli.Exit.Usage)
+}
+
+@(test)
+darwin_build_checks_the_js_output_option :: proc(test: ^testing.T) {
+	testing.expect_value(test, build_tool({"js", "-out:"}, nil), cli.Exit.Usage)
+	testing.expect_value(test, build_tool({"native", "-out:custom/js"}, nil), cli.Exit.Usage)
+}
+
+@(test)
+darwin_demos_build_owns_its_output_folder :: proc(test: ^testing.T) {
+	testing.expect_value(test, DARWIN_DEMOS_FOLDER, "build/darwin-resources/demos")
+	// Refuse this option before touching the checkout or starting Odin.
+	testing.expect_value(test, build_tool({"demos", "-out:custom/demos"}, nil), cli.Exit.Usage)
+}
+
+@(test)
+darwin_version_uses_the_project_source :: proc(test: ^testing.T) {
+	directory, error := os.make_directory_temp("", "wren-version-*", context.temp_allocator)
+	if !testing.expect_value(test, error, os.Error.None) do return
+	defer _ = os.remove_all(directory)
+	project := toolbox.Project {
+		version_file = fmt.temp("{}/about.fm", directory),
+		version_line = "APP_VERSION :: ",
+	}
+	testing.expect_value(test, print_version(nil, &project), cli.Exit.Failed)
+	// Use a synthetic release number so the test has no dependency on Wren's release cycle.
+	source :: "APP_VERSION :: \"1.2.3\"\n"
+	error = os.write_entire_file(project.version_file, transmute([]u8) source)
+	if !testing.expect_value(test, error, os.Error.None) do return
+	testing.expect_value(test, print_version(nil, &project), cli.Exit.Done)
+}

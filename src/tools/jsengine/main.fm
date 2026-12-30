@@ -30,6 +30,7 @@ filepath :: #import "std:path"
 #import "std:strings"
 thread :: #import "std:threads"
 time :: #import "std:temporal"
+#import "wb:host"
 #import "wb:js"
 #import "wb:wasm"
 #import "wb:base"
@@ -783,6 +784,8 @@ cmd_gc :: proc(args: []string) {
 
 main :: proc() {
 	if len(os.args) < 2 { usage() }
+	host.main_stack_ensure()
+	js.timezone_prepare()
 	switch os.args[1] {
 	case "gc": cmd_gc(os.args[2:])
 	case "snapshot": cmd_snapshot(os.args[2:])

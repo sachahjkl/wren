@@ -11,8 +11,11 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 #[path = "sys_windows.rs"]
 pub mod sys;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[path = "sys_linux.rs"]
+pub mod sys;
+#[cfg(target_os = "macos")]
+#[path = "sys_darwin.rs"]
 pub mod sys;
 
 /// The argument that makes the program a GPU process. It is never in a command line a person types.
@@ -233,6 +236,10 @@ impl Ring {
     #[cfg(test)]
     pub unsafe fn on(mem: *mut u8, cap: u64) -> Ring {
         Ring { head: mem as *const RingHead, data: mem.add(PAGE_BYTES), cap }
+    }
+    #[cfg(test)]
+    pub fn test_corrupt_read(&self) {
+        self.head().read.0.store(1, Ordering::SeqCst);
     }
     fn head(&self) -> &RingHead {
         // (atomics only: any value the other side stores is a valid value)

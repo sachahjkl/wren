@@ -29,10 +29,10 @@ DEFAULT_MAX_STACK_BYTES :: 640 * 1024
 // First capacity of the collector's gray stack and of the temporary roots.
 GC_LIST_INITIAL_CAP :: 256
 // The runtime's scratch arena: block size and the size from which an allocation gets a block of its own.
-SCRATCH_BLOCK_BYTES :: 32 * 1024
+SCRATCH_BLOCK\  _BYTES :: 32 * 1024
 SCRATCH_OUT_BAND_BYTES :: 8 * 1024
 // The same for the arena of the regular expressions.
-REGEXP_ARENA_BLOCK_BYTES :: 64 * 1024
+REGEXP_ARENA_BLOCK\  _BYTES :: 64 * 1024
 REGEXP_ARENA_OUT_BAND_BYTES :: 16 * 1024
 
 Host_Config :: struct {
@@ -260,8 +260,8 @@ Runtime :: struct {
 	gc_sweep_steps: int,
 	gc_swept:       Gc_Swept,
 	gc_dead:        Heap_Profile, // -define:JSRT_GC_CENSUS=true: what the sweeps freed, by kind (memprof.odin)
-	gc_last_pause_ns: i64,
-	gc_max_pause_ns:  i64,
+	gc_last_pause\ _ns: i64,
+	gc_max_pause\  _ns: i64,
 	gc_ns: i64, // the time of the markings and of the sweeps, all of them (clock_hook)
 	peak_heap_bytes: i64,
 	gray:         collections.Array(^Cell),
@@ -298,8 +298,8 @@ Runtime :: struct {
 	atoms_freed: i64, // string atoms freed since the runtime began
 
 	// interned singletons
-	char_strings:    [256]^JS_String, // one-unit Latin-1 strings
-	int_strings:     [INT_STRINGS]Int_String, // the strings of numbers made lately (str_from_u64), cleared by each collection
+	char\ _strings:  [256]^JS_String, // one-unit Latin-1 strings
+	int\  _strings:  [INT_STRINGS]Int_String, // the strings of numbers made lately (str_from_u64), cleared by each collection
 	concat_strings:  [CONCAT_STRINGS]Concat_String, // a number's string joined to a constant lately (str_concat), cleared by each collection
 	empty_string:    ^JS_String,
 	well_known:      [Well_Known]^Symbol,
@@ -315,7 +315,7 @@ Runtime :: struct {
 	join_stack:   collections.Array(^Object), // arrays being joined (cycle detection)
 	random_state: [2]u64, // Math.random (xorshift128+)
 	stack_depth:  int,
-	jit_depth:    int, // compiled code running, one inside another on the host stack (jit.odin, JIT_MAX_NEST)
+	jit\ _depth:  int, // compiled code running, one inside another on the host stack (jit.odin, JIT_MAX_NEST)
 	exception:    Value, // the pending exception; UNINITIALIZED when none
 	uncatchable:  bool, // the pending exception cannot be caught (interrupt / OOM)
 	std_protos_touched: bool, // an index key or a new prototype on some realm's Array/Object.prototype
@@ -434,8 +434,8 @@ Class_ID :: enum u8 {
 	async_iterator,
 }
 
-FIRST_TYPED_ARRAY :: Class_ID.uint8c_array
-LAST_TYPED_ARRAY :: Class_ID.float64_array
+FIRST_TYPED\ _ARRAY :: Class_ID.uint8c_array
+LAST_TYPED\  _ARRAY :: Class_ID.float64_array
 
 is_typed_array_class :: #force_inline proc "contextless" (c: Class_ID) -> bool {
 	return c >= FIRST_TYPED_ARRAY && c <= LAST_TYPED_ARRAY
@@ -446,14 +446,14 @@ _Pkg_Context :: struct {
 	rt:         ^Runtime,
 	global_obj: ^Object,
 	global_var_obj:     ^Object, // global lexical declarations (let/const/class at script top level)
-	class_proto:        [Class_ID]^Object,
+	class\  _proto:     [Class_ID]^Object,
 	function_proto:     ^Object,
-	object_ctor:        ^Object,
-	array_ctor:         ^Object,
-	function_ctor:      ^Object,
-	promise_ctor:       ^Object,
-	regexp_ctor:        ^Object,
-	iterator_ctor:      ^Object,
+	object\   _ctor:    ^Object,
+	array\    _ctor:    ^Object,
+	function\ _ctor:    ^Object,
+	promise\  _ctor:    ^Object,
+	regexp\   _ctor:    ^Object,
+	iterator\ _ctor:    ^Object,
 	native_error_proto: [Error_Kind]^Object,
 	native_error_ctor:  [Error_Kind]^Object,
 	eval_obj:         ^Object, // %eval%, compared by identity for direct eval
@@ -468,7 +468,7 @@ _Pkg_Context :: struct {
 	typed_array_ctor:   ^Object, // %TypedArray%
 	typed_array_ctors:  [12]^Object,
 	global_cache:       [GLOBAL_CACHE_SIZE]Global_Cache_Entry, // see globals.odin
-	match_shape:        ^Shape, // a RegExp match result: length, index, input, groups (b_regexp.odin)
+	match\     _shape:  ^Shape, // a RegExp match result: length, index, input, groups (b_regexp.odin)
 	iter_result_shape:  ^Shape, // {value, done} (iterator.odin: iter_result)
 	rx_snap:       [32]Prop_Slot, // RegExp.prototype as the realm built it (regexp_pristine)
 	rx_snap_shape: ^Shape,
@@ -479,7 +479,7 @@ _Pkg_Context :: struct {
 	ctor_proto_shape:   ^Shape, // the object a function's prototype starts as: constructor
 	closure_shapes:     [Func_Kind][2]^Shape, // shape of a fresh closure (closure_shape), without and with its prototype
 	arguments_shape:    ^Shape,
-	regexp_shape:       ^Shape,
+	regexp\  _shape:    ^Shape,
 	std_array_proto:    bool, // Array.prototype is untouched by scripts (enables append fast paths); see array_append_ok
 	host_defined:       rawptr,
 	is_free: bool,

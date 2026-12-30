@@ -174,9 +174,9 @@ bench_webgl :: proc(o: ^Options) -> int {
 // blocker
 
 BLOCKER_REPORT :: "build/bench/blocker_load.tsv"
-BLOCKER_SETTLE_MS :: 12_000
-BLOCKER_LIMIT_MS :: 180_000
-BLOCKER_LOOK_MS :: 200
+BLOCKER_SETTLE\ _MS :: 12_000
+BLOCKER_LIMIT\  _MS :: 180_000
+BLOCKER_LOOK\   _MS :: 200
 BLOCKER_RUNS :: 2
 
 // Each site with and without the content blocker: the browser appends its load report to WREN_LOAD_REPORT `settle` after the load. -Profile: a folder with the
@@ -228,7 +228,7 @@ bench_blocker :: proc(o: ^Options) -> int {
 
 SIDEBAR_TABS :: 1000
 SIDEBAR_FEW :: 10
-SIDEBAR_FRAMES :: 240
+SIDEBAR\    _FRAMES :: 240
 SIDEBAR_WARM_FRAMES :: 30
 SIDEBAR_BUDGET_MS :: 5.5
 SIDEBAR_GROUP_EVERY :: 20
@@ -368,7 +368,7 @@ CADENCE_WARM_FRAMES :: 6
 CADENCE_AMPLITUDE :: 120.0
 CADENCE_SIDEBAR_WIDTH :: 240.0
 CADENCE_HEIGHT_PART :: 0.6
-CADENCE_DRAG_SHARE :: 0.5
+CADENCE_DRAG\  _SHARE :: 0.5
 CADENCE_AT_ONCE_SHARE :: 0.8
 CADENCE_PAGE :: `<!doctype html><meta charset=utf-8><title>p</title><style>html,body{margin:0;background:#fff}p{font:16px sans-serif;margin:8px}</style><body><p>Text that wraps at every width, as a page's does.</p>`
 

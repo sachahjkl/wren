@@ -38,7 +38,7 @@ Font :: distinct u32 // a face chosen by the shell; layout only hands it back
 
 Font_Metrics :: struct {
 	ascent, descent: f32, // device px above / below the baseline, both positive
-	x_height:        f32,
+	x\  _height:     f32,
 	line_height:     f32, // optional: ascent + descent + line gap of the face (what line-height: normal is), 0 = unknown
 	line_gap:        f32, // the face's line gap, not rounded (read when line_height > 0)
 }
@@ -89,7 +89,7 @@ Text_Api :: struct {
 Text_Run :: struct {
 	rtl: bool,
 	letter_spacing: f32,
-	word_spacing:   f32,
+	word\ _spacing: f32,
 	justify:        f32,
 }
 
@@ -129,8 +129,8 @@ Input :: struct {
 	band_h:   f32, // CSS px
 	// change counters of what layout reads besides the document and its styles: a different value since the last
 	// pass makes an incremental pass check what they feed (natural sizes of replaced elements, faces of fonts)
-	images_generation: u64,
-	fonts_generation:  u64,
+	images\ _generation: u64,
+	fonts\  _generation: u64,
 }
 
 ////////////////////////////////
@@ -575,7 +575,7 @@ Layout :: struct {
 	height:       f32, // document scroll height
 	doc_width:    f32, // right end of the document's horizontal scroll range
 	doc_min_x:    f32, // left end of it, <= 0: below 0 only with its origin at the end (doc_scroll_origin_end)
-	doc_min_y:    f32, // top end of the vertical range, <= 0: below 0 only with its origin at the bottom (doc_scroll_origin_bottom)
+	doc_min\  _y: f32, // top end of the vertical range, <= 0: below 0 only with its origin at the bottom (doc_scroll_origin_bottom)
 	doc_scroll_y: bool, // false: the root element's overflow forbids scrolling the page
 	doc_scrollable_x:  bool, // likewise, across
 	doc_overflow:      [2]style.Overflow, // the overflow the viewport took from the root element or the body (x, y)
@@ -646,4 +646,4 @@ Item_Index :: struct {
 }
 
 DOCUMENT_SPACE :: i32(0)
-FIXED_SPACE :: i32(1)
+FIXED\  _SPACE :: i32(1)

@@ -127,14 +127,36 @@ spinner_turning :: proc(app: ^App, t: ^Tab) -> bool {
 ////////////////////////////////
 // Building
 
+@(private = "file")
+Tab_Strip_Build :: struct {
+	app: ^App,
+	height, native_inset: f32,
+	integrated, native:   bool,
+}
+
 // The row of tabs. It is built whole: what changes the list of tabs waits for the next frame (shell_after_build).
 tab_strip :: proc(app: ^App, integrated: bool) {
+	em  := ui.font_size()
+	dpi := ui_scale_of(app)
+	h   := ui.dense(em * CHROME_TITLE_HEIGHT_EM)
+	inset: f32
+	native: bool
+	if integrated {
+		h = max(h, math.round(CHROME_TITLE_MIN_HEIGHT * dpi))
+		inset, native = window_native_title_inset(active_window(app).win).?
+	}
+	ui.next({width = ui.fill(), height = ui.px(h), axis = .X, cross = .Center})
+	_ = chrome_title_row(native, integrated ? {.Window_Caption}: {},
+		Tab_Strip_Build {app, h, inset, integrated, native}, tab_strip_build)
+}
+
+@(private = "file")
+tab_strip_build :: proc(bar: ^ui.Box, data: Tab_Strip_Build) {
+	app, h, integrated := data.app, data.height, data.integrated
 	wnd := active_window(app)
 	own := &wnd.own
 	em  := ui.font_size()
 	dpi := ui_scale_of(app)
-	h   := ui.dense(em * 2.6)
-	if integrated { h = max(h, math.round(32 * dpi)) } // never lower than the system's title bar
 	own.strip.dragged = strip_dragged(active_window(app))
 	favicon_frame(app)
 
@@ -146,8 +168,6 @@ tab_strip :: proc(app: ^App, integrated: bool) {
 		cc = classic_colors_frame(app)
 	}
 
-	ui.next({width = ui.fill(), height = ui.px(h), axis = .X, cross = .Center})
-	bar := ui.build_box(integrated ? {.Window_Caption}: {}, "###tabstrip")
 	// the row is Wren's title bar: under a theme with a caption band (Theme_Look.caption) it is that band, active or
 	// not with the window, else the style's own row (strip_row_draw)
 	sd := ui.frame_new(Strip_Draw)
@@ -156,121 +176,122 @@ tab_strip :: proc(app: ^App, integrated: bool) {
 	bar.custom, bar.custom_user = strip_row_draw, sd
 	// (the band's ink reaches the tabs without a face of their own, as ui.title_bar's does; the current tab keeps its text)
 	if ink, ok := ui.caption_band_ink().?; ok { bar.ink = ink }
-	if ui.parent(bar) {
-		lead: f32
-		if integrated {
-			ui.spacer(ui.px(math.round(10 * dpi)))
-			app_icon(app, f32(tab_icon_px(app)))
-			ui.spacer(ui.px(math.round(6 * dpi)))
-			lead = math.round(32 * dpi)
-		} else {
-			lead = math.round(em * 0.4)
-			ui.spacer(ui.px(lead))
-		}
-		// the tabs take what is left once the new-tab button, the window buttons and a free strip to drag the window
-		// are counted
-		new_w   := math.round(em * 2.4)
-		buttons := integrated ?3 * math.round(ui.CAPTION_BUTTON_WIDTH * dpi): 0
-		// classic: each tab is `overlap` wider than its pitch (it covers the next one's left foot) and the strip keeps the
-		// room of the feet's flare at both ends
-		extra := classic ?cg.d.ext * 2: 0
-		// classic: the new-tab button is placed as a tab is, its left foot under the last tab's right one (`plus_pull`), not after a gap
-		plus_w := new_w + extra * 0.5
-		plus_pull: f32
-		if classic { _, _, _, plus_pull = classic_plus_metrics(&cg, em, dpi, plus_w) }
-		plus_room := classic ?plus_w - plus_pull: new_w + math.round(em * ui.TOOL_GAP) // (the gap before "+": ui.space rounds it)
-		fixed     := lead + plus_room + buttons + (integrated ?app.wchrome.cfg.min_drag_em * em: em * 0.4) + extra
-		avail     := max(f32(active_window(app).win.size.x) - fixed, em * 4)
-		n         := wnd.tabs.count
-		if wnd.drag_origin != nil { n += 1 }
-		// (rounded down: tabs that share the room exactly must not overflow it by a pixel, which would show the strip's arrows)
-		w := math.floor(tab_width(avail - cg.overlap, n, app.favs.cfg.min_w_em * em, app.favs.cfg.max_w_em * em))
-		// Changing the pitch under the pointer changes which gap the next motion selects.
-		if wnd.dropping && wnd.drop.mark != tab_source_gap(wnd) { n += 1 }
-		run := f32(n) * w + cg.overlap // the tabs' length, flares apart
-		if classic && run > avail + 0.5 {
-			// the tabs scroll: the new-tab button stands clear of the strip's end arrow instead of reaching back under the
-			// last tab (decided from these sizes, not the last layout: the strip's width depends on it)
-			avail     = max(avail - plus_pull, em * 4)
-			plus_pull = 0
-		}
-		// a width of its own: the strip never takes the free part of the bar that drags the window
-		strip_w := min(run, avail) + extra
-		add: ui.Signal
-		move_from, move_to := -1, -1
-		// The tabs stand clear of the window's top edge: flush with it, they left no room to grab the window above them.
-		// Modern: they sit on the row's bottom, the current one joined to the toolbar under it (a column: the room above,
-		// then the strip). Machined: its pills, centred in a lower strip. Classic keeps the whole height, which its feet's
-		// geometry is drawn from.
-		switch {
-		case classic:
-			ui.next({width = ui.px(strip_w), height = ui.pct(1)})
-			if ui.strip("###tabs_strip") { strip_tabs(app, ui.parent_box(), strip_w, w, cg.overlap + extra, &move_from, &move_to, &cg, cc) }
-		case machined_on(app):
-			ui.next({width = ui.px(strip_w), height = ui.px(h - math.round(em * 0.9))})
-			if ui.strip("###tabs_strip") { strip_tabs(app, ui.parent_box(), strip_w, w, cg.overlap + extra, &move_from, &move_to, &cg, cc) }
-		case:
-			ui.next({width = ui.px(strip_w), height = ui.pct(1), axis = .Y})
-			if ui.parent(ui.build_box({}, "###tabs_column")) {
-				ui.spacer(ui.px(math.round(em * TAB_TOP_ROOM_EM)))
-				ui.next({width = ui.px(strip_w), height = ui.px(h - math.round(em * TAB_TOP_ROOM_EM))}) // (a fill took the column's whole height: the tabs ran 8 px under the toolbar, which hid their feet)
-				if ui.strip("###tabs_strip") { strip_tabs(app, ui.parent_box(), strip_w, w, cg.overlap + extra, &move_from, &move_to, &cg, cc) }
-			}
-		}
-		if move_from >= 0 {
-			// pinned tabs stay among themselves; a tab takes the group of the one whose place it takes (tab_groups.odin)
-			np     := pinned_count(collections.to_slice(&wnd.tabs))
-			mt     := wnd.tabs.data[move_from]
-			move_to = mt.pinned ?clamp(move_to, 0, np - 1): clamp(move_to, np, wnd.tabs.count - 1)
-			if move_to != move_from {
-				if !mt.pinned { mt.group = wnd.tabs.data[move_to].group }
-				tree_detach(collections.to_slice(&wnd.tabs), mt) // tab_tree.odin: moved by hand, out of its tree
-				wnd.current = list_move(collections.to_slice(&wnd.tabs), move_from, move_to, wnd.current)
-				tabs_fix(app, wnd)
-				own.strip.follow_id = wnd.tabs.data[wnd.current].id // no jump of the scroll while dragging
-				request_frames(app, 2)
-			}
-		}
-		tab_sound_frame(app) // tab_sound.odin
-		tab_refresh_after_build(app)
-		any_turning := false
-
-		for t in collections.to_slice(&wnd.tabs) {
-			any_turning ||= tab_busy(t) && spinner_turning(app, t)
-			// (an icon not drawn this frame is still in use: favicon_evict keeps what the tabs show)
-		}
-
-		if any_turning { spinner_wake(app) }
-
-		// "+" right after the strip: after the last tab while they fit, at the strip's end when they scroll
-		if classic {
-			// placed as a tab is, its left foot reaching back under the last tab's right one (`plus_pull`): its room holds
-			// what is right of the strip, the button starts before it
-			ui.next({width = ui.px(plus_w - plus_pull), height = ui.pct(1)})
-			room := ui.build_box({}, "###newtab_room")
-			if ui.parent(room) { add = classic_new_tab_button(app, &cg, cc, h, plus_w, -plus_pull) }
-		} else if machined_on(app) {
-			ui.space(ui.TOOL_GAP)
-			ui.next({width = ui.px(new_w), height = ui.px(ui.dense(em * 2.2)), radius = em * CHROME_BUTTON_RADIUS})
-			add = ui.button("###newtab", icon = lucide.PLUS)
-		} else {
-			// (centred on the tabs, not on the row: below the same room above)
-			ui.space(ui.TOOL_GAP)
-			ui.next({width = ui.px(new_w), height = ui.pct(1), axis = .Y, cross = .Center})
-			if ui.parent(ui.build_box({}, "###newtab_column")) {
-				ui.spacer(ui.px(math.round(em * TAB_TOP_ROOM_EM)))
-				ui.next({width = ui.fill(), height = ui.px(h - math.round(em * TAB_TOP_ROOM_EM)), axis = .X, cross = .Center})
-				if ui.parent(ui.build_box({}, "###newtab_middle")) {
-					ui.next({width = ui.px(new_w), height = ui.px(ui.dense(em * 2.0)), radius = em * CHROME_BUTTON_RADIUS})
-					add = ui.button("###newtab", icon = lucide.PLUS)
-				}
-			}
-		}
-		tip(add, i18n.tr("New tab (Ctrl+T)"))
-		if add.clicked { tab_open_new_after_build(app) }
-		ui.spacer(ui.fill()) // drags the window
-		if integrated { _, _ = ui.window_buttons() }
+	lead: f32
+	switch {
+	case data.native:
+		lead = data.native_inset // ui.title_bar already inserted this width.
+	case integrated:
+		ui.spacer(ui.px(math.round(CHROME_ICON_LEADING_PAD * dpi)))
+		app_icon(app, f32(tab_icon_px(app)))
+		ui.spacer(ui.px(math.round(CHROME_ICON_TRAILING_PAD * dpi)))
+		lead = math.round(CHROME_STRIP_LEADING_ROOM * dpi)
+	case:
+		lead = math.round(em * 0.4)
+		ui.spacer(ui.px(lead))
 	}
+	// the tabs take what is left once the new-tab button, the window buttons and a free strip to drag the window
+	// are counted
+	new_w   := math.round(em * 2.4)
+	buttons := integrated ?chrome_title_button_width(dpi, data.native): 0
+	// classic: each tab is `overlap` wider than its pitch (it covers the next one's left foot) and the strip keeps the
+	// room of the feet's flare at both ends
+	extra := classic ?cg.d.ext * 2: 0
+	// classic: the new-tab button is placed as a tab is, its left foot under the last tab's right one (`plus_pull`), not after a gap
+	plus_w := new_w + extra * 0.5
+	plus_pull: f32
+	if classic { _, _, _, plus_pull = classic_plus_metrics(&cg, em, dpi, plus_w) }
+	plus_room := classic ?plus_w - plus_pull: new_w + math.round(em * ui.TOOL_GAP) // (the gap before "+": ui.space rounds it)
+	fixed     := lead + plus_room + buttons + (integrated ?app.wchrome.cfg.min_drag_em * em: em * 0.4) + extra
+	avail     := max(f32(active_window(app).win.size.x) - fixed, em * 4)
+	n         := wnd.tabs.count
+	if wnd.drag_origin != nil { n += 1 }
+	// (rounded down: tabs that share the room exactly must not overflow it by a pixel, which would show the strip's arrows)
+	w := math.floor(tab_width(avail - cg.overlap, n, app.favs.cfg.min_w_em * em, app.favs.cfg.max_w_em * em))
+	// Changing the pitch under the pointer changes which gap the next motion selects.
+	if wnd.dropping && wnd.drop.mark != tab_source_gap(wnd) { n += 1 }
+	run := f32(n) * w + cg.overlap // the tabs' length, flares apart
+	if classic && run > avail + 0.5 {
+		// the tabs scroll: the new-tab button stands clear of the strip's end arrow instead of reaching back under the
+		// last tab (decided from these sizes, not the last layout: the strip's width depends on it)
+		avail     = max(avail - plus_pull, em * 4)
+		plus_pull = 0
+	}
+	// a width of its own: the strip never takes the free part of the bar that drags the window
+	strip_w := min(run, avail) + extra
+	add: ui.Signal
+	move_from, move_to := -1, -1
+	// The tabs stand clear of the window's top edge: flush with it, they left no room to grab the window above them.
+	// Modern: they sit on the row's bottom, the current one joined to the toolbar under it (a column: the room above,
+	// then the strip). Machined: its pills, centred in a lower strip. Classic keeps the whole height, which its feet's
+	// geometry is drawn from.
+	switch {
+	case classic:
+		ui.next({width = ui.px(strip_w), height = ui.pct(1)})
+		if ui.strip("###tabs_strip") { strip_tabs(app, ui.parent_box(), strip_w, w, cg.overlap + extra, &move_from, &move_to, &cg, cc) }
+	case machined_on(app):
+		ui.next({width = ui.px(strip_w), height = ui.px(h - math.round(em * 0.9))})
+		if ui.strip("###tabs_strip") { strip_tabs(app, ui.parent_box(), strip_w, w, cg.overlap + extra, &move_from, &move_to, &cg, cc) }
+	case:
+		ui.next({width = ui.px(strip_w), height = ui.pct(1), axis = .Y})
+		if ui.parent(ui.build_box({}, "###tabs_column")) {
+			ui.spacer(ui.px(math.round(em * TAB_TOP_ROOM_EM)))
+			ui.next({width = ui.px(strip_w), height = ui.px(h - math.round(em * TAB_TOP_ROOM_EM))}) // (a fill took the column's whole height: the tabs ran 8 px under the toolbar, which hid their feet)
+			if ui.strip("###tabs_strip") { strip_tabs(app, ui.parent_box(), strip_w, w, cg.overlap + extra, &move_from, &move_to, &cg, cc) }
+		}
+	}
+	if move_from >= 0 {
+		// pinned tabs stay among themselves; a tab takes the group of the one whose place it takes (tab_groups.odin)
+		np     := pinned_count(collections.to_slice(&wnd.tabs))
+		mt     := wnd.tabs.data[move_from]
+		move_to = mt.pinned ?clamp(move_to, 0, np - 1): clamp(move_to, np, wnd.tabs.count - 1)
+		if move_to != move_from {
+			if !mt.pinned { mt.group = wnd.tabs.data[move_to].group }
+			tree_detach(collections.to_slice(&wnd.tabs), mt) // tab_tree.odin: moved by hand, out of its tree
+			wnd.current = list_move(collections.to_slice(&wnd.tabs), move_from, move_to, wnd.current)
+			tabs_fix(app, wnd)
+			own.strip.follow_id = wnd.tabs.data[wnd.current].id // no jump of the scroll while dragging
+			request_frames(app, 2)
+		}
+	}
+	tab_sound_frame(app) // tab_sound.odin
+	tab_refresh_after_build(app)
+	any_turning := false
+
+	for t in collections.to_slice(&wnd.tabs) {
+		any_turning ||= tab_busy(t) && spinner_turning(app, t)
+		// (an icon not drawn this frame is still in use: favicon_evict keeps what the tabs show)
+	}
+
+	if any_turning { spinner_wake(app) }
+
+	// "+" right after the strip: after the last tab while they fit, at the strip's end when they scroll
+	if classic {
+		// placed as a tab is, its left foot reaching back under the last tab's right one (`plus_pull`): its room holds
+		// what is right of the strip, the button starts before it
+		ui.next({width = ui.px(plus_w - plus_pull), height = ui.pct(1)})
+		room := ui.build_box({}, "###newtab_room")
+		if ui.parent(room) { add = classic_new_tab_button(app, &cg, cc, h, plus_w, -plus_pull) }
+	} else if machined_on(app) {
+		ui.space(ui.TOOL_GAP)
+		ui.next({width = ui.px(new_w), height = ui.px(ui.dense(em * 2.2)), radius = em * CHROME_BUTTON_RADIUS})
+		add = ui.button("###newtab", icon = lucide.PLUS)
+	} else {
+		// (centred on the tabs, not on the row: below the same room above)
+		ui.space(ui.TOOL_GAP)
+		ui.next({width = ui.px(new_w), height = ui.pct(1), axis = .Y, cross = .Center})
+		if ui.parent(ui.build_box({}, "###newtab_column")) {
+			ui.spacer(ui.px(math.round(em * TAB_TOP_ROOM_EM)))
+			ui.next({width = ui.fill(), height = ui.px(h - math.round(em * TAB_TOP_ROOM_EM)), axis = .X, cross = .Center})
+			if ui.parent(ui.build_box({}, "###newtab_middle")) {
+				ui.next({width = ui.px(new_w), height = ui.px(ui.dense(em * 2.0)), radius = em * CHROME_BUTTON_RADIUS})
+				add = ui.button("###newtab", icon = lucide.PLUS)
+			}
+		}
+	}
+	tip(add, i18n.tr("New tab (Ctrl+T)"))
+	if add.clicked { tab_open_new_after_build(app) }
+	ui.spacer(ui.fill()) // drags the window
+	if integrated && !data.native { _, _ = ui.window_buttons() }
 }
 
 // The tabs in the strip's view (`view`), which scrolls them: positions are along the content, the view's offset is

@@ -1,0 +1,147 @@
+#module media
+
+#import "std:memory"
+#import "std:sync"
+#import "wb:base"
+
+// Half a second at 192 kHz covers the usual output queue. Higher rates keep a shorter history.
+CAPTURE_MAX_FRAMES :: 96_000
+
+Audio_Capture :: struct {
+	references:   Atomic(i32),
+	epoch:        Atomic(u64),
+	playing:      Atomic(bool),
+	gain:         Atomic(u32),
+	listening:    Atomic(bool),
+	max_channels: int,
+
+	mutex:        sync.Mutex, // Only the decoder worker can wait for this lock.
+	buffer_epoch: u64,
+	ring:         []f32,
+	rate, channels, capacity: int,
+	read, write: i64,
+	fraction:    f64,
+}
+
+audio_capture_create :: proc(max_channels: int) -> ^Audio_Capture {
+	capture := memory.new(Audio_Capture, base.process_allocator()) or_else nil
+	if capture == nil do return nil
+	capture.references.store(1, .Relaxed)
+	capture.listening.store(true, .Relaxed)
+	capture.gain.store(transmute(u32) f32(1), .Relaxed)
+	capture.max_channels = max_channels
+	return capture
+}
+
+audio_capture_retain :: proc(capture: ^Audio_Capture) {
+	if capture != nil { _ = capture.references.add(1, .Relaxed) }
+}
+
+audio_capture_release :: proc(capture: ^Audio_Capture) {
+	if capture == nil || capture.references.sub(1, .Acq_Rel) != 1 do return
+	memory.free(capture.ring, base.process_allocator())
+	memory.free(capture, base.process_allocator())
+}
+
+audio_capture_stop_listening :: proc(capture: ^Audio_Capture) {
+	if capture != nil { capture.listening.store(false, .Release) }
+}
+
+@(private)
+audio_capture_reset :: proc(capture: ^Audio_Capture) {
+	if capture == nil do return
+	capture.playing.store(false, .Release)
+	_ = capture.epoch.add(1, .Acq_Rel)
+}
+
+@(private)
+audio_capture_gain :: proc(capture: ^Audio_Capture, gain: f32, muted: bool) {
+	if capture != nil { capture.gain.store(transmute(u32)(muted ?f32(0): gain * gain), .Release) }
+}
+
+// The output accepted [first, end) at its sample rate. Source PCM has not yet been resampled for playback speed.
+// Empty PCM denotes a gap. Use the same interpolation positions as the stereo output.
+audio_capture_write :: proc(capture: ^Audio_Capture, epoch: u64, samples: []f32, channels, rate, first, end: int, speed: f64) {
+	if !capture.listening.load(.Acquire) do return
+	sync.mutex_lock(&capture.mutex)
+	defer sync.mutex_unlock(&capture.mutex)
+	if epoch != capture.epoch.load(.Acquire) do return
+	// An unsupported format cannot leave the last supported format playing.
+	accepted_channels := channels >= 1 && channels <= capture.max_channels && rate > 0 ?channels: 0
+	if epoch != capture.buffer_epoch || rate != capture.rate || accepted_channels != capture.channels {
+		capacity := clamp(rate / 2, AUDIO_RING_MIN_FRAMES, CAPTURE_MAX_FRAMES)
+		size     := capacity * accepted_channels
+		if size != len(capture.ring) {
+			memory.free(capture.ring, base.process_allocator())
+			capture.ring = memory.make_slice(f32, size, base.process_allocator()) or_else nil
+		}
+		capture.buffer_epoch = epoch
+		capture.rate, capture.channels, capture.capacity = rate, accepted_channels, capacity
+		capture.read, capture.write, capture.fraction    = 0, 0, 0
+	}
+	if len(capture.ring) == 0 do return
+	// A refilled ring needs only the most recent frames, even if a decoder returned a large block.
+	start := max(first, end - capture.capacity)
+	if start > first { capture.write += i64(start - first) }
+	source_frames := len(samples) / channels
+
+	for frame in start..<end {
+		at := int(capture.write % i64(capture.capacity)) * channels
+		destination := capture.ring[at:][:channels]
+		if source_frames == 0 {
+			memory.zero_slice(destination)
+		} else if speed == 1 {
+			copy(destination, samples[frame * channels:][:channels])
+		} else {
+			position := f64(frame) * speed
+			left     := min(int(position), source_frames - 1)
+			right    := min(left + 1, source_frames - 1)
+			fraction := f32(position - f64(left))
+
+			for channel in 0..<channels {
+				destination[channel] = samples[left * channels + channel] * (1 - fraction) +
+				samples[right * channels + channel] * fraction
+			}
+		}
+		capture.write += 1
+	}
+
+	oldest := capture.write - i64(capture.capacity)
+	if capture.read < oldest { capture.read, capture.fraction = oldest, 0 }
+}
+
+// Read one planar graph block. The caller treats zero written frames as silence.
+// Inactive playback retains its channel count for a known format and does not advance its read cursor.
+audio_capture_read :: proc(capture: ^Audio_Capture, output: []f32, frames: int, rate: f64) -> (channels, written: int) {
+	if capture == nil || frames <= 0 || !(rate > 0) || !sync.mutex_try_lock(&capture.mutex) do return 0, 0
+	defer sync.mutex_unlock(&capture.mutex)
+	epoch := capture.epoch.load(.Acquire)
+	if epoch != capture.buffer_epoch do return 1, 0
+	channels = capture.channels
+	if channels == 0 do return 1, 0
+	if len(output) / frames < channels do return 0, 0
+	if len(capture.ring) == 0 || !capture.playing.load(.Acquire) do return channels, 0
+	gain := transmute(f32) capture.gain.load(.Acquire)
+	step := f64(capture.rate) / rate
+
+	for written < frames && capture.read < capture.write {
+		left     := int(capture.read % i64(capture.capacity)) * channels
+		right    := int(min(capture.read + 1, capture.write - 1) % i64(capture.capacity)) * channels
+		fraction := f32(capture.fraction)
+		if gain != 0 {
+			for channel in 0..<channels {
+				a, b := capture.ring[left + channel], capture.ring[right + channel]
+				output[channel * frames + written] = (a + (b - a) * fraction) * gain
+			}
+		}
+		position     := capture.fraction + step
+		whole        := i64(position)
+		capture.read += whole
+		capture.fraction = position - f64(whole)
+		written         += 1
+	}
+
+	if gain == 0 || gain != transmute(f32) capture.gain.load(.Acquire) ||
+	epoch != capture.epoch.load(.Acquire) || !capture.playing.load(.Acquire) do return channels, 0
+	return channels, written
+}

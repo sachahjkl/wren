@@ -9,7 +9,7 @@ fmt :: #import "std:format"
 #import "std:memory"
 
 // What the digits of a presentational attribute add up to at most, against overflow: an integer, and a dimension.
-HINT_INT_MAX :: 1 << 30
+HINT_INT\     _MAX :: 1 << 30
 HINT_DIMENSION_MAX :: 1e9
 // The HTML rules for parsing a legacy color value keep the first 128 characters.
 LEGACY_COLOR_MAX_DIGITS :: 128

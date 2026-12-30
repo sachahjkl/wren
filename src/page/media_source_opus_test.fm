@@ -1,0 +1,296 @@
+#+build linux, darwin
+#module page
+
+#import "std:bytes"
+#import "std:math"
+#import "std:memory"
+#import "std:os"
+#import "std:slice"
+#import "std:sync"
+#import "std:testing"
+time :: #import "std:temporal"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:host"
+#import "wb:media"
+
+@(private = "file", default_calling_convention = "c")
+#foreign _ {
+	opus_encoder_create :: proc(rate, channels, application: i32, error: ^i32) -> rawptr ---
+	opus_encode_float :: proc(encoder: rawptr, pcm: [^]f32, frames: i32, packet: [^]u8, capacity: i32) -> i32 ---
+	opus_encoder_destroy :: proc(encoder: rawptr) ---
+}
+
+@(private = "file") MSE_OPUS_RATE :: 48_000
+@(private = "file") MSE_OPUS_CHANNELS :: 2
+@(private = "file") MSE_OPUS_FRAMES :: MSE_OPUS_RATE / 50 // 20 ms per packet, a common Opus frame size.
+@(private = "file") MSE_OPUS_PRE_SKIP :: 312 // Default libopus encoder lookahead at 48 kHz.
+@(private = "file") MSE_TRACK_ID :: 1 // The fixture contains one audio track.
+@(private = "file") MP4_BOX_HEADER :: 8 // 32-bit box size and four-byte type.
+@(private = "file") MSE_TEST_DEADLINE :: 5 * time.Second // Allows slow debug runners for a subsecond fixture.
+
+@(private = "file")
+mse_test_opus_packets :: proc(t: ^testing.T, packets: [][]u8) -> bool {
+	OPUS_APPLICATION_AUDIO :: 2049 // opus_defines.h
+	encoder := opus_encoder_create(MSE_OPUS_RATE, MSE_OPUS_CHANNELS, OPUS_APPLICATION_AUDIO, nil)
+	if !testing.expect(t, encoder != nil) do return false
+	defer opus_encoder_destroy(encoder)
+
+	input: [MSE_OPUS_FRAMES * MSE_OPUS_CHANNELS]f32
+	// Separate tones detect a channel swap. Each whole packet has an integral number of cycles.
+	tones := [MSE_OPUS_CHANNELS]f64 {400, 700}
+	// The RFC 6716 maximum size of one coded Opus frame. The encoder emits one 20 ms frame.
+	packet: [1275]u8
+
+	for frame in 0..<MSE_OPUS_FRAMES {
+		for tone, channel in tones {
+			input[frame * MSE_OPUS_CHANNELS + channel] = f32(0.3 * math.sine(math.Turns(tone * f64(frame) / MSE_OPUS_RATE)))
+		}
+	}
+
+	for &data in packets {
+		length := opus_encode_float(encoder, raw_data(input[:]), MSE_OPUS_FRAMES, raw_data(packet[:]), len(packet))
+		if !testing.expect(t, length > 0) do return false
+		data = slice.clone(packet[:length], context.temp_allocator) or_else nil
+	}
+
+	return true
+}
+
+@(private = "file")
+mse_test_box :: proc(kind: string, words: []u32, children: [][]u8 = nil) -> []u8 {
+	size := MP4_BOX_HEADER + size_of(u32) * len(words)
+
+	for child in children { size += len(child) }
+
+	data   := memory.make_slice(u8, size, context.temp_allocator) or_else nil
+	writer := bytes.Byte_Writer {.data}
+	_       = bytes.write_u32_be(&writer, u32(size))
+	_       = bytes.write_bytes(&writer, transmute([]u8) kind)
+
+	for word in words { _ = bytes.write_u32_be(&writer, word) }
+
+	for child in children { _ = bytes.write_bytes(&writer, child) }
+
+	return data
+}
+
+@(private = "file")
+mse_test_init :: proc(edit: u32) -> (file_type, movie: []u8) {
+	ftyp := mse_test_box("ftyp", nil, {transmute([]u8) "iso6\x00\x00\x00\x00iso6mp41"})
+	// Start at media time 'edit' at normal rate. An open-ended edit suits the fragmented fixture.
+	elst := mse_test_box("elst", {0, 1, 0, edit, 1 << 16})
+	edts := mse_test_box("edts", nil, {elst})
+	// OpusSpecificBox version 0, stereo, pre-skip, input rate, zero gain, mapping family 0.
+	dops := [11]u8 {0, MSE_OPUS_CHANNELS, u8(MSE_OPUS_PRE_SKIP >> 8), u8(MSE_OPUS_PRE_SKIP & 255),
+		0, 0, u8(MSE_OPUS_RATE >> 8), u8(MSE_OPUS_RATE & 255), 0, 0, 0}
+	opus := mse_test_box("Opus", {0, 1, 0, 0, MSE_OPUS_CHANNELS << 16 | 16, 0, MSE_OPUS_RATE << 16},
+		{mse_test_box("dOps", nil, {dops[:]})})
+	stsd := mse_test_box("stsd", {0, 1}, {opus})
+	stbl := mse_test_box("stbl", nil, {stsd, mse_test_box("stts", {0, 0}), mse_test_box("stsc", {0, 0}),
+			mse_test_box("stsz", {0, 0, 0}), mse_test_box("stco", {0, 0})})
+	url  := mse_test_box("url ", {1}) // Self-contained media data.
+	dinf := mse_test_box("dinf", nil, {mse_test_box("dref", {0, 1}, {url})})
+	minf := mse_test_box("minf", nil, {mse_test_box("smhd", {0, 0}), dinf, stbl})
+	mdhd := mse_test_box("mdhd", {0, 0, 0, MSE_OPUS_RATE, 0, 0x55c40000}) // Packed "und" language.
+	hdlr := mse_test_box("hdlr", {0, 0}, {transmute([]u8) "soun\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"})
+	mdia := mse_test_box("mdia", nil, {mdhd, hdlr, minf})
+	UNITY :: 1 << 16 // 16.16 matrix identity and playback rate.
+	MATRIX_UNITY :: 1 << 30 // 2.30 homogeneous coordinate of an identity matrix.
+	FULL_VOLUME :: 1 << 24 // Unit volume in 8.8 format, in the high half of the box word.
+	TRACK_ENABLED_IN_MOVIE :: 3 // tkhd flags: enabled and in the movie.
+	tkhd := mse_test_box("tkhd", {TRACK_ENABLED_IN_MOVIE, 0, 0, MSE_TRACK_ID, 0, 0, 0, 0, 0, FULL_VOLUME,
+			UNITY, 0, 0, 0, UNITY, 0, 0, 0, MATRIX_UNITY, 0, 0})
+	trak := mse_test_box("trak", nil, {tkhd, edts, mdia})
+	mvhd := mse_test_box("mvhd", {0, 0, 0, MSE_OPUS_RATE, 0, UNITY, FULL_VOLUME, 0, 0,
+			UNITY, 0, 0, 0, UNITY, 0, 0, 0, MATRIX_UNITY, 0, 0, 0, 0, 0, 0, MSE_TRACK_ID + 1})
+	trex := mse_test_box("trex", {0, MSE_TRACK_ID, 1, MSE_OPUS_FRAMES, 0, 0})
+	return ftyp, mse_test_box("moov", nil, {mvhd, trak, mse_test_box("mvex", nil, {trex})})
+}
+
+@(private = "file")
+mse_test_fragment :: proc(sequence, decode_time: u32, packets: [][]u8) -> (header, data: []u8) {
+	mfhd := mse_test_box("mfhd", {0, sequence})
+	DEFAULT_BASE_IS_MOOF :: 0x020000 // tfhd flag: data offsets are relative to this moof.
+	tfhd := mse_test_box("tfhd", {DEFAULT_BASE_IS_MOOF, MSE_TRACK_ID})
+	tfdt := mse_test_box("tfdt", {0, decode_time})
+	// trun carries a data offset and one size per packet. trex supplies the duration.
+	words := memory.make_slice(u32, 3 + len(packets), context.temp_allocator) or_else nil
+	DATA_OFFSET_AND_SIZES :: 0x0201
+	words[0], words[1] = DATA_OFFSET_AND_SIZES, u32(len(packets))
+
+	for packet, index in packets { words[3 + index] = u32(len(packet)) }
+
+	trun_size := MP4_BOX_HEADER + size_of(u32) * len(words)
+	words[2]   = u32(3 * MP4_BOX_HEADER + len(mfhd) + len(tfhd) + len(tfdt) + trun_size) // moof, traf and mdat headers.
+	trun      := mse_test_box("trun", words)
+	traf      := mse_test_box("traf", nil, {tfhd, tfdt, trun})
+	return mse_test_box("moof", nil, {mfhd, traf}), mse_test_box("mdat", nil, packets)
+}
+
+@(private = "file")
+mse_test_append :: proc(t: ^testing.T, call: ^Call, buffer: Api_SourceBuffer, data: []u8) -> bool {
+	if !testing.expect_value(t, api_host_source_buffer_append_buffer(call, buffer, data), Api_Error.None) do return false
+	// Append runs in a posted page task. Give that task and its events two loop turns.
+	_ = host.loop_drain(call.page.loop, 2)
+	return testing.expect(t, !buffer.data.updating && buffer.data.ms.state == .Open, "append must finish without a decode error")
+}
+
+@(private = "file")
+mse_test_wait_player :: proc(player: ^media.Player, running: bool) -> bool {
+	RECHECK :: time.Millisecond // The player does not broadcast for every audio state change.
+	start := time.monotonic_now()
+	sync.mutex_lock(&player.mu)
+	defer sync.mutex_unlock(&player.mu)
+
+	for player.error == .None {
+		if running ?player.a_running: player.a_done_gen == player.seek_gen && player.a_eos do return true
+		left := MSE_TEST_DEADLINE - time.monotonic_since(start)
+		if left <= 0 do break
+		_ = sync.cond_wait_with_timeout(&player.cv, &player.mu, min(left, RECHECK))
+	}
+
+	return false
+}
+
+@(private = "file")
+mse_test_pcm :: proc(t: ^testing.T, player: ^media.Player, capture: ^media.Audio_Capture, track: media.Track,
+	packets: [][]u8, stream_start: bool, skip: int, expected_time: media.Time) -> bool {
+	if !testing.expect(t, mse_test_wait_player(player, false), media.player_debug(player)) do return false
+	sync.mutex_lock(&player.mu)
+	first_time := player.a_base
+	sync.mutex_unlock(&player.mu)
+	if !testing.expect_value(t, first_time, expected_time) do return false
+	media.player_play(player)
+	media.player_tick(player)
+	if !testing.expect(t, mse_test_wait_player(player, true), media.player_debug(player)) do return false
+	defer media.player_pause(player)
+	// Compare half a packet. Two tones distinguish the channels and a one-sample time shift.
+	COMPARE_FRAMES :: MSE_OPUS_FRAMES / 2
+	output: [COMPARE_FRAMES * MSE_OPUS_CHANNELS]f32
+	channels, read := media.audio_capture_read(capture, output, COMPARE_FRAMES, MSE_OPUS_RATE)
+	if !testing.expect_value(t, channels, MSE_OPUS_CHANNELS) || !testing.expect_value(t, read, COMPARE_FRAMES) do return false
+
+	decoder := media.backend_audio_decoder(track, stream_start)
+	if !testing.expect(t, decoder != nil) do return false
+	defer decoder.destroy(decoder)
+	block: media.Audio_Block
+	defer media.audio_block_destroy(&block)
+
+	for packet in packets {
+		media.audio_block_destroy(&block)
+		block   = {}
+		sample := media.Sample {data = packet}
+		if !testing.expect(t, decoder.push(decoder, &sample)) do return false
+		if !testing.expect_value(t, decoder.pull(decoder, &block), media.Pull_Result.Frame) do return false
+	}
+
+	if !testing.expect(t, block.frames >= skip + COMPARE_FRAMES) do return false
+
+	for channel in 0..<MSE_OPUS_CHANNELS {
+		for frame in 0..<COMPARE_FRAMES {
+			if output[channel * COMPARE_FRAMES + frame] != block.samples[(skip + frame) * MSE_OPUS_CHANNELS + channel] {
+				testing.fail_now(t, "MSE capture differs from the reference channel or sample position")
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+@(private = "file")
+mse_test_negative_origin :: proc(t: ^testing.T, hidden_packets: u32) {
+	test_pages(t)
+	_ctx := context; _ctx.allocator = os.heap_allocator(); context = _ctx
+	// Eight 20 ms packets fit in one audio queue and let a later seek start well after stream start.
+	PACKET_COUNT :: 8
+	packets: [PACKET_COUNT][]u8
+	if !mse_test_opus_packets(t, packets) do return
+
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	settings := settings_default()
+	defer settings_destroy(&settings)
+	scope := base.scope_make("MP4 Opus MSE")
+	defer {
+		base.scope_close(scope)
+		testing.expect(t, media.players_settle(MSE_TEST_DEADLINE))
+		_ = host.loop_drain(&loop, 2)
+	}
+	pg   := page_create(&loop, nil, &settings, scope, "about:blank")
+	call := Call {page = pg, caller = pg}
+	node := dom.create_element(pg.doc, "audio")
+	el   := media_element(pg, node)
+	source_handle, source_error := api_host_media_source_create(&call)
+	if !testing.expect_value(t, source_error, Api_Error.None) do return
+	source := Api_MediaSource {data = (^Media_Source_Object)(object_data(pg, source_handle, &media_source_vt))}
+	ms_attach(el, source.data)
+	buffer_handle, buffer_error := api_host_media_source_add_source_buffer(&call, source, "audio/mp4; codecs=\"opus\"")
+	if !testing.expect_value(t, buffer_error, Api_Error.None) do return
+	buffer := Api_SourceBuffer {data = (^Source_Buffer_Object)(object_data(pg, buffer_handle, &source_buffer_vt))}
+
+	edit := hidden_packets * MSE_OPUS_FRAMES + MSE_OPUS_PRE_SKIP
+	file_type, movie := mse_test_init(edit)
+	if !mse_test_append(t, &call, buffer, file_type) || !mse_test_append(t, &call, buffer, movie) do return
+	if !testing.expect(t, buffer.data.init_received && el.player != nil) do return
+	capture := media.audio_capture_create(MSE_OPUS_CHANNELS)
+	defer media.audio_capture_release(capture)
+	media.player_set_capture(el.player, capture)
+	if hidden_packets > 0 {
+		header, data := mse_test_fragment(1, 0, packets[:hidden_packets])
+		if !mse_test_append(t, &call, buffer, header) || !mse_test_append(t, &call, buffer, data) do return
+		if !testing.expect_value(t, len(sb_ranges(buffer.data)), 0) do return
+	}
+	header, data := mse_test_fragment(hidden_packets + 1, hidden_packets * MSE_OPUS_FRAMES, packets[hidden_packets:])
+	if !mse_test_append(t, &call, buffer, header) || !mse_test_append(t, &call, buffer, data) do return
+
+	ranges := sb_ranges(buffer.data)
+	if !testing.expect_value(t, len(ranges), 1) do return
+	expected_end := media.time_seconds(media.time_from_ticks(PACKET_COUNT * MSE_OPUS_FRAMES - i64(edit), MSE_OPUS_RATE))
+	if !testing.expect_value(t, ranges[0], [2]f64 { 0, expected_end }) do return
+	origin        := -media.time_from_ticks(i64(edit), MSE_OPUS_RATE)
+	packet, found := media.store_get_from(buffer.data.astore, min(media.Time))
+	if !testing.expect(t, found) do return
+	defer media.coded_release(&packet)
+	if !testing.expect_value(t, packet.pts, origin) || !testing.expect(t, .Stream_Start in packet.flags) do return
+	if !testing.expect_value(t, api_host_media_source_end_of_stream(&call, source, ""), Api_Error.None) do return
+
+	track := buffer.data.ainfo
+	skip  := hidden_packets > 0 ?MSE_OPUS_PRE_SKIP: 0
+	if !mse_test_pcm(t, el.player, capture, track, packets[:hidden_packets + 1], true, skip, 0) do return
+	// Sixty samples gives a subpacket seek and keeps the reference inside the first audible packet.
+	SEEK_FRAMES :: 60
+	media_seek(el, f64(SEEK_FRAMES) / MSE_OPUS_RATE)
+	seek_time := media.time_from_ticks(SEEK_FRAMES, MSE_OPUS_RATE)
+	if !mse_test_pcm(t, el.player, capture, track, packets[:hidden_packets + 1], true, skip + SEEK_FRAMES, seek_time) do return
+
+	// The 80 ms seek lead is four packets. A seek at packet six starts from packet two, without pre-skip.
+	MIDDLE_PACKET :: 6
+	LEAD_PACKETS :: 4
+	target := origin + media.time_from_ticks(MIDDLE_PACKET * MSE_OPUS_FRAMES, MSE_OPUS_RATE)
+	media_seek(el, media.time_seconds(target))
+	if !mse_test_pcm(t, el.player, capture, track, packets[MIDDLE_PACKET - LEAD_PACKETS:MIDDLE_PACKET + 1], false, 0, target) do return
+
+	// Removing from zero must remove the coded stream start, even though its PTS is negative.
+	end_of_first := media.time_seconds(origin + media.time_from_ticks(i64(hidden_packets + 1) * MSE_OPUS_FRAMES, MSE_OPUS_RATE))
+	if !testing.expect_value(t, api_host_source_buffer_remove(&call, buffer, 0, end_of_first), Api_Error.None) do return
+	_         = host.loop_drain(&loop, 2)
+	next, ok := media.store_get_from(buffer.data.astore, min(media.Time))
+	if !testing.expect(t, ok) do return
+	defer media.coded_release(&next)
+	testing.expect(t, next.pts > 0 && .Stream_Start not_in next.flags)
+}
+
+@(test)
+media_source_mp4_opus_straddling_start_and_seek :: proc(t: ^testing.T) {
+	if !media.audio_output_silenced() do return
+	mse_test_negative_origin(t, 0)
+}
+
+@(test)
+media_source_mp4_opus_split_preroll_and_seek :: proc(t: ^testing.T) {
+	if !media.audio_output_silenced() do return
+	mse_test_negative_origin(t, 1)
+}

@@ -25,6 +25,8 @@ tkbase :: #import "trame:base"
 		"system:libucrt.lib",
 		"system:libvcruntime.lib",
 	}
+} else #if target.OS == .Darwin {
+	wren_native :: #foreign "../../build/native/darwin-arm64/libwren_native.a"
 } else {
 	// wrentool build native (cargo for this system)
 	wren_native :: #foreign { "../../build/native-linux/libwren_native.a", "system:fontconfig", "system:opus", "system:asound", "system:dl", "system:pthread", "system:m" }

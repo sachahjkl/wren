@@ -249,7 +249,7 @@ stamp_latest_version :: proc(path, version: string) {
 }
 
 // The address of a release's file begins so; what follows is "v<version>/wren-<version>-<system>" (.github/workflows/release.yml).
-DOWNLOAD_PREFIX :: REPO_URL + "/releases/download/v"
+DOWNLOAD\    _PREFIX :: REPO_URL + "/releases/download/v"
 DOWNLOAD_FILE_PREFIX :: "/wren-"
 
 // `page` with each link to a release's file (DOWNLOAD_PREFIX) made a link to that file of `version`: the download starts at once,

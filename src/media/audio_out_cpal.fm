@@ -2,17 +2,14 @@
 #module media
 
 // The audio output by cpal (native/media src/aout.rs): the default device, stereo float at the media's rate, a ring the
-// player writes into and a device thread that pulls from it and counts audible frames. The counterpart of
-// wasapi_windows.odin. On a machine with no device (a server, a CI runner), wm_aout_open fails and backend_linux.odin
-// falls back to the null output.
+// player writes into and a device thread that pulls from it and counts audible frames. The built-in backend uses
+// the null output if the host offers no usable device.
 
 #import "wb:base"
 #import "std:memory"
 
-wren_native_media :: #foreign { "../../build/native-linux/libwren_native.a", "system:fontconfig", "system:opus", "system:asound", "system:dl", "system:pthread", "system:m" }
-
 @(private, default_calling_convention = "c")
-#foreign wren_native_media {
+#foreign _ {
 	wm_aout_open :: proc(rate: u32, out: ^rawptr) -> i32 ---
 	wm_aout_write :: proc(o: rawptr, samples: [^]f32, len: uint) -> i32 ---
 	wm_aout_room :: proc(o: rawptr) -> i32 ---
@@ -33,9 +30,13 @@ Cpal_Audio :: struct {
 }
 
 cpal_audio_open :: proc(rate: int) -> ^Audio_Output {
+	c := (memory.new(Cpal_Audio, base.process_allocator()) or_else nil)
+	if c == nil do return nil
 	ctx: rawptr
-	if wm_aout_open(u32(rate), &ctx) != 0 || ctx == nil do return nil
-	c    := (memory.new(Cpal_Audio, base.process_allocator()) or_else nil)
+	if wm_aout_open(u32(rate), &ctx) != 0 || ctx == nil {
+		memory.free(c, base.process_allocator())
+		return nil
+	}
 	c.ctx = ctx
 	o    := &c.out
 	o.impl, o.rate = c, rate

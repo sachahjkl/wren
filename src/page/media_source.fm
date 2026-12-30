@@ -25,6 +25,7 @@ fmt :: #import "std:format"
 #import "std:math"
 mem :: #import "std:memory"
 #import "std:strings"
+time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:dom"
 #import "wb:media"
@@ -99,8 +100,10 @@ Source_Buffer_Object :: struct {
 	op_gen:    u32, // bumps when an operation is aborted: its task does nothing
 	group_end: f64, // sequence mode: where the next group of frames starts
 	seq_first: bool,
-	parse_error:   bool,
-	init_duration: f64,
+	parse_error:       bool,
+	opus_prefix:       collections.Array(media.Sample), // uncommitted packets before presentation time zero
+	opus_prefix_bytes: int,
+	init_duration:     f64,
 	rid:    u32, // a worker's MediaSource: the id both sides know the buffer by
 	ranges: collections.Array([2]f64), // the worker's mirror of what the page's buffer holds (buffered)
 	// ManagedSourceBuffer (media_managed.odin): the ranges last reported, to diff for bufferedchange
@@ -169,6 +172,7 @@ ms_free :: proc(ms: ^Media_Source_Object, release_children: bool) {
 
 @(private)
 sb_free_resources :: proc(sb: ^Source_Buffer_Object) {
+	sb_discard_opus_prefix(sb)
 	if sb.mp4 != nil { media.mp4_destroy(sb.mp4); mem.free_ptr(sb.mp4, context.allocator); sb.mp4 = nil }
 	if sb.webm != nil { media.webm_destroy(sb.webm); mem.free_ptr(sb.webm, context.allocator); sb.webm = nil }
 	media.store_release(sb.vstore); media.store_release(sb.astore)
@@ -384,7 +388,7 @@ ms_set_duration :: proc(ms: ^Media_Source_Object, value: f64) {
 	if !math.is_nan(value) && (math.is_nan(ms.duration) || value < ms.duration) {
 		for sb in collections.array_to_slice(&ms.buffers) {
 			if sb.vstore != nil { media.store_remove(sb.vstore, media.seconds_time(value), media.Time(max(i64))) }
-			if sb.astore != nil { media.store_remove(sb.astore, media.seconds_time(value), media.Time(max(i64))) }
+			sb_remove_audio(sb, media.seconds_time(value), max(media.Time))
 		}
 	}
 	ms.duration = value
@@ -431,6 +435,7 @@ api_host_media_source_add_source_buffer :: proc(c: ^Call, source: Api_MediaSourc
 
 @(private)
 sb_new_parser :: proc(sb: ^Source_Buffer_Object) {
+	sb_discard_opus_prefix(sb)
 	if sb.mp4 != nil { media.mp4_destroy(sb.mp4); mem.free_ptr(sb.mp4, context.allocator); sb.mp4 = nil }
 	if sb.webm != nil { media.webm_destroy(sb.webm); mem.free_ptr(sb.webm, context.allocator); sb.webm = nil }
 	sink := media.Demux_Sink {user = sb, tracks = sb_sink_tracks, sample = sb_sink_sample}
@@ -512,7 +517,10 @@ api_host_media_source_end_of_stream :: proc(c: ^Call, source: Api_MediaSource, e
 ms_end_of_stream :: proc(ms: ^Media_Source_Object, error: string) {
 	p       := ms.page
 	ms.state = .Ended
-	el      := ms_element(ms)
+
+	for sb in collections.array_to_slice(&ms.buffers) { sb_discard_opus_prefix(sb) }
+
+	el := ms_element(ms)
 	if error == "network" || error == "decode" {
 		if el != nil { media_error(el, error == "network" ?MEDIA_ERR_NETWORK: MEDIA_ERR_DECODE, "the media source ended with an error") }
 	} else {
@@ -753,6 +761,7 @@ api_host_source_buffer_set_mode :: proc(c: ^Call, b: Api_SourceBuffer, mode: str
 	if e := sb_check_idle(c, sb); e != .None { return e }
 	m := mode == "sequence" ?Append_Mode.Sequence: Append_Mode.Segments
 	ms_reopen(sb.ms)
+	sb_discard_opus_prefix(sb)
 	if m == .Sequence && sb.mode != .Sequence { sb.group_end = sb_highest_end(sb) }
 	sb.mode      = m
 	sb.seq_first = true
@@ -812,6 +821,7 @@ api_host_source_buffer_set_timestamp_offset :: proc(c: ^Call, b: Api_SourceBuffe
 	sb := b.data
 	if e := sb_check_idle(c, sb); e != .None { return e }
 	ms_reopen(sb.ms)
+	if value != sb.ts_offset { sb_discard_opus_prefix(sb) }
 	sb.ts_offset = value
 	if mse_proxy(sb.ms) { mse_command(sb.ms, .Ts_Offset, sb.rid, value) }
 	return .None
@@ -825,6 +835,7 @@ api_host_source_buffer_set_append_window_start :: proc(c: ^Call, b: Api_SourceBu
 	sb := b.data
 	if e := sb_check_idle(c, sb); e != .None { return e }
 	if math.is_nan(value) || value < 0 || value >= sb.win_end { return fail(c, .Type, "The value provided is outside the range [0, appendWindowEnd).") }
+	if value != sb.win_start { sb_discard_opus_prefix(sb) }
 	sb.win_start = value
 	if mse_proxy(sb.ms) { mse_command(sb.ms, .Window, sb.rid, sb.win_start, sb.win_end) }
 	return .None
@@ -850,10 +861,15 @@ sb_budget :: proc(sb: ^Source_Buffer_Object) -> int {
 sb_make_room :: proc(sb: ^Source_Buffer_Object, need: int) -> bool {
 	st    := &sb.page.settings.media
 	limit := sb_budget(sb)
-	used  := 0
+	used  := sb.opus_prefix_bytes
 	if sb.vstore != nil { used += media.store_bytes(sb.vstore) }
 	if sb.astore != nil { used += media.store_bytes(sb.astore) }
 	if used + need <= limit do return true
+	if sb.opus_prefix_bytes > 0 {
+		used -= sb.opus_prefix_bytes
+		sb_discard_opus_prefix(sb)
+		if used + need <= limit do return true
+	}
 	pos: f64
 	if el := ms_element(sb.ms); el != nil && el.player != nil { pos = media.time_seconds(media.player_time(el.player)) } else if el != nil { pos = el.position }
 	// behind the position first
@@ -940,6 +956,7 @@ api_host_source_buffer_abort :: proc(c: ^Call, b: Api_SourceBuffer) -> Api_Error
 		mse_fire(sb.page, sb.self, "updateend")
 	}
 	// the parser starts again at a segment boundary, the append window goes back to its defaults
+	sb_discard_opus_prefix(sb)
 	if sb.mp4 != nil { media.mp4_reset_parser(sb.mp4) }
 	if sb.webm != nil { media.webm_reset_parser(sb.webm) }
 	sb.win_start, sb.win_end = 0, math.inf_f64(1)
@@ -996,6 +1013,7 @@ sb_run :: proc(sb: ^Source_Buffer_Object) {
 		if err != .None || sb.parse_error {
 			ok = false
 			sb.parse_error = false
+			sb_discard_opus_prefix(sb)
 			if sb.mp4 != nil { media.mp4_reset_parser(sb.mp4) }
 			if sb.webm != nil { media.webm_reset_parser(sb.webm) }
 		}
@@ -1005,7 +1023,7 @@ sb_run :: proc(sb: ^Source_Buffer_Object) {
 		a := media.seconds_time(sb.op_range[0])
 		b := math.is_inf(sb.op_range[1]) ?media.Time(max(i64)): media.seconds_time(sb.op_range[1])
 		if sb.vstore != nil { media.store_remove(sb.vstore, a, b) }
-		if sb.astore != nil { media.store_remove(sb.astore, a, b) }
+		sb_remove_audio(sb, a, b)
 	case .None:
 	}
 	sb.op       = .None
@@ -1034,6 +1052,7 @@ sb_run :: proc(sb: ^Source_Buffer_Object) {
 @(private)
 sb_sink_tracks :: proc(user: rawptr, tracks: []media.Track, duration: media.Time) {
 	sb := (^Source_Buffer_Object)(user)
+	sb_discard_opus_prefix(sb)
 	p  := sb.page
 	st := p.settings.media
 	if sb.ms == nil do return
@@ -1098,23 +1117,122 @@ sb_sink_sample :: proc(user: rawptr, track: int, s: media.Sample) {
 		media.sample_destroy(&smp)
 		return
 	}
+	mp4_opus := store == sb.astore && !sb.is_webm && sb.ainfo.codec == .Opus
+	if mp4_opus && (s.duration <= 0 || len(s.data) == 0 || s.pts == media.TIME_NONE || s.dts == media.TIME_NONE) {
+		sb_discard_opus_prefix(sb)
+		media.sample_destroy(&smp)
+		return
+	}
 	if sb.mode == .Sequence && sb.seq_first {
 		sb.ts_offset = sb.group_end - media.time_seconds(smp.pts)
 		sb.seq_first = false
 	}
-	off        := media.seconds_time(sb.ts_offset)
-	smp.pts    += off
-	smp.dts    += off
+	offset_limit := media.time_seconds(max(media.Time))
+	if mp4_opus && (math.is_nan(sb.ts_offset) || sb.ts_offset <= -offset_limit || sb.ts_offset >= offset_limit) {
+		sb_discard_opus_prefix(sb)
+		media.sample_destroy(&smp)
+		return
+	}
+	off := media.seconds_time(sb.ts_offset)
+	if mp4_opus {
+		smp.pts = media.Time(time.duration_add_saturating(time.Duration(s.pts), time.Duration(off)))
+		smp.dts = media.Time(time.duration_add_saturating(time.Duration(s.dts), time.Duration(off)))
+		if smp.pts == media.TIME_NONE || smp.pts > max(media.Time) - smp.duration ||
+		smp.dts == media.TIME_NONE || smp.dts == max(media.Time) {
+			sb_discard_opus_prefix(sb)
+			media.sample_destroy(&smp)
+			return
+		}
+	} else {
+		smp.pts += off
+		smp.dts += off
+	}
 	smp.config += sb.config_base
 	start, end := media.time_seconds(smp.pts), media.time_seconds(smp.pts + smp.duration)
+	if mp4_opus && sb_accept_opus_prefix(sb, smp) {
+		if sb.mode == .Sequence && end > 0 { sb.group_end = max(sb.group_end, end) }
+		return
+	}
 	// the append window: frames outside it are dropped
 	if start < sb.win_start || end > sb.win_end {
 		media.sample_destroy(&smp)
 		return
 	}
-	media.store_replace_overlap(store, smp.pts, smp.dts, smp.pts + max(smp.duration, 1), .Keyframe in smp.flags)
+	// Replacing audio at zero also replaces any lead-in kept by a previous configuration.
+	replace_from := store == sb.astore && smp.pts == 0 ?min(media.Time): smp.pts
+	media.store_replace_overlap(store, replace_from, smp.dts, smp.pts + max(smp.duration, 1), .Keyframe in smp.flags)
 	media.store_append(store, smp)
 	if sb.mode == .Sequence { sb.group_end = max(sb.group_end, end) }
+}
+
+@(private)
+sb_discard_opus_prefix :: proc(sb: ^Source_Buffer_Object) {
+	for &packet in collections.to_slice(&sb.opus_prefix) { media.sample_destroy(&packet) }
+
+	collections.destroy(&sb.opus_prefix)
+	sb.opus_prefix_bytes = 0
+}
+
+@(private)
+sb_remove_audio :: proc(sb: ^Source_Buffer_Object, start, end: media.Time) {
+	sb_discard_opus_prefix(sb)
+	if sb.astore == nil do return
+	// A negative coded PTS can still cover audible samples from zero.
+	from := start == 0 && end > 0 ?min(media.Time): start
+	_     = media.store_remove(sb.astore, from, end)
+}
+
+@(private)
+sb_accept_opus_prefix :: proc(sb: ^Source_Buffer_Object, sample: media.Sample) -> bool {
+	if .Stream_Start in sample.flags { sb_discard_opus_prefix(sb) }
+	prefix := &sb.opus_prefix
+	if prefix.count == 0 && (sample.pts >= 0 || .Stream_Start not_in sample.flags) do return false
+	// The shortest legal Opus frame bounds the number of packets retained in the prefix.
+	MIN_PACKET :: media.Time(2_500_000)
+	MAX_PACKET :: media.Time(120_000_000) // The Opus packet limit.
+	OPUS_RATE :: 48_000 // Opus pre-skip units, even if the original input rate differs.
+	SEEK_LEAD :: media.Time(80_000_000) // The Opus seek preroll requirement.
+	lead_limit := media.time_from_ticks(i64(max(u16)), OPUS_RATE) + SEEK_LEAD
+	end        := sample.pts + sample.duration
+	if sb.win_start != 0 || sample.pts != sample.dts || sample.pts < -lead_limit ||
+	sample.duration < MIN_PACKET || sample.duration > MAX_PACKET || media.time_seconds(end) > sb.win_end {
+		sb_discard_opus_prefix(sb)
+		return false
+	}
+	if prefix.count > 0 {
+		last := &prefix.data[prefix.count - 1]
+		if sample.config != last.config || sample.pts != last.pts + last.duration {
+			sb_discard_opus_prefix(sb)
+			return false
+		}
+	}
+	if end <= 0 {
+		if len(sample.data) > sb_budget(sb) - sb.opus_prefix_bytes {
+			sb_discard_opus_prefix(sb)
+			return false
+		}
+		if prefix.count == 0 { prefix.allocator = base.process_allocator() }
+		next := sample
+		if prefix.count > 0 { next.flags -= { .Keyframe } }
+		if collections.append(prefix, next) != .None {
+			sb_discard_opus_prefix(sb)
+			return false
+		}
+		sb.opus_prefix_bytes += len(next.data)
+		return true
+	}
+
+	// Only the true stream start is a seek entry until after the first audible packet.
+	_ = media.store_replace_overlap(sb.astore, min(media.Time), sample.dts, end, true)
+
+	for packet in collections.to_slice(prefix) { media.store_append(sb.astore, packet) }
+
+	first_audible := sample
+	if prefix.count > 0 { first_audible.flags -= { .Keyframe } }
+	media.store_append(sb.astore, first_audible)
+	collections.destroy(prefix)
+	sb.opus_prefix_bytes = 0
+	return true
 }
 
 // element.buffered, played, seekable as (start, end) pairs of f64 (little endian).

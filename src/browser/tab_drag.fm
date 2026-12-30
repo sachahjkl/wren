@@ -20,6 +20,7 @@
 // own, which is all window_drop_slot needs), and a drop anywhere else opens it in a new window that the compositor places.
 
 fmt :: #import "std:format"
+#import "base:target"
 #import "std:math"
 #import "std:text/strconv"
 #import "std:strings"
@@ -571,7 +572,7 @@ tab_drag_system :: proc(app: ^App, src: ^Browser_Window, t: ^Tab) {
 		target := Target {id = w.id, enabled = platform.drop_target_enabled(w.win)}
 		target.handler, target.user = platform.drop_sync_get(w.win)
 		_ = collections.append(&targets, target)
-		if !target.enabled { platform.drop_target_enable(w.win, true) }
+		if !target.enabled { dnd_target_enable(w.win) }
 		platform.drop_sync_set(w.win, tab_drop_sync, app)
 	}
 
@@ -653,11 +654,15 @@ tab_drop_sync :: proc(user: rawptr, win: ^platform.Window, ev: platform.Event) -
 // App.tab_drop_span), and then it is that drag's: its Drop puts the tab on the window's tabs, or elsewhere in a new
 // window. The others of it (enter, over, leave) are no page's: they go nowhere. (dnd_shell.odin's dnd_events asks.)
 tab_drop_queued :: proc(app: ^App, ev: platform.Event) -> bool {
-	if !tab_drop_in_span(app.tab_drop_span, ev.stamp) do return false
+	if ev.drop_offer == 0 || !tab_drop_in_span(app.tab_drop_span, ev.stamp) do return false
+	w := active_window(app)
+	#if target.OS == .Darwin {
+		if platform.drop_has_files(w.win, ev.drop_offer) do return false
+	}
+	if ev.kind == .Drop_Leave { platform.drop_data_release(w.win, ev.drop_offer) }
 	if ev.kind != .Drop do return true
-	w      := active_window(app)
-	id, ok := tab_drag_id_of(platform.drop_data(w.win))
-	platform.drop_data_release(w.win)
+	id, ok := tab_drag_id_of(platform.drop_data(w.win, ev.drop_offer))
+	platform.drop_data_release(w.win, ev.drop_offer)
 	t := ok ?tab_by_id(app, id): nil
 	if t == nil do return true
 	if slot, on_bar := tab_drop_at(w, ev.pos, t); on_bar {

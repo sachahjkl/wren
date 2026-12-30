@@ -5,8 +5,8 @@
 // The entities of the XHTML 1.0 DTDs, which browsers know without fetching them when a document declares one of those
 // public identifiers (HTML Standard §13.2 "XML parsing": `&nbsp;` in an XHTML document is not an error).
 
-XHTML_PUBLIC_PREFIX :: "-//W3C//DTD XHTML"
-MATHML_PUBLIC_PREFIX :: "-//W3C//DTD MathML"
+XHTML_PUBLIC\  _PREFIX :: "-//W3C//DTD XHTML"
+MATHML_PUBLIC\ _PREFIX :: "-//W3C//DTD MathML"
 
 @(private)
 Xhtml_Entity :: struct { name: string, code: rune }

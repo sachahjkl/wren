@@ -124,7 +124,7 @@ Runtime_Settings :: struct {
 	memory_reservation:   i64,
 	memory_guard:         i64,
 	features: Features,
-	cache_memory_bytes:   i64,
+	cache_memory\ _bytes: i64,
 	cache_disk_max_bytes: i64,
 	cache_dir:         string, // owned; "" = no disk cache
 	test_shared_cache: bool, // may use the disk cache of a test run instead (configure)

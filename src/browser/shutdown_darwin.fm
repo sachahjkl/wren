@@ -1,0 +1,35 @@
+#+build darwin
+#module browser
+
+#import "std:memory"
+#import "std:os"
+#import "trame:platform"
+#import "wb:host"
+
+#foreign {
+	pthread_main_np :: proc "c" () -> i32 ---
+}
+
+@(private)
+browser_shutdown_darwin :: proc(name: string, work: host.Task_Proc, data: rawptr, force_milliseconds: int) -> bool {
+	// Headless harnesses can run on a worker. None of their shutdown work owns AppKit state.
+	if pthread_main_np() == 0 do return host.thread_call(work, data, name)
+
+	Work :: struct {
+		run:   host.Task_Proc,
+		data:  rawptr,
+		owner: Context,
+	}
+	job := Work {work, data, context}
+	// Even without a configured whole-process timeout, an AppKit handoff must have a deadline.
+	bound := browser_shutdown_bound(force_milliseconds)
+	return platform.run_shutdown(proc(data: rawptr) {
+			job  := (^Work)(data)
+			temp := memory.growing_arena_make(os.page_allocator())
+			defer memory.destroy(&temp)
+			worker_context := job.owner
+			worker_context.temp_allocator = memory.allocator(&temp)
+			context = worker_context
+			job.run(job.data)
+		}, &job, bound)
+}

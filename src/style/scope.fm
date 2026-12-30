@@ -43,9 +43,9 @@ Rule_Set :: struct {
 	state_entries: collections.Array(Entry), // entries that depend on some state
 	state_uses_has: bool, // a state-dependent :has() exists: its effect cannot be scoped
 	inv: Inv_Index, // what DOM mutations reach (invalidation.odin), built on demand
-	host_entries:      collections.Array(Entry), // subject compound with :host: matched against the host
+	host\  _entries:   collections.Array(Entry), // subject compound with :host: matched against the host
 	slotted_entries:   collections.Array(Entry), // ::slotted()
-	part_entries:      collections.Array(Entry), // ::part()
+	part\  _entries:   collections.Array(Entry), // ::part()
 	uses_host_context: bool,
 	conditional:       bool, // has conditional rules (media, a sheet's media list)
 	kf_refs:   collections.Array(Keyframes_Ref),

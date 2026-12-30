@@ -1,0 +1,80 @@
+#+build darwin, linux, windows
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:testing"
+#import "trame:instance"
+#import "wb:base"
+#import "wb:fetch"
+#import "wb:host"
+#import "wb:testenv/fixture"
+
+@(test)
+profile_instance_saves_acknowledged_launch_when_no_turn_remains :: proc(t: ^testing.T) {
+	INITIAL\ _ADDRESS :: "data:text/plain,initial"
+	FORWARDED_ADDRESS :: "data:text/plain,forwarded-at-shutdown"
+	// Only the profile writer needs a blocking worker.
+	PROFILE_WRITER_WORKERS :: 1
+	folder, error := os.make_directory_temp("", "wren-instance-shutdown-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+
+	// A bare App can navigate to data URLs and write its session without a native window.
+	app := app_make()
+	_    = app_prefs_init(app)
+	app.profile_dir         = folder
+	app.cfg.persist_profile = true
+	app.session_cfg.restore = true
+	app_loop_init(app)
+	app_pools_init(app, PROFILE_WRITER_WORKERS)
+	fetch.loader_init(&app.loader, &app.loop, nil, nil, &app.profile)
+	defer {
+		for app.bare.tabs.count > 0 { tab_discard(app, collections.pop(&app.bare.tabs) or_else nil) }
+
+		host.loop_drain(&app.loop)
+		fetch.loader_destroy(&app.loader)
+		closed_tabs_destroy(app)
+		session_destroy(app)
+		app_free(app)
+	}
+	tab_open(app, INITIAL_ADDRESS)
+
+	start := memory.new(Instance_Startup, base.process_allocator()) or {
+		testing.expect(t, false, "Cannot allocate instance startup state.")
+		return
+	}
+	app.profile_instance = start
+	profile_instance_init(&start.profile, base.process_allocator())
+	defer {
+		if start.profile.phase == .Serving || start.profile.phase == .Closing { instance_end(app) }
+		instance_release(start)
+		app.profile_instance = nil
+	}
+	options        := instance.Instance_Options {name = instance_name(folder), identity = "shutdown-test", wait_ms = INSTANCE_TEST_PROBE_ONCE}
+	outcome, owner := instance.acquire(options, nil)
+	if !testing.expect_value(t, outcome, instance.Outcome.First) do return
+	if !testing.expect(t, profile_instance_serve(&start.profile, owner)) do return
+	launch, encode_error := encode_message({addresses = {FORWARDED_ADDRESS}}, options.identity)
+	if !testing.expect_value(t, encode_error, "") do return
+	if !testing.expect_value(t, instance.send(options, launch), instance.Outcome.Forwarded) do return
+
+	// Quit before a loop turn can consume the acknowledged launch.
+	if !testing.expect(t, instance.quit(options)) do return
+	if !testing.expect(t, !instance_before_pass(app)) do return
+	testing.expect(t, profile_instance_pending(&start.profile))
+	testing.expect_value(t, app.bare.tabs.count, 1)
+
+	instance_end(app)
+	testing.expect(t, !profile_instance_pending(&start.profile))
+	session_save(app, force = true)
+	host.file_writer_flush(&app.writer)
+
+	saved, parsed := session_windows_of(app, fixture.read_text(session_path(app)))
+	if !testing.expect(t, parsed && len(saved) == 1) do return
+	expected := []string {INITIAL_ADDRESS, FORWARDED_ADDRESS}
+	if !testing.expect_value(t, len(saved[0].tabs), len(expected)) do return
+
+	for address, index in expected { testing.expect_value(t, saved[0].tabs[index].url, address) }
+}

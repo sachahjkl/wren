@@ -1,0 +1,48 @@
+#+build darwin
+#module host
+
+#import "std:sys/darwin"
+#import "std:temporal"
+#import "std:testing"
+#import "wb:base"
+
+@(test)
+darwin_shutdown_raises_quality_without_lowering_the_interface :: proc(test: ^testing.T) {
+	Probe :: struct {
+		worker_quality, raised_quality, interface_quality, preserved_quality: u32,
+	}
+	probe: Probe
+	worker := thread_start(proc(data: rawptr) {
+			probe := (^Probe)(data)
+			probe.worker_quality = darwin.qos_class_self()
+			shutdown_raise_priority()
+			probe.raised_quality = darwin.qos_class_self()
+			thread_raise_interface()
+			probe.interface_quality = darwin.qos_class_self()
+			shutdown_raise_priority()
+			probe.preserved_quality = darwin.qos_class_self()
+		}, &probe, priority = .Below_Normal)
+	if !testing.expect(test, worker != nil, "the QoS probe starts") do return
+	thread_join(worker)
+
+	testing.expect_value(test, probe.worker_quality, darwin.QOS_CLASS_UTILITY)
+	testing.expect_value(test, probe.raised_quality, darwin.QOS_CLASS_USER_INITIATED)
+	testing.expect_value(test, probe.interface_quality, darwin.QOS_CLASS_USER_INTERACTIVE)
+	testing.expect_value(test, probe.preserved_quality, darwin.QOS_CLASS_USER_INTERACTIVE)
+}
+
+@(test)
+darwin_shutdown_watchdog_reports_and_stops :: proc(test: ^testing.T) {
+	// Report on the first timed wake, with enough time for a loaded runner to start the watchdog.
+	REPORT_TICK :: temporal.Millisecond
+	REPORT_DEADLINE :: 5 * temporal.Second
+	// This probe runs in the test process and must never force an exit.
+	NO_FORCED_EXIT :: 0
+	shutdown_begin("", warn_ms = int(REPORT_TICK / temporal.Millisecond), force_ms = NO_FORCED_EXIT, tick = REPORT_TICK)
+	reported := base.await(test, proc(_: ^testing.T) -> bool {
+			return shutdown_reports() > 0
+		}, REPORT_DEADLINE)
+	shutdown_end()
+	testing.expect(test, reported, "the watchdog reports after its timed wait")
+	testing.expect(test, shutdown_reports() == 0, "joining the watchdog clears its state")
+}

@@ -53,7 +53,7 @@ State :: struct {
 	baseline:   Text_Baseline,
 	direction:  Text_Direction,
 	letter_spacing: f64, // CSS pixels
-	word_spacing:   f64,
+	word\ _spacing: f64,
 	font_kerning:   u8, // 0 auto, 1 normal, 2 none (kept for the getter; the text engine always kerns)
 	font_stretch:   u8, // CanvasFontStretch index
 	variant_caps:   u8,
@@ -69,7 +69,7 @@ Options :: struct {
 	max_states:      int, // save() depth
 	max_dashes:      int, // dash pieces of one subpath before the line is drawn solid
 	max_layer_bytes: int, // the temporary layer of a shadow or a source-in
-	max_bytes:       int, // any other temporary bitmap (patterns, getImageData...)
+	max\     _bytes: int, // any other temporary bitmap (patterns, getImageData...)
 	max_path_points: int, // points one path keeps
 	text_bytes:      int, // longest text fillText draws (the rest is cut)
 	smooth_default:  bool, // imageSmoothingEnabled of a new context
@@ -890,8 +890,7 @@ ctx_draw_image :: proc(c: ^Context, src: ^Bitmap, sx, sy, sw, sh, dx, dy, dw, dh
 	if c.gpu != nil { ctx_draw_image_gpu(c, Gpu_Source { kind = .Bitmap, bmp = src, w = src.w, h = src.h }, sx, sy, sw, sh, dx, dy, dw, dh); return }
 	r, norm_ok := normalize_image_rects(sx, sy, sw, sh, dx, dy, dw, dh, src.w, src.h)
 	if !norm_ok do return
-	sx, sy, sw, sh, dx, dy, dw, dh := sx, sy, sw, sh, dx, dy, dw, dh
-	sx, sy, sw, sh, dx, dy, dw, dh  = r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]
+	sx, sy, sw, sh, dx, dy, dw, dh := r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]
 
 	// the image to user space to device space
 	to_dev  := matrix_mul(c.state.ctm, matrix_mul(matrix_translate(dx, dy), matrix_mul(matrix_scale(dw / sw, dh / sh), matrix_translate(-sx, -sy))))

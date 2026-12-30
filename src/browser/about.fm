@@ -48,7 +48,7 @@ IS_DEV_BUILD :: APP_CHANNEL == .Dev
 @(private = "file") APP_LOGO_PNG_STR :: #load("../../assets/dev/icons/256.png", string) #if IS_DEV_BUILD else #load("../../assets/icons/256.png", string)
 @(private = "file") APP_LOGO_64_PNG_STR :: #load("../../assets/dev/icons/64.png", string) #if IS_DEV_BUILD else #load("../../assets/icons/64.png", string)
 @(private = "file") APP_LOGO_32_PNG_STR :: #load("../../assets/dev/icons/32.png", string) #if IS_DEV_BUILD else #load("../../assets/icons/32.png", string)
-APP_LOGO_PNG    := transmute([]u8) string(APP_LOGO_PNG_STR)
+APP_LOGO\  _PNG := transmute([]u8) string(APP_LOGO_PNG_STR)
 APP_LOGO_64_PNG := transmute([]u8) string(APP_LOGO_64_PNG_STR)
 APP_LOGO_32_PNG := transmute([]u8) string(APP_LOGO_32_PNG_STR)
 

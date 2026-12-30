@@ -104,9 +104,9 @@ Art_Settings :: struct {
 	max_image_bytes:  int,
 	short_side_px:    int,
 	jpeg_quality:     f32,
-	idle_ms:         f64, // 0 = never stop
-	backoff_base_ms: i64,
-	backoff_max_ms:  i64,
+	idle_ms: f64, // 0 = never stop
+	backoff_base\ _ms: i64,
+	backoff_max\  _ms: i64,
 }
 
 art_settings_from_prefs :: proc(p: ^config.Prefs) -> Art_Settings {

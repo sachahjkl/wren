@@ -145,7 +145,7 @@ dependencies :: proc(o: Options) -> bool {
 // calling thread: on Linux the stack limit is raised for it, as /STACK does on Windows).
 all_dependencies :: proc(o: Options) -> bool {
 	if !dependencies(o) do return false
-	tooling.raise_stack()
+	#if target.OS != .Darwin { tooling.raise_stack() }
 	return tooling.build_js_engine({odin_flags = o.js_odin_flags, log = o.log}) || say_fail(o, "building the JavaScript engine failed (src/tools/buildjs)")
 }
 
@@ -164,7 +164,7 @@ browser :: proc(o: Options) -> bool {
 	// 3. Generated code: the web API from its description (api/*.widl: host bindings, guest SDK, docs, conformance tests; only what changed), the JavaScript engine (build/js/wren_js.wasm, embedded in
 	// wren), the console launcher (build/wren.com, embedded in wren.exe)
 	if !bindgen(o) do return false
-	tooling.raise_stack()
+	#if target.OS != .Darwin { tooling.raise_stack() }
 	if !tooling.build_js_engine({ odin_flags = o.js_odin_flags, log = o.log, odin_opt = spec.js_opt, out = spec.js_dir != "" ?fmt.temp("build/{}", spec.js_dir): "" }) { return say_fail(o, "building the JavaScript engine failed (src/tools/buildjs)") }
 	#if target.OS == .Windows { if !launcher(o.log) do return false }
 
@@ -176,7 +176,7 @@ browser :: proc(o: Options) -> bool {
 		win_res, res_ok = compile_browser_res(spec.release_channel, o.log)
 		if !res_ok { return say_fail(o, "compiling the Windows resource script failed (rc.exe / llvm-rc)") }
 	}
-	defines, link_flags, extra_release := common_build_args(o)
+	defines, link_flags, extra_release := common_build_args(o, spec)
 
 	// 5. The build
 	program := program_of(o)
@@ -209,7 +209,7 @@ browser :: proc(o: Options) -> bool {
 			return say_fail(o, fmt.temp("stripping {} failed", program))
 		}
 	}
-	channel := channel_of(o)
+	channel := channel_of(spec)
 	if spec.channel_file {
 		if os.write_entire_file(CHANNEL_FILE, transmute([]u8)(fmt.temp("{}\r\n", channel))) != .None { return say_fail(o, fmt.temp("{} cannot be written", CHANNEL_FILE)) }
 		tooling.say(o.log, fmt.temp("built {} ({}, {} channel)\n", program, spec.name, channel))
@@ -219,7 +219,7 @@ browser :: proc(o: Options) -> bool {
 	return true
 }
 
-channel_of :: proc(o: Options) -> string { return VARIANTS[o.variant].release_channel ?"release": "dev" }
+channel_of :: proc(spec: Variant_Spec) -> string { return spec.release_channel ?"release": "dev" }
 
 // Compiles src/browser/wren.rc or wren_dev.rc into build/wren*.res on Windows.
 @(private)
@@ -244,12 +244,11 @@ compile_browser_res :: proc(release_channel: bool, log: string) -> (res: string,
 }
 
 // The defines and linker flags every variant shares.
-common_build_args :: proc(o: Options) -> (defines: []string, link_flags: []string, extra_release: bool) {
-	spec   := VARIANTS[o.variant]
+common_build_args :: proc(o: Options, spec: Variant_Spec) -> (defines: []string, link_flags: []string, extra_release: bool) {
 	defs   := collections.array_make(string, 16, context.temp_allocator)
 	lflags := collections.array_make(string, 12, context.temp_allocator)
 
-	_ = collections.append(&defs, fmt.temp("WREN_CHANNEL={}", channel_of(o)))
+	_ = collections.append(&defs, fmt.temp("WREN_CHANNEL={}", channel_of(spec)))
 	_ = collections.append(&defs, fmt.temp("DEFAULT_TEMP_ALLOCATOR_BACKING_SIZE={}", TEMP_ALLOCATOR_BACKING_BYTES))
 	commit, date := source_commit()
 	_ = collections.append(&defs, fmt.temp("WREN_COMMIT={}", commit))
@@ -282,7 +281,7 @@ common_build_args :: proc(o: Options) -> (defines: []string, link_flags: []strin
 		if !spec.debug {
 			_ = collections.append_slice(&lflags, []string {"/OPT:REF", "/OPT:ICF"})
 		}
-	} else {
+	} else #if target.OS == .Linux {
 		// --build-id: a crash report names the build (wrentool crash-symbolize); -z noexecstack: the stack not executable;
 		// --gc-sections, --icf=safe, -z pack-relative-relocs (DT_RELR), and -O2 (string tail merging) under ld.lld.
 		// (--no-as-needed is scoped to -lpthread so --as-needed applies to the remaining shared libraries.)

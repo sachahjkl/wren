@@ -1,0 +1,101 @@
+#module browser
+
+#import "std:memory"
+#import "std:os"
+#import "std:sync"
+#import "std:testing"
+#import "trame:instance"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:host"
+
+@(private)
+instance_test_hold :: proc(t: ^testing.T, options: instance.Instance_Options, fail_listener: bool) -> ^Instance_Startup {
+	start := memory.new(Instance_Startup, base.process_allocator()) or {
+		testing.expect(t, false, "Cannot allocate instance startup state.")
+		return nil
+	}
+	Acquire :: struct { options: instance.Instance_Options, start: ^Instance_Startup, fail_listener: bool }
+	claim := Acquire {.options, .start, .fail_listener}
+	start.worker = host.thread_start(proc(data: rawptr) {
+			claim := (^Acquire)(data)
+			outcome, owner := instance.acquire(claim.options, nil)
+			// Refuse listener startup while Trame still owns the acquired profile.
+			if outcome == .First && claim.fail_listener { owner.state = .Closing }
+			instance_hold(claim.start, outcome, owner)
+		}, &claim, name = "wren-instance-test-claim")
+	if !testing.expect(t, start.worker != nil) ||
+	!testing.expect(t, sync.sema_wait_with_timeout(&start.acquired, INSTANCE_TEST_WAIT)) ||
+	!testing.expect_value(t, start.result, instance.Outcome.First) {
+		instance_release(start)
+		return nil
+	}
+	return start
+}
+
+@(test)
+profile_instance_rollback_keeps_then_releases_claim :: proc(t: ^testing.T) {
+	folder, error := os.make_directory_temp("", "wren-instance-rollback-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	options  := instance.Instance_Options {name = instance.key("Wren.InstanceRollback", folder), identity = "this-copy", wait_ms = INSTANCE_TEST_PROBE_ONCE}
+	attempts := []bool {false, true}
+
+	for fail_listener in attempts {
+		start := instance_test_hold(t, options, fail_listener)
+		if start == nil do return
+		defer if start != nil { instance_release(start) }
+		launch, encode_error := encode_message({addresses = {"data:text/plain,before-admission"}}, options.identity)
+		if !testing.expect_value(t, encode_error, "") do return
+		testing.expect_value(t, instance.send(options, launch), instance.Outcome.Unresponsive)
+		if fail_listener {
+			// Give instance_begin a wake target without opening a native window.
+			window: platform.Window
+			app: App
+			app.profile_instance = start
+			app.wake_target.store(uintptr(&window), .Release)
+			testing.expect(t, !instance_begin(&app))
+			testing.expect(t, start.profile.server == nil)
+			testing.expect(t, !profile_instance_pending(&start.profile))
+		}
+		held, other := instance.acquire(options, nil)
+		testing.expect_value(t, held, instance.Outcome.Unresponsive)
+		instance.owner_stop(&other)
+
+		instance_release(start)
+		start = nil
+
+		reacquired, owner := instance.acquire(options, nil)
+		if !testing.expect_value(t, reacquired, instance.Outcome.First) do return
+		profile: Profile_Instance
+		profile_instance_init(&profile, base.process_allocator())
+		if !testing.expect(t, profile_instance_serve(&profile, owner)) do return
+		defer { instance.serve_stop(profile.server); profile.phase = .Stopped; profile_instance_destroy(&profile) }
+		testing.expect_value(t, instance.send(options, launch), instance.Outcome.Forwarded)
+	}
+}
+
+@(test)
+profile_instance_window_close_defers_while_wake_borrows_target :: proc(t: ^testing.T) {
+	first, successor: platform.Window
+	start: Instance_Startup
+	app: App
+	app.profile_instance = &start
+	instance_wake_retarget(&app, &first)
+	testing.expect_value(t, start.wake_target.load(), &first)
+
+	// Hold the borrow at the point where the listener already read the old target.
+	start.wake_busy.store(true)
+	testing.expect(t, !instance_window_can_close(&app, &successor))
+	testing.expect(t, start.retry_window_close)
+	instance_wake_retarget(&app, &first)
+	testing.expect_value(t, start.wake_target.load(), &successor)
+
+	start.wake_busy.store(false)
+	testing.expect(t, instance_window_can_close(&app, &successor))
+	testing.expect(t, !start.retry_window_close)
+
+	// An idle last-window close ends the pass without opening another tab.
+	testing.expect(t, !instance_work_pending(&app))
+	testing.expect(t, !instance_after_pass(&app, false))
+}

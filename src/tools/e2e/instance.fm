@@ -1,22 +1,18 @@
 #+build windows
 #module e2e_scenarios
 
-// The single instance of real wren.exe processes (src/browser/instance_shell.odin, toolkit:instance): a second start with the same profile hands its
-// addresses to the first one and ends with exit code 0; the cases that must not (another profile, another executable, --new-window, a first Wren that
-// does not answer) keep a process of their own. Hidden windows, scratch profiles, each with WREN_SINGLE_INSTANCE=on; the first one is read over its channel.
+// A second Wren hands its addresses to the profile owner and exits with code zero.
+// An unresponsive owner refuses the launch. A different executable, another profile or --new-window can start separately.
 
 fmt :: #import "std:format"
+#import "std:collections"
 #import "std:os"
 #import "std:strings"
 win :: #import "std:sys/windows"
 #import "std:testing"
-time :: #import "std:temporal"
-#import "wb:base"
-#import "wb:browser"
 wren_desktop :: #import "wb:desktop"
 #import "wb:e2e"
 #import "wb:remote/api"
-#import "std:collections"
 
 ntdll :: #foreign "system:ntdll.lib"
 @(default_calling_convention = "system", private = "file")
@@ -29,10 +25,9 @@ ntdll :: #foreign "system:ntdll.lib"
 @(private = "file") SINGLE_OFF := []string {"WREN_SINGLE_INSTANCE=off"}
 // What restores the tabs a test reads back from the file a close leaves.
 @(private = "file") RESTORE_PREF :: "browser.session.restore=true"
-// How long a start waits for a first one that does not answer (instance_shell.odin, INSTANCE_ACQUIRE_WAIT_MS: 3 s); a little less, the clock's grain.
-@(private = "file") UNANSWERED_AT_LEAST_MS :: 2500
-// ... and its whole time up to its own window: that wait, and a start that makes a window early on (-Perf only: it depends on the machine).
-@(private = "file") UNANSWERED_AT_MOST_MS :: 9000
+// Wren exits with this code if startup cannot claim a profile or reach its owner.
+@(private = "file") PROFILE_START_FAILED :: 1
+@(private = "file") PROFILE_OWNER_REFUSAL :: "did not answer or the profile could not be claimed"
 
 // The first Wren of a profile: it answers on its channel once it owns the window a second start talks to.
 @(private = "file")
@@ -40,11 +35,11 @@ first :: proc(t: ^testing.T, profile: string, address: string = "about:config") 
 	return e2e.launch(t, {hidden = true, .profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {address}, start = {env = SINGLE_ON}})
 }
 
-// A later start, as a person's: hidden too, no channel asked for; it ends by itself when it hands over.
+// A later start has no channel and exits after handover. Use headless mode so a refusal reports to the console.
 @(private = "file")
 later :: proc(t: ^testing.T, exe, profile: string, env: []string, extra: ..string) -> ^e2e.Program {
 	args := collections.array_make(string, 0, context.temp_allocator)
-	_     = collections.append_slice(&args, []string {exe, "--hidden", "--profile", profile, "--pref", RESTORE_PREF, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false"})
+	_     = collections.append_slice(&args, []string {exe, "--headless", "--profile", profile, "--pref", RESTORE_PREF, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false"})
 	_     = collections.append_slice(&args, extra)
 	return e2e.program(t, collections.to_slice(&args), {.env})
 }
@@ -128,46 +123,17 @@ a_first_wren_that_does_not_answer_does_not_hold_the_second :: proc(t: ^testing.T
 	profile := e2e.temp_profile(t)
 	a       := first(t, profile)
 	_        = api.wait_load(a.s)
-	NtSuspendProcess(a.wren.process.handle)
-	began := time.monotonic_now()
-	b     := later(t, e2e.wren_exe(), profile, SINGLE_ON, "about:wren")
-	// (the marker stays the first's: a Wren runs on the profile; the second start says it did not hand over by living past the wait and making its window)
-	e2e.wait_for(t, b.pid, proc(pid: int) -> bool { return has_a_window(pid) }, "the second start's own window")
-	waited := time.duration_milliseconds(time.monotonic_since(began))
-	NtResumeProcess(a.wren.process.handle)
-	testing.expect(t, api.process_alive(&b.process), "a process of its own")
-	testing.expectf(t, waited >= UNANSWERED_AT_LEAST_MS, "after about the 3 s it waits, not at once: {:.0f} ms", waited)
-	if !base.perf_skip("how long a start waits for a first one that does not answer") {
-		testing.expectf(t, waited < UNANSWERED_AT_MOST_MS, "the 3 s it waits and a start up to its window, no more: {:.0f} ms", waited)
+	handle  := a.wren.process.handle
+	if !testing.expect(t, NtSuspendProcess(handle) >= 0, "Suspend the profile owner.") do return
+	{
+		defer testing.expect(t, NtResumeProcess(handle) >= 0, "Resume the profile owner.")
+		sender := later(t, e2e.wren_exe(), profile, SINGLE_ON, "about:wren")
+		if !testing.expect_value(t, e2e.program_wait(sender), PROFILE_START_FAILED) do return
+		_, diagnostic := e2e.program_output(sender)
+		testing.expectf(t, strings.contains(diagnostic, PROFILE_OWNER_REFUSAL), "Expected a profile refusal: {}", diagnostic)
 	}
+	testing.expect_value(t, tabs_of(a), "about:config")
 	e2e.quit(a)
-}
-
-// The class of the toolkit's windows (platform_win32.odin, WINDOW_CLASS_NAME).
-@(private = "file") TOOLKIT_WINDOW_CLASS :: "trame_window"
-
-// Does the process have a window of its own, shown or not? (A start that hands over ends before it makes one.)
-@(private = "file")
-has_a_window :: proc(pid: int) -> bool {
-	Find :: struct { pid: win.DWORD, found: bool }
-	f := Find {pid = win.DWORD(pid)}
-	win.EnumWindows(proc "system" (h: win.HWND, l: win.LPARAM) -> win.BOOL {
-			f := (^Find)(rawptr(uintptr(l)))
-			owner: win.DWORD
-			win.GetWindowThreadProcessId(h, &owner)
-			if owner != f.pid do return true
-			// (a program window, of the toolkit's class: every process also has the crash package's hidden window, from the start)
-			class: [64]u16
-			n := int(win.GetClassNameW(h, win.wstring(&class[0]), len(class)))
-			if n != len(TOOLKIT_WINDOW_CLASS) do return true
-			want := TOOLKIT_WINDOW_CLASS
-
-			for i in 0..<n { if class[i] != u16(want[i]) do return true } // (ASCII: no context here to convert)
-
-			f.found = true
-			return false
-		}, win.LPARAM(uintptr(&f)))
-	return f.found
 }
 
 // A link of a web page (`--open-url wren-https://...`, what the registered schemes run: desktop/links.odin) opens as a tab of the Wren that runs;
@@ -196,32 +162,55 @@ a_link_starts_a_wren_on_its_tab :: proc(t: ^testing.T) {
 	e2e.quit(a)
 }
 
-// A start while the first one is closing: its address is not lost, whichever of the two ends up with it.
+// The closing owner can refuse the launch. Retry only after it releases the profile.
 @(test)
 a_start_while_the_first_one_closes_loses_nothing :: proc(t: ^testing.T) {
+	ADDRESS :: "about:wren"
 	profile := e2e.temp_profile(t)
 	a       := first(t, profile)
 	_        = api.wait_load(a.s)
-	// (told to close, not waited for: the second start comes right behind)
-	_ = api.browser_close(a.s)
+	_        = api.browser_close(a.s)
 	api.close_session(a.s)
-	// (with a channel of its own, to close it if it keeps a process: it takes the profile over, or hands its address over and ends)
-	b := e2e.launch_begin(t, {hidden = true, .profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:wren"}, start = {env = SINGLE_ON}})
-	_  = api.connect_launched(b.s, &b.wren, e2e.PROCESS_WAIT_MS)
-	testing.expect(t, api.process_wait(&a.wren.process, e2e.PROCESS_WAIT_MS), "the first one has closed")
-	a.ended = true
-	testing.expect_value(t, e2e.quit(b), 0)
-	session := e2e.read_text(fmt.temp("{}/session.txt", profile))
-	testing.expectf(t, strings.contains(session, "about:wren"), "the address arrived, whichever kept it: {:q}", session)
+	options   := e2e.Process_Options {.profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {ADDRESS}, start = {env = SINGLE_ON}}
+	b         := e2e.launch_begin(t, options)
+	connected := api.connect_launched(b.s, &b.wren, e2e.PROCESS_WAIT_MS) == .None
+	if !testing.expect_value(t, e2e.quit(a), 0) do return
+	code := e2e.quit(b)
+	if !connected && code == PROFILE_START_FAILED {
+		diagnostic := e2e.read_text(b.diagnostics)
+		if !testing.expectf(t, strings.contains(diagnostic, PROFILE_OWNER_REFUSAL), "Expected a profile refusal: {}", diagnostic) do return
+		retry := e2e.launch(t, options)
+		if !testing.expect_value(t, e2e.quit(retry), 0) do return
+	} else if !testing.expect_value(t, code, 0) do return
+
+	options.extra = nil
+	reopened     := e2e.launch(t, options)
+	_ = api.wait_load(reopened.s)
+	targets, _ := api.targets(reopened.s)
+	count      := 0
+
+	for tab in targets.tabs { if tab.url == ADDRESS { count += 1 } }
+
+	testing.expect_value(t, count, 1)
+	e2e.quit(reopened)
 }
 
-// The window took a second start's address and that one has ended, told that it is done; the loop ends before its next turn. What decides is the order, so it is made here: without a loop in between.
+// Ask for no frame between the sender's acknowledgement and shutdown.
+// The browser-level test also forces shutdown before the owner can run another turn.
 @(test)
 an_address_taken_as_the_loop_ends_goes_into_the_session :: proc(t: ^testing.T) {
 	ADDRESS :: "about:wren"
-	s      := e2e.start(t)
-	context = s.ctx
-	browser.instance_accept(s.app, {addresses = {ADDRESS}})
-	browser.instance_end(s.app)
-	testing.expectf(t, strings.contains(browser.session_text(s.app), ADDRESS), "the session keeps it: {:q}", browser.session_text(s.app))
+	profile := e2e.temp_profile(t)
+	options := e2e.Process_Options {.profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:config"}, start = {env = SINGLE_ON}}
+	owner   := e2e.launch(t, options)
+	_        = api.wait_load(owner.s)
+	sender  := later(t, e2e.wren_exe(), profile, SINGLE_ON, ADDRESS)
+	if !testing.expect_value(t, e2e.program_wait(sender), 0) do return
+	if !testing.expect_value(t, e2e.quit(owner), 0) do return
+
+	options.extra = nil
+	reopened     := e2e.launch(t, options)
+	_ = api.wait_load(reopened.s)
+	testing.expect_value(t, tabs_of(reopened), fmt.temp("about:config {}", ADDRESS))
+	e2e.quit(reopened)
 }

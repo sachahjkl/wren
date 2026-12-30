@@ -1,0 +1,22 @@
+#module tooling
+
+#import "std:strings"
+#import "std:testing"
+time :: #import "std:temporal"
+
+@(test)
+darwin_capture_keeps_output_when_the_child_exits :: proc(test: ^testing.T) {
+	child_limit :: 5 * time.Second
+	output, code := capture({"/bin/sh", "-c", "echo stdout; echo stderr >&2"}, limit = child_limit)
+	testing.expect_value(test, code, 0)
+	testing.expect_value(test, output, "stdout\nstderr\n")
+}
+
+@(test)
+darwin_capture_reports_a_timed_out_child :: proc(test: ^testing.T) {
+	child_limit :: time.Second
+	// Stop the shell so the deadline, rather than a timed sleep, ends it.
+	output, code := capture({"/bin/sh", "-c", "kill -STOP $$"}, limit = child_limit)
+	testing.expect_value(test, code, -1)
+	testing.expect(test, strings.contains(output, "exceeded its time limit"))
+}

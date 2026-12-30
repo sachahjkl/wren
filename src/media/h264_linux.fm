@@ -1,4 +1,4 @@
-#+build !windows
+#+build linux
 #module media
 
 // H.264 decoding on Linux, behind the Video_Decoder interface, the counterpart of Media Foundation's DXVA path on

@@ -1,0 +1,16 @@
+#module browser
+
+#import "std:os"
+time :: #import "std:temporal"
+#import "wb:remote/api"
+
+current_pid :: proc() -> u32 { return u32(os.pid()) }
+
+// The profile worker borrows the remote API's generation check.
+process_created :: proc(pid: u32) -> (created: u64, alive: bool) {
+	process, opened := api.process_open(int(pid))
+	if !opened do return 0, false
+	defer api.process_release(&process)
+	ticks_per_microsecond :: u64(time.Microsecond / FILETIME_TICK_NS)
+	return FILETIME_UNIX_EPOCH_100NS + process.watched_start * ticks_per_microsecond, true
+}

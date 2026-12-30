@@ -47,9 +47,9 @@ GC_STRESS_BYTES :: #config(JSRT_GC_STRESS, 0)
 // A sweep of more chunks than this is done in steps, after the mutator has allocated a little: one of a heap of a million cells takes
 // longer than the marking, under a frame. A step sweeps GC_SWEEP_STEP_CHUNK_BYTES of chunks for each GC_SWEEP_STEP_BYTES allocated
 // since the last, and frees more than that.
-GC_SWEEP_LAZY_BYTES :: 0 #if GC_STRESS_BYTES > 0 else 8 << 20
+GC_SWEEP_LAZY\     _BYTES :: 0 #if GC_STRESS_BYTES > 0 else 8 << 20
 GC_SWEEP_STEP_CHUNK_BYTES :: POOL_CHUNK_BYTES #if GC_STRESS_BYTES > 0 else 1 << 20
-GC_SWEEP_STEP_BYTES :: GC_STRESS_BYTES / 4 #if GC_STRESS_BYTES > 0 else 128 * 1024
+GC_SWEEP_STEP\     _BYTES :: GC_STRESS_BYTES / 4 #if GC_STRESS_BYTES > 0 else 128 * 1024
 // -define:JSRT_GC_POISON=true: a swept cell is finalized but its memory is never reused and its kind becomes CELL_DEAD, and reading a value
 // that points at one traps there (as_obj & co., mark_cell): the first use of what was collected too early has a stack, instead of reading
 // whatever the block holds next. With JSRT_GC_STRESS, to find what is not rooted. Never in a shipped build.

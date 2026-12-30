@@ -9,6 +9,7 @@
 // again for the new size first, in place.
 
 fmt :: #import "std:format"
+target :: #import "base:target"
 #import "trame:draw"
 #import "wb:css"
 lay :: #import "wb:layout"
@@ -179,4 +180,10 @@ page_paint :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect) {
 	draw.pop_clip(dc)
 	timing_painted(t)
 	load_measure_painted(t) // blocker_measure.odin
+	#if target.OS == .Darwin {
+		proof := &active_window(app).installed_proof
+		if proof.enabled && size.x > 0 && size.y > 0 && paint_size == size {
+			proof.painted_page = installed_window_painted_page(t)
+		}
+	}
 }

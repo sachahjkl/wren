@@ -65,7 +65,7 @@ hovered_link :: proc(t: ^Tab) -> string {
 LINK_BUBBLE_FONT :: 0.88
 LINK_BUBBLE_MAX_WIDTH :: 0.5
 LINK_BUBBLE_HEIGHT_EM :: 1.75
-LINK_BUBBLE_PAD_EM :: 0.55
+LINK_BUBBLE_PAD\  _EM :: 0.55
 
 // Where the link under the pointer goes, in a small box over the page's bottom left corner, as browsers show it: over the
 // page, not in the status bar, and in the bottom right corner while the pointer is where it would be. It takes no input:

@@ -1,8 +1,19 @@
 #+build !windows
 #module e2e_scenarios
 
+#import "base:target"
 #import "std:collections"
+#import "std:os"
+#import "wb:webgl"
 
 e2e_register_platform :: proc(out: ^collections.Array(E2e_Test)) {
-	_ = out
+	#if target.OS == .Darwin {
+		_ = collections.append(out, E2e_Test {name = "darwin_profile_handoff", run = darwin_profile_handoff})
+	}
+	#if target.OS == .Darwin || target.OS == .Linux {
+		webgl.gpu_process_role()
+		if enabled, _ := os.lookup_env("WREN_WEBGL_TEST_GPU", context.temp_allocator); enabled == "1" {
+			_ = collections.append(out, E2e_Test {name = "webgl_dedicated_worker_readback", run = webgl_dedicated_worker_readback})
+		}
+	}
 }

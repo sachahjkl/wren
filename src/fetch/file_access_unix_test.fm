@@ -1,15 +1,13 @@
-#+build linux, darwin, freebsd, openbsd, netbsd
+#+build linux, darwin
 #module fetch
 
-#import "std:strings"
-#import "std:sys/posix"
+#import "std:os"
 #import "std:testing"
 #import "wb:url"
-#import "std:sys/linux"
 
 @(private)
 make_folder_link :: proc(link, target: string) {
-	(proc "contextless" (_o: cstring, _n: cstring) -> posix.Result { return .OK if linux.file_symlink(([^]u8)(_o), ([^]u8)(_n)) == 0 else .FAIL })((strings.clone_to_cstring(target, context.temp_allocator) or_else nil), (strings.clone_to_cstring(link, context.temp_allocator) or_else nil))
+	_ = os.symlink(target, link)
 }
 
 // POSIX paths permit backslashes, colons, CON and trailing dots.
@@ -37,5 +35,22 @@ file_urls_on_posix :: proc(t: ^testing.T) {
 	for a in allowed {
 		p, ok := path_of(a.url)
 		testing.expectf(t, ok && p == a.path, "{} -> {:q} ({}), want {:q}", a.url, p, ok, a.path)
+	}
+
+	local_paths := []struct { input, address, decoded: string; directory: bool } {
+		{"/a:", "file:///a%3A", "/a:", false},
+		{"/Z:/notes", "file:///Z%3A/notes", "/Z:/notes", false},
+		{"//tmp/ notes:12 #% café ", "file:///tmp/%20notes:12%20%23%25%20caf%C3%A9%20", "/tmp/ notes:12 #% café ", false},
+		{"//a:", "file:///a%3A/", "/a:/", true},
+		{"//", "file:///", "/", false},
+		{"/9:", "file:///9:", "/9:", false},
+	}
+
+	for entry in local_paths {
+		address := file_url_from_path(entry.input, entry.directory, context.temp_allocator)
+		testing.expect_value(t, address, entry.address)
+		decoded, ok := path_of(address)
+		testing.expect(t, ok)
+		testing.expect_value(t, decoded, entry.decoded)
 	}
 }

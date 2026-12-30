@@ -1,0 +1,163 @@
+#+build darwin
+#module js
+
+#import "std:bytes"
+#import "std:memory"
+#import "std:slice"
+
+@(private) JS_TIME_CLIP_MILLISECONDS :: 8.64e15 // ECMA-262 TimeClip permits 100 million days in either direction.
+@(private) MILLISECONDS_PER_SECOND :: 1_000
+@(private) SECONDS_PER_MINUTE :: 60
+
+// RFC 9636: TZif stores Unix seconds, with a one-byte local time type index per transition.
+@(private) TZIF_MAGIC :: "TZif"
+@(private) TZIF_RESERVED_BYTES :: 15 // Reserved header bytes between the version and the six counts.
+@(private) TZIF_SHORT_TIME_BYTES :: size_of(i32)
+@(private) TZIF_LONG_TIME_BYTES :: size_of(i64)
+@(private) TZIF_TYPE_BYTES :: size_of(i32) + 2 * size_of(u8) // UTC offset, DST flag, designation index.
+@(private) TZIF_MAX_TYPES :: 256 // One byte can index 256 local time types.
+
+@(private)
+Timezone_Rules :: struct {
+	transition_seconds: []i64,
+	transition_offsets: []i32,
+	initial_offset:     i32,
+	continuation:       Timezone_Continuation,
+}
+
+@(private)
+Tzif_Header :: struct {
+	version:        u8,
+	utc_indicators: int,
+	standard_indicators: int,
+	transitions:         int,
+	types:        int,
+	designations: int,
+}
+
+@(private)
+timezone_tzif_header :: proc "contextless" (reader: ^bytes.Byte_Reader) -> (header: Tzif_Header, ok: bool) {
+	magic, has_magic     := bytes.read_bytes(reader, len(TZIF_MAGIC))
+	version, has_version := bytes.read_u8(reader)
+	if !has_magic || string(magic) != TZIF_MAGIC || !has_version do return {}, false
+	if version != 0 && version != '2' && version != '3' && version != '4' do return {}, false
+	if !bytes.reader_skip(reader, TZIF_RESERVED_BYTES) do return {}, false
+
+	utc_indicators, has_utc := bytes.read_u32_be(reader)
+	standard_indicators, has_standard := bytes.read_u32_be(reader)
+	leaps, has_leaps := bytes.read_u32_be(reader)
+	transitions, has_transitions := bytes.read_u32_be(reader)
+	types, has_types := bytes.read_u32_be(reader)
+	designations, has_designations := bytes.read_u32_be(reader)
+	if !(has_utc && has_standard && has_leaps && has_transitions && has_types && has_designations) do return {}, false
+
+	// JavaScript uses Unix time without leap seconds. The system zoneinfo files use this scale.
+	if leaps != 0 || types == 0 || types > TZIF_MAX_TYPES do return {}, false
+	if (utc_indicators != 0 && utc_indicators != types) || (standard_indicators != 0 && standard_indicators != types) {
+		return {}, false
+	}
+	return {
+		.version,
+		utc_indicators      = int(utc_indicators),
+		standard_indicators = int(standard_indicators),
+		transitions         = int(transitions),
+		types        = int(types),
+		designations = int(designations),
+	}, true
+}
+
+@(private)
+timezone_tzif :: proc(data: []u8, allocator: Allocator) -> (rules: Timezone_Rules, ok: bool) {
+	reader := bytes.reader_make(data)
+	header, has_header := timezone_tzif_header(&reader)
+	if !has_header do return {}, false
+
+	time_bytes := TZIF_SHORT_TIME_BYTES
+	if header.version != 0 {
+		// The first block in TZif 2 and later is only for readers limited to 32-bit times.
+		short_bytes := header.transitions * (time_bytes + size_of(u8)) + header.types * TZIF_TYPE_BYTES +
+		header.designations + header.standard_indicators + header.utc_indicators
+		if !bytes.reader_skip(&reader, short_bytes) do return {}, false
+		version := header.version
+		header, has_header = timezone_tzif_header(&reader)
+		if !has_header || header.version != version do return {}, false
+		time_bytes = TZIF_LONG_TIME_BYTES
+	}
+
+	time_data, has_times := bytes.read_bytes(&reader, header.transitions * time_bytes)
+	indices, has_indices := bytes.read_bytes(&reader, header.transitions)
+	type_data, has_types := bytes.read_bytes(&reader, header.types * TZIF_TYPE_BYTES)
+	if !(has_times && has_indices && has_types) do return {}, false
+	if !bytes.reader_skip(&reader, header.designations + header.standard_indicators + header.utc_indicators) {
+		return {}, false
+	}
+
+	if header.version != 0 {
+		footer := string(bytes.reader_remaining_slice(&reader))
+		// A newline on each side delimits the POSIX continuation. An empty rule extends the final type.
+		footer_delimiters :: 2
+		if len(footer) < footer_delimiters || footer[0] != '\n' || footer[len(footer) - 1] != '\n' do return {}, false
+		if len(footer) > footer_delimiters {
+			continuation, parsed := timezone_posix(footer[1:len(footer) - 1])
+			if !parsed do return {}, false
+			rules.continuation = continuation
+		}
+	}
+
+	offsets: [TZIF_MAX_TYPES]i32
+
+	for index in 0..<header.types {
+		// The byte slice was checked as a whole; designation and daylight flags are not needed for offsets.
+		type_reader   := bytes.reader_make(type_data[index * TZIF_TYPE_BYTES:])
+		offset, _     := bytes.read_i32_be(&type_reader)
+		offsets[index] = offset
+	}
+
+	rules.initial_offset = offsets[0]
+	if header.transitions == 0 do return rules, true
+
+	times, time_error := memory.make_slice_non_zeroed(i64, header.transitions, allocator)
+	if time_error != .None do return {}, false
+	defer if !ok do memory.free_slice(times, allocator)
+	transitions, offset_error := memory.make_slice_non_zeroed(i32, header.transitions, allocator)
+	if offset_error != .None do return {}, false
+	defer if !ok do memory.free_slice(transitions, allocator)
+
+	time_reader := bytes.reader_make(time_data)
+
+	for type_index, index in indices {
+		if int(type_index) >= header.types do return {}, false
+		if time_bytes == TZIF_LONG_TIME_BYTES {
+			times[index], _ = bytes.read_i64_be(&time_reader)
+		} else {
+			value, _    := bytes.read_i32_be(&time_reader)
+			times[index] = i64(value)
+		}
+		if index > 0 && times[index] <= times[index - 1] do return {}, false
+		transitions[index] = offsets[type_index]
+	}
+
+	rules.transition_seconds = times
+	rules.transition_offsets = transitions
+	return rules, true
+}
+
+@(private)
+timezone_rule_offset :: proc "contextless" (rules: ^Timezone_Rules, time_ms: f64) -> i32 {
+	if time_ms != time_ms || time_ms > JS_TIME_CLIP_MILLISECONDS || time_ms < -JS_TIME_CLIP_MILLISECONDS do return 0
+	seconds := i64(time_ms) / MILLISECONDS_PER_SECOND
+	// Compare with the candidate boundary so fractions just below Unix epoch still select second -1.
+	if time_ms < f64(seconds * MILLISECONDS_PER_SECOND) do seconds -= 1
+	times        := rules.transition_seconds
+	index, exact := slice.binary_search(times, seconds)
+	offset       := rules.initial_offset
+	if exact {
+		offset = rules.transition_offsets[index]
+	} else if index == len(times) && rules.continuation.present {
+		offset = timezone_continuation_offset(rules.continuation, seconds)
+	} else if index > 0 {
+		offset = rules.transition_offsets[index - 1]
+	}
+	// The host contract adds minutes to local time to get UTC. Historical sub-minute offsets truncate toward zero.
+	return -(offset / SECONDS_PER_MINUTE)
+}

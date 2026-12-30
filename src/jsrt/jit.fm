@@ -68,7 +68,7 @@ JIT_SITES_FIRST :: 8 // the room for sites a region starts with
 JIT_HIT_BITS :: 8 // Jit_Loop.hit: bits a byte
 JIT_COLD_BATCH :: 4 // cold exits that make a translation (each is only a leave for the interpreter; a translation is Cranelift's time)
 JIT_RECORD_LOOP_RUNS :: 4 // iterations of a loop recorded before it is compiled
-JIT_RECORD_RUNS :: 2 // calls of a function recorded before it is compiled whole (jit_record)
+JIT_RECORD\    _RUNS :: 2 // calls of a function recorded before it is compiled whole (jit_record)
 JIT_RECORD_EDGES :: 64 // back edges of a frame being recorded after which it runs at full speed again
 JIT_SITE_SHAPES :: 4 // the shapes one property site takes (a guard for each, in turn)
 JIT_MAX_CHAIN :: 4 // the prototypes a property read walks to its holder
@@ -468,9 +468,9 @@ Jit_Loop :: struct {
 	hit:        []u8, // the bytecode the recorded runs reached, a bit per byte (nil: all of it is compiled)
 	edges:      int, // back edges of the run being recorded
 	slow:       bool, // some instruction is made by the interpreter's code: the code keeps in memory what a closure may reach (Jc.calls)
-	join_f:     [8]int, // pcs of joins (the end of a ?: or a && ||) whose operand stack entries are all doubles
+	join\ _f:   [8]int, // pcs of joins (the end of a ?: or a && ||) whose operand stack entries are all doubles
 	n_join_f:   int,
-	join_v:     [8]Jit_Join_V,
+	join\ _v:   [8]Jit_Join_V,
 	n_join_v:   int,
 	sites:      collections.Array(^Jit_Site), // by pc
 	keep:       [JIT_MAX_KEEP]^Cell, // what the compiled code compares against or reads (marked by the collector)
@@ -1325,10 +1325,10 @@ Jc :: struct {
 	undo:     Jit_State, // the stack before the instruction being translated (jit_insn_or_slow)
 	restart:  bool,
 	fast_bit: u8, // Object.bits: fast_array, is_htmldda, extensible
-	htmldda_bit:     u8,
-	extensible_bit:  u8,
-	host_exotic_bit: u8,
-	ctor_bits:       u8, // Object.bits: is_constructor, ctor_only (a getter called as a native function has neither)
+	htmldda\     _bit: u8,
+	extensible\  _bit: u8,
+	host_exotic\ _bit: u8,
+	ctor_bits:         u8, // Object.bits: is_constructor, ctor_only (a getter called as a native function has neither)
 	calls:     bool, // the region calls (locals a closure may reach stay in memory)
 	inner:     bool, // the region has loops of its own: their back edges go through a dispatch at the top (I_NEXT)
 	helpers:   bool, // the code calls the engine's helpers (they are imported)
@@ -1390,7 +1390,7 @@ FRAME_THIS :: u32(offset_of(Frame, this_val))
 VALUE_SHIFT :: 4 // log2 of size_of(Value)
 // what a direct call writes of the frame it pushes (as frame_push does) and of the runtime
 FRAME_PREV :: u32(offset_of(Frame, prev))
-FRAME_CTX :: u32(offset_of(Frame, ctx))
+FRAME\      _CTX :: u32(offset_of(Frame, ctx))
 FRAME_CALLER_CTX :: u32(offset_of(Frame, caller_ctx))
 FRAME_FUNC :: u32(offset_of(Frame, func))
 FRAME_BC :: u32(offset_of(Frame, bc))
@@ -1416,7 +1416,7 @@ FRAME_ROOT_BASE :: u32(offset_of(Frame, root_base))
 FRAME_STACKLESS :: u32(offset_of(Frame, stackless))
 RT_CUR_FRAME :: u32(offset_of(Runtime, cur_frame))
 RT_STACK_DEPTH :: u32(offset_of(Runtime, stack_depth))
-RT_JIT_DEPTH :: u32(offset_of(Runtime, jit_depth))
+RT_JIT\ _DEPTH :: u32(offset_of(Runtime, jit_depth))
 RT_INTERRUPT_COUNTER :: u32(offset_of(Runtime, interrupt_counter))
 RT_MAX_STACK_DEPTH :: u32(offset_of(Runtime, config) + offset_of(Host_Config, max_stack_depth))
 RT_TEMP_ROOTS_LEN :: u32(offset_of(Runtime, temp_roots) + offset_of(collections.Array(u8), count))
@@ -1438,7 +1438,7 @@ RT_POOL_LEFT :: u32(offset_of(Runtime, pool_left))
 RT_CELL_COUNT :: u32(offset_of(Runtime, cell_count))
 RT_CHUNK_TABLE :: u32(offset_of(Runtime, chunk_table))
 RT_CHUNK_LO :: u32(offset_of(Runtime, chunk_lo))
-RT_HEAP_BYTES :: u32(offset_of(Runtime, heap_bytes))
+RT_HEAP\    _BYTES :: u32(offset_of(Runtime, heap_bytes))
 RT_PEAK_HEAP_BYTES :: u32(offset_of(Runtime, peak_heap_bytes))
 CELL_SIZE :: u32(offset_of(Cell, size))
 CELL_KIND :: u32(offset_of(Cell, gc))
@@ -2588,8 +2588,8 @@ jit_array_from :: proc(c: ^Jc, argc: int) -> bool {
 	at := shape_lookup(sh, pa(.A_length))
 	if argc <= JIT_ARR_MAX && at >= 0 {
 		if !j_keep(c, sh) do return false
-		slot_bytes  := sh.props.count * size_of(Prop_Slot)
-		value_bytes := argc * size_of(Value)
+		slot\  _bytes := sh.props.count * size_of(Prop_Slot)
+		value\ _bytes := argc * size_of(Value)
 		// I_T0 the object, its slots and its values, one block (the entries' locals hold them until they are stored)
 		values_at := size_of(Object) + slot_bytes
 		j_alloc_open(c)

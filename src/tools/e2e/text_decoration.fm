@@ -9,6 +9,7 @@ fmt :: #import "std:format"
 #import "trame:font"
 #import "wb:e2e"
 #import "wb:style"
+#import "wb:testenv/fixture"
 
 @(private = "file") DECO_SIZE :: [900, 700]
 // Roboto's own underline at 64 px: underlineThickness of its `post` table, 100 of its 2048 units an em.
@@ -24,14 +25,14 @@ fmt :: #import "std:format"
 // What a band of the picture holds of a colour.
 @(private = "file")
 Ink :: struct {
-	rows:    int, // rows with some
-	bands:   int, // runs of such rows
-	columns: int, // columns with some
-	gaps:    int, // runs of columns without any between two with some
-	first_x: int,
-	last_x:  int,
-	top:     int,
-	bottom:  int,
+	rows:      int, // rows with some
+	bands:     int, // runs of such rows
+	columns:   int, // columns with some
+	gaps:      int, // runs of columns without any between two with some
+	first\ _x: int,
+	last\  _x: int,
+	top:       int,
+	bottom:    int,
 }
 
 @(private = "file")
@@ -106,13 +107,30 @@ row_gaps_in :: proc(img: e2e.Image, box: e2e.Rect, hue: Hue = Hue.Red) -> (gaps:
 	return
 }
 
+@(private = "file")
+Decoration_Fixture :: struct {
+	font_source, font_path, page_path, html: string,
+	error: os.Error,
+}
+
 // A page of `body`, its font ready.
 @(private = "file")
 open_page :: proc(t: ^testing.T, body: string, size := DECO_SIZE, url_tail: string = "", prefs: []string = nil, folder: string = "", loc := #caller_location) -> ^e2e.Session {
-	s   := e2e.start(t, {pixels = true, .size, dpi = e2e.DPI_ONE, .prefs}, loc)
 	dir := folder == "" ?e2e.temp_folder(t): folder
-	e2e.copy_file(fmt.temp("{}/examples/site/fonts/roboto.ttf", e2e.repo_root()), fmt.temp("{}/roboto.ttf", dir))
-	url := e2e.file_page(dir, "deco.html", (strings.concatenate([]string {DECO_STYLE, body}, context.temp_allocator) or_else ""))
+	job := Decoration_Fixture {
+		font_source = fmt.temp("{}/examples/site/fonts/roboto.ttf", e2e.repo_root()),
+		font_path   = fmt.temp("{}/roboto.ttf", dir),
+		page_path   = fmt.temp("{}/deco.html", dir),
+		html        = strings.concatenate([]string {DECO_STYLE, body}, context.temp_allocator) or_else "",
+	}
+	fixture.run(proc(data: rawptr) {
+			job      := (^Decoration_Fixture)(data)
+			job.error = os.copy_file(job.font_source, job.font_path)
+			if job.error == .None { job.error = os.write_entire_file(job.page_path, transmute([]byte) job.html) }
+		}, &job)
+	if job.error != .None { e2e.stop_test(t, fmt.temp("cannot stage the text decoration fixture: {}", job.error), loc) }
+	url := e2e.file_url(job.page_path)
+	s   := e2e.start(t, {pixels = true, .size, dpi = e2e.DPI_ONE, .prefs}, loc)
 	e2e.navigate(s, (strings.concatenate([]string {url, url_tail}, context.temp_allocator) or_else ""))
 	e2e.eval(s, "document.fonts.ready.then(() => 1)", await = true, loc = loc)
 	e2e.wait_frames(s, loc = loc)
@@ -123,6 +141,7 @@ open_page :: proc(t: ^testing.T, body: string, size := DECO_SIZE, url_tail: stri
 window_of :: proc(s: ^e2e.Session, selector: string, loc := #caller_location) -> e2e.Rect { return e2e.box_model(s, selector, loc).window }
 
 @(private = "file") STYLES_PAGE :: `<style>
+  body { font-family: T, monospace; }
   p { text-decoration-color: #f00; text-decoration-thickness: 2px; }
   #solid { text-decoration-line: underline; }
   #double { text-decoration-line: underline; text-decoration-style: double; }
@@ -132,14 +151,16 @@ window_of :: proc(s: ^e2e.Session, selector: string, loc := #caller_location) ->
   p { text-decoration-skip-ink: none; }
   ::highlight(spell) { text-decoration: underline wavy #f00; }
   #sel::selection { text-decoration: underline #f00; }
+  #fallback-sample { font-family: monospace; visibility: hidden; }
 </style>
-<p id=solid>Some words here</p>
+<p id=solid><span id=font-sample>Some words here</span></p>
 <p id=double>Some words here</p>
 <p id=dotted>Some words here</p>
 <p id=wavy>Some words here</p>
 <p id=far>Some words here</p>
 <div id=marked>Plain then wrong then plain</div>
 <div id=sel>Words to select</div>
+<p><span id=fallback-sample>Some words here</span></p>
 <script>
   const text = document.getElementById("marked").firstChild, range = new Range();
   range.setStart(text, 11);
@@ -149,8 +170,15 @@ window_of :: proc(s: ^e2e.Session, selector: string, loc := #caller_location) ->
 
 @(test)
 each_style_of_a_line_is_drawn_as_it_says :: proc(t: ^testing.T) {
-	s      := open_page(t, STYLES_PAGE)
-	img    := e2e.capture(s)
+	s        := open_page(t, STYLES_PAGE)
+	img      := e2e.capture(s)
+	sample   := window_of(s, "#font-sample")
+	fallback := window_of(s, "#fallback-sample")
+	// Readiness also resolves after failure. The same text in monospace must have a different advance.
+	testing.expectf(t, sample.w > 0 && fallback.w > 0 && sample.w != fallback.w,
+		"the local Roboto face changes the text width from its monospace fallback: {} vs {} px", sample.w, fallback.w)
+	testing.expectf(t, ink_in(img, sample, .Black).rows > 0, "black glyph ink in the decorated text")
+
 	solid  := ink_in(img, window_of(s, "#solid"))
 	double := ink_in(img, window_of(s, "#double"))
 	dotted := ink_in(img, window_of(s, "#dotted"))
@@ -161,15 +189,22 @@ each_style_of_a_line_is_drawn_as_it_says :: proc(t: ^testing.T) {
 	testing.expectf(t, dotted.bands == 1 && dotted.gaps > solid.columns / 8, "a dotted line has gaps: {}", "<Ink>")
 	testing.expectf(t, wavy.rows > solid.rows && wavy.gaps == 0, "a wave goes up and down, unbroken: {}", "<Ink>")
 	testing.expectf(t, far.top > solid.top - int(window_of(s, "#solid").y) + int(window_of(s, "#far").y), "text-underline-offset moves it down: {}, {}", "<Ink>", "<Ink>")
+	check_highlight(t, s, img)
 }
 
 @(test)
 a_highlight_draws_its_line_under_its_words_alone :: proc(t: ^testing.T) {
-	s      := open_page(t, STYLES_PAGE)
+	s := open_page(t, STYLES_PAGE)
+	check_highlight(t, s, e2e.capture(s))
+}
+
+@(private = "file")
+check_highlight :: proc(t: ^testing.T, s: ^e2e.Session, img: e2e.Image) {
 	box    := window_of(s, "#marked")
-	marked := ink_in(e2e.capture(s), box)
+	marked := ink_in(img, box)
 	testing.expectf(t, marked.rows > 2, "the wave of ::highlight(): {}", "<Ink>")
 	testing.expectf(t, marked.first_x > int(box.x) && marked.columns < int(box.w) / 3, "over its range only: {} of ({},{},{},{})", "<Ink>", box.x, box.y, box.w, box.h)
+	testing.expectf(t, e2e.eval(s, `CSS.highlights.has("spell")`) == "true", "the fixture script registers the spell highlight")
 }
 
 @(test)

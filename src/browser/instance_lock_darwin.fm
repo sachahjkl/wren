@@ -1,0 +1,14 @@
+#+build darwin
+#module browser
+
+#import "std:sys/darwin"
+#import "trame:instance"
+
+@(private)
+instance_lock_duplicate :: proc(owner: ^instance.Owner) -> (i32, bool) {
+	descriptor := darwin.fcntl(owner.lock, darwin.F_DUPFD_CLOEXEC, i32(0))
+	return descriptor, descriptor >= 0
+}
+
+@(private)
+instance_lock_close :: proc(descriptor: i32) { darwin.close(descriptor) }

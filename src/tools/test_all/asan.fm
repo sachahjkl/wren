@@ -9,6 +9,7 @@ filepath :: #import "std:path"
 time :: #import "std:temporal"
 #import "wb:tools/tooling"
 #import "std:collections"
+#import "base:target"
 
 // AddressSanitizer builds: heap and stack overflows, use after free, double frees, in the unit tests of packages (steps, one per package) or by hand in the browser and in a program.
 // Odin's -sanitize:address links LLVM's static ASan runtime, under which windows_hook_rtl_allocators (below) makes CreateProcess fail (os.process_exec: INVALID_PARAMETER). So the Odin code is compiled
@@ -70,7 +71,7 @@ asan_prepare :: proc(log: string) -> ^Asan_Tools {
 	}
 	_ = os.make_directory_all(ASAN_DIR)
 	if content, rerr := read_file_bytes(context.temp_allocator, dll); rerr == .None { _ = os.write_entire_file(fmt.temp("{}/clang_rt.asan_dynamic-x86_64.dll", ASAN_DIR), content) }
-	copy_d3d12_test_dlls(ASAN_DIR)
+	#if target.OS == .Windows { copy_d3d12_test_dlls(ASAN_DIR) }
 	plan := tooling.formula_build_plan({
 			pkg         = "src/browser",
 			out         = fmt.temp("{}/browser_flags.exe", ASAN_DIR),

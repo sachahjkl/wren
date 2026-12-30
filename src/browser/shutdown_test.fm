@@ -1,0 +1,391 @@
+#module browser
+
+#import "base:intrinsics"
+#import "std:memory"
+#import "std:os"
+#import "std:path"
+#import "std:strings"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:instance"
+#import "trame:platform"
+prefs_page :: #import "trame:prefs_page"
+setup :: #import "trame:setup"
+#import "trame:tasks"
+ui_devtools :: #import "trame:devtools"
+#import "trame:ui"
+#import "wb:host"
+
+@(private = "file")
+shutdown_window_fixture :: proc(t: ^testing.T) -> (app: ^App, first, second: ^Browser_Window) {
+	// Window and State records only. The fixture never presents a drawable.
+	VIEWPORT :: [2]int {320, 240}
+	app = app_make()
+	app.headless = true
+	_ = app_prefs_init(app)
+	app_loop_init(app)
+	app_fonts_init(app)
+	win := platform.open_window_offscreen("window lifecycle fixture", VIEWPORT)
+	if !testing.expect(t, win != nil) { app_free(app); return nil, nil, nil }
+	first = window_adopt_primary(app, win)
+	ui.init(first.ui, &app.fonts, &app.theme)
+	app.made += {.Ui}
+	second    = window_open(app, VIEWPORT, show = false)
+	if !testing.expect(t, second != nil) { app_free(app); return nil, nil, nil }
+	return
+}
+
+@(test)
+setup_intermediate_close_retains_state_on_rebind_refusal :: proc(t: ^testing.T) {
+	app, first, second := shutdown_window_fixture(t)
+	if app == nil do return
+	defer app_free(app)
+
+	prefs_page.install_init(&app.install, &app.prefs, setup_config(app), &app.announcer)
+	if !testing.expect(t, prefs_page.install_rebind(&app.install, first.ui)) do return
+	app.announcer.state = first.ui
+	app.install.pending = .Dismissed
+	params := ui.Build_Params {window_size = {f32(second.win.size.x), f32(second.win.size.y)}, window = second.win}
+	ui.begin_build(second.ui, params)
+	setup_build(app)
+	ui.end_build()
+	testing.expect_value(t, app.install.pending, setup.Event.Dismissed)
+
+	// Keep a tab to exercise close cancellation without starting a new navigation.
+	_ = tab_new(app)
+	first.win.closed = true
+	app.install.dialog.building = true
+	window_close(app, first)
+	app.install.dialog.building = false
+	if !testing.expect_value(t, app.windows.count, 2) do return
+	testing.expect(t, app.install.state == first.ui && !platform.is_closed(first.win))
+	testing.expect(t, app.announcer.state == first.ui && !intrinsics.atomic_load(&first.ui.posts.closed))
+	testing.expect_value(t, app.install.pending, setup.Event.Dismissed)
+
+	window_close(app, first)
+	if !testing.expect_value(t, app.windows.count, 1) do return
+	testing.expect(t, app.install.state == second.ui && app.announcer.state == second.ui)
+	ui.begin_build(second.ui, params)
+	setup_build(app)
+	ui.end_build()
+	testing.expect_value(t, app.install.pending, setup.Event.None)
+}
+
+@(test)
+setup_preserves_borrowed_preferences_during_startup_and_follow :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)
+	app.desktop_cfg.file_types = "html"
+	options := setup_config(app)
+	defer memory.free(app.stp.file_types, context.allocator)
+	borrowed := app.stp.file_types
+	app.desktop_cfg.file_types       = "svg"
+	app.desktop_cfg.register_browser = true
+
+	app.install.reading = true
+	setup_follow_prefs(app)
+	testing.expect(t, raw_data(app.stp.file_types) == raw_data(borrowed))
+	app.install.reading, app.install.following = false, true
+	setup_follow_prefs(app)
+	testing.expect(t, raw_data(app.stp.file_types) == raw_data(borrowed))
+	testing.expect(t, !options.choices[Setup_Choice.Register_Browser].on)
+
+	app.install.following = false
+	setup_follow_prefs(app)
+	testing.expect_value(t, app.stp.file_types, "svg")
+	testing.expect(t, options.choices[Setup_Choice.Register_Browser].on)
+}
+
+#if ui_devtools.TRAME_DEVTOOLS {
+	@(test)
+	browser_shutdown_endpoint_worker_finishes_during_intermediate_close :: proc(t: ^testing.T) {
+		app, served, other := shutdown_window_fixture(t)
+		if app == nil do return
+		defer app_free(app)
+		if !testing.expect(t, host.thread_call(browser_toolkit_prepare, app, "prepare endpoint fixture")) do return
+		if !testing.expect(t, app.ui_cdp != nil) do return
+		// Retire the unused prepared server and use an in-process ready server.
+		ui_cdp_window_closing(app, nil)
+		if !testing.expect(t, app.ui_cdp_ending == nil && tasks.wait_rest(&app.ui_cdp_finish_pool, INSTANCE_TEST_WAIT)) do return
+		srv := ui_devtools.start_local(served.win)
+		if !testing.expect(t, srv != nil) do return
+		app.ui_cdp, app.ui_cdp_owner = srv, served
+
+		ui_cdp_frame(app, other)
+		testing.expect(t, !app.ui_cdp_registered)
+		ui_cdp_frame(app, served)
+		// Five named demo states belong to the served browser interface.
+		DEMO_COUNT :: 5
+		testing.expect(t, app.ui_cdp_registered && srv.demos.count == DEMO_COUNT)
+		ui_cdp_frame(app, served)
+		testing.expect_value(t, srv.demos.count, DEMO_COUNT)
+
+		srv.encoding.store(1, .Release) // One outstanding encoder holds transport cleanup.
+		window_close(app, served)
+		testing.expect(t, app.ui_cdp == nil && app.ui_cdp_owner == nil && window_front(app) == other)
+		pool := &app.ui_cdp_finish_pool
+		sync.mutex_lock(&pool.lock)
+		deadline := time.monotonic_advance(time.monotonic_now(), INSTANCE_TEST_WAIT)
+
+		for pool.running == 0 {
+			remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+			if remaining <= 0 do break
+			_ = sync.cond_wait_with_timeout(&pool.rested, &pool.lock, remaining)
+		}
+
+		running := pool.running > 0
+		sync.mutex_unlock(&pool.lock)
+		if !testing.expect(t, running) { srv.encoding.store(0, .Release); return }
+
+		Stop_Probe :: struct {
+			pool:   ^tasks.Pool,
+			server: ^ui_devtools.Server,
+			chores_accepting: bool,
+		}
+		probe := Stop_Probe {pool, srv, false}
+		release_encoder := host.thread_start(proc(data: rawptr) {
+				probe := (^Stop_Probe)(data)
+				pool  := probe.pool
+				sync.mutex_lock(&pool.lock)
+				deadline := time.monotonic_advance(time.monotonic_now(), INSTANCE_TEST_WAIT)
+
+				for !pool.stopping {
+					remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+					if remaining <= 0 do break
+					_ = sync.cond_wait_with_timeout(&pool.changed, &pool.lock, remaining)
+				}
+
+				// Shutdown must wait for this running finish before closing admission to the chores.
+				probe.chores_accepting = pool.stopping && ui.chore_submit(proc(_: rawptr) {}, nil)
+				sync.mutex_unlock(&pool.lock)
+				probe.server.encoding.store(0, .Release)
+			}, &probe, name = "release endpoint fixture encoder")
+		if !testing.expect(t, release_encoder != nil) { srv.encoding.store(0, .Release); return }
+
+		browser_shutdown_close_posts(app)
+		browser_shutdown_toolkit(app)
+		host.thread_join(release_encoder)
+		testing.expect(t, probe.chores_accepting)
+		testing.expect(t, app.ui_cdp_ending == nil && !app.ui_cdp_finish_pool_started)
+	}
+
+	@(test)
+	browser_shutdown_endpoint_pool_refusal_keeps_detached_server :: proc(t: ^testing.T) {
+		app, served, other := shutdown_window_fixture(t)
+		if app == nil do return
+		defer app_free(app)
+		srv := ui_devtools.start_local(served.win)
+		if !testing.expect(t, srv != nil) do return
+		app.ui_cdp, app.ui_cdp_owner = srv, served
+
+		// One outstanding encoder makes stop_finish wait. Release it only after
+		// the served window has closed. The finish pool has no worker or reserved slot.
+		app.ui_cdp_finish_pool_started = true
+		srv.encoding.store(1, .Release)
+		window_close(app, served)
+		testing.expect(t, app.ui_cdp == nil && app.ui_cdp_ending == srv)
+		testing.expect(t, srv.win == nil && ui_devtools.start_status(srv) == .Stopped && window_front(app) == other)
+		srv.encoding.store(0, .Release)
+
+		browser_shutdown_close_posts(app)
+		browser_shutdown_toolkit(app)
+		testing.expect(t, app.ui_cdp_ending == nil)
+	}
+
+	@(test)
+	browser_shutdown_endpoint_prepared_without_state :: proc(t: ^testing.T) {
+		app := app_make()
+		defer app_free(app)
+		if !testing.expect(t, host.thread_call(browser_toolkit_prepare, app, "prepare endpoint fixture")) do return
+		srv := app.ui_cdp
+		if !testing.expect_value(t, ui_devtools.start_status(srv), ui_devtools.Start_Status.Pending) do return
+
+		browser_shutdown_close_posts(app)
+		testing.expect(t, app.ui_cdp == nil && app.ui_cdp_ending == srv)
+		testing.expect_value(t, ui_devtools.start_status(srv), ui_devtools.Start_Status.Stopped)
+		browser_shutdown_toolkit(app)
+		testing.expect(t, app.ui_cdp_ending == nil && !app.ui_chores_prepared)
+	}
+
+	@(test)
+	browser_shutdown_endpoint_queued_owner_closes_before_ready :: proc(t: ^testing.T) {
+		app, served, other := shutdown_window_fixture(t)
+		if app == nil do return
+		defer app_free(app)
+		if !testing.expect(t, host.thread_call(browser_toolkit_prepare, app, "prepare endpoint fixture")) do return
+		if !testing.expect(t, app.ui_cdp != nil) do return
+		chores := ui.chores()
+		// Hold admission so the queued start cannot read its environment or bind a socket.
+		sync.mutex_lock(&chores.lock)
+		start := ui_cdp_start(app, served)
+		ui_cdp_frame(app, served)
+		window_close(app, served)
+		// Finish cancels the queued start without waiting for its worker to admit it.
+		finished := tasks.wait_rest(&app.ui_cdp_finish_pool, INSTANCE_TEST_WAIT)
+		sync.mutex_unlock(&chores.lock)
+
+		testing.expect_value(t, start, ui_devtools.Start_Status.Pending)
+		testing.expect(t, finished && app.ui_cdp == nil && app.ui_cdp_owner == nil && window_front(app) == other)
+		ui_cdp_frame(app, other)
+		testing.expect(t, !app.ui_cdp_registered)
+	}
+
+	@(test)
+	browser_shutdown_endpoint_refused_owner_survives_nonowner_close :: proc(t: ^testing.T) {
+		app, served, other := shutdown_window_fixture(t)
+		if app == nil do return
+		defer app_free(app)
+		if !testing.expect(t, host.thread_call(browser_toolkit_prepare, app, "prepare endpoint fixture")) do return
+		srv := app.ui_cdp
+		if !testing.expect(t, srv != nil) do return
+		if !testing.expect(t, ui.chores_stop()) do return
+
+		testing.expect_value(t, ui_cdp_start(app, served), ui_devtools.Start_Status.Refused)
+		window_close(app, other)
+		testing.expect(t, app.ui_cdp == srv && app.ui_cdp_owner == served && window_front(app) == served)
+		ui_cdp_frame(app, served)
+		testing.expect(t, !app.ui_cdp_registered)
+		browser_shutdown_close_posts(app)
+		testing.expect(t, app.ui_cdp == nil && app.ui_cdp_owner == nil && app.ui_cdp_ending == srv)
+		browser_shutdown_toolkit(app)
+		testing.expect(t, app.ui_cdp_ending == nil && !app.ui_cdp_finish_pool_started)
+	}
+}
+
+@(private = "file")
+Shutdown_Reply :: struct {
+	owner:  int,
+	queued: sync.Sema,
+	ran, discarded, off_owner: bool,
+}
+
+@(test)
+browser_shutdown_discards_window_replies_on_worker :: proc(t: ^testing.T) {
+	// Offscreen window records need a nonempty viewport. This test does not build or render a frame.
+	VIEWPORT :: [2]int {320, 240}
+	folder, error := os.make_directory_temp("", "wren-toolkit-shutdown-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	app := app_make()
+	_    = app_prefs_init(app)
+	app.headless    = true
+	app.profile_dir = folder
+	app.cfg.persist_profile = true
+	replies: [3]Shutdown_Reply
+	defer if app != nil { app_free(app) }
+
+	win := platform.open_window_offscreen("shutdown fixture", VIEWPORT)
+	if !testing.expect(t, win != nil) do return
+	primary := window_adopt_primary(app, win)
+	app_fonts_init(app)
+	if !testing.expect(t, host.thread_call(proc(data: rawptr) { views_prepare((^App)(data)) }, app, "view fixture")) do return
+	ui.init(primary.ui, &app.fonts, &app.theme)
+	views_start(app)
+	views_attach(app, primary.ui)
+	app.made   += {.Ui}
+	additional := window_open(app, VIEWPORT, show = false)
+	if !testing.expect(t, additional != nil) do return
+
+	// Give the primary window a detached view without creating a native surface.
+	view_instance := window_view_instance(primary.id)
+	ui.view_open(&app.views, DEVTOOLS_VIEW, primary, view_instance, primary.ui)
+	ui.view_present(&app.views, DEVTOOLS_VIEW, .External, instance = view_instance)
+	ui.views_windows_step(primary.ui)
+	if !testing.expect_value(t, app.view_windows.count, 1) do return
+	view := &app.view_windows.data[0].state
+
+	if !testing.expect(t, ui.chores() != nil) do return
+	states := [3]^ui.State {primary.ui, additional.ui, view}
+
+	for state, index in states {
+		reply      := &replies[index]
+		reply.owner = sync.current_thread_id()
+		ui.set_post_wake(state, proc(data: rawptr) {
+				sync.sema_post(&(^Shutdown_Reply)(data).queued)
+			}, reply)
+		if !testing.expect(t, ui.task(state, proc(_: rawptr) {}, proc(data: rawptr, _: u64) {
+					(^Shutdown_Reply)(data).ran = true
+				}, reply, proc(data: rawptr) {
+					reply := (^Shutdown_Reply)(data)
+					reply.discarded = true
+					reply.off_owner = sync.current_thread_id() != reply.owner
+				})) do return
+	}
+
+	// All posts must be in their queues before the owner tears the States down.
+	for &reply in replies {
+		if !testing.expect(t, sync.sema_wait_with_timeout(&reply.queued, INSTANCE_TEST_WAIT)) do return
+	}
+
+	app_free(app)
+	app = nil
+
+	for reply in replies {
+		testing.expect(t, !reply.ran)
+		testing.expect(t, reply.discarded && reply.off_owner)
+	}
+
+	Saved_View :: struct {
+		file, instance: string,
+		open: bool,
+	}
+	saved := Saved_View {file = path.join(folder, VIEWS_FILE, allocator = context.temp_allocator), instance = view_instance}
+	if !testing.expect(t, host.thread_call(proc(data: rawptr) {
+				saved := (^Saved_View)(data)
+				views: ui.Views
+				ui.views_init(&views, {path = saved.file})
+				saved.open = ui.view_was_open(&views, DEVTOOLS_VIEW, saved.instance)
+				ui.views_destroy(&views)
+			}, &saved, "read saved view")) do return
+	testing.expect(t, saved.open, "The detached view was open when the browser quit.")
+}
+
+@(test)
+browser_shutdown_setup_takes_launch_after_finish :: proc(t: ^testing.T) {
+	app := app_make()
+	_    = app_prefs_init(app)
+	defer app_free(app)
+	// These are data only. Neither path is probed or launched by the fixture.
+	SETUP\  _COPY :: "fixture-installed-copy"
+	UPDATE\ _COPY :: "fixture-updated-copy"
+	prefs_page.install_init(&app.install, &app.prefs, {})
+	app.install.running = strings.clone("standalone", context.allocator) or_else ""
+	app.install.launch  = strings.clone(SETUP_COPY, context.allocator) or_else ""
+	app.relaunch        = strings.clone(UPDATE_COPY, context.allocator) or_else ""
+
+	browser_shutdown_close_posts(app)
+	setup_shutdown_begin(app)
+	browser_shutdown_toolkit(app)
+	testing.expect(t, app.install.ending && app.install.prefs == nil)
+	testing.expect_value(t, app.install.running, "")
+	testing.expect_value(t, app.install.launch, SETUP_COPY)
+	testing.expect_value(t, app.relaunch, UPDATE_COPY)
+
+	launch, allocator := setup_shutdown_take(app)
+	defer memory.free(launch, allocator)
+	testing.expect_value(t, app.install.launch, "")
+	testing.expect_value(t, launch, SETUP_COPY)
+	testing.expect_value(t, app.relaunch, UPDATE_COPY)
+}
+
+@(test)
+browser_shutdown_startup_rollback_releases_claim :: proc(t: ^testing.T) {
+	folder, error := os.make_directory_temp("", "wren-start-rollback-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+
+	options := instance.Instance_Options {name = instance_name(folder), identity = "rollback-fixture", wait_ms = INSTANCE_TEST_PROBE_ONCE}
+	start   := instance_test_hold(t, options, false)
+	if start == nil do return
+	app := app_make()
+	_    = app_prefs_init(app)
+	app.profile_dir      = strings.clone(folder, context.allocator) or_else ""
+	app.profile_instance = start
+
+	// The profile is claimed, but startup did not get as far as the loop or UI.
+	app_start_rollback(app, {}, nil)
+	outcome, owner := instance.acquire(options, nil)
+	testing.expect_value(t, outcome, instance.Outcome.First)
+	instance.owner_stop(&owner)
+}

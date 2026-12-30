@@ -1,0 +1,110 @@
+#+build darwin
+#module browser
+
+#import "std:testing"
+#import "trame:platform"
+
+#if #config(TRAME_DARWIN_DESKTOP_TEST, false) {
+	@(private = "file")
+	finder_batch_check_destroy :: proc(win: ^platform.Window, user: rawptr) {
+		t := (^testing.T)(user)
+		w := (^Browser_Window)(win.user)
+		testing.expect(t, w.finder.batch.storage == nil && len(w.finder.batch.paths) == 0)
+	}
+
+	@(test)
+	darwin_finder_batch_fifo_survives_nested_poll :: proc(t: ^testing.T) {
+		app := finder_test_app()
+		defer finder_test_end(app)
+		w := window_open(app, FINDER_TEST_SIZE)
+		if !testing.expect(t, w != nil) do return
+		window_activate(app, w)
+		paths     := FINDER_TEST_PATHS
+		last_path := "/tmp/next request.html"
+		if !testing.expect(t, platform.inject_open_batch(w.win, paths)) do return
+		if !testing.expect(t, platform.inject_open_batch(w.win, { last_path })) do return
+
+		gate := platform.frame_gate()
+		token, admitted := platform.frame_gate_begin(gate, .Full)
+		if !testing.expect(t, admitted) do return
+		platform.frame_gate_stage(gate, .Work)
+		finder_test_poll(t, app, w, .Light)
+		platform.frame_gate_end(gate, token)
+		testing.expect_value(t, w.tabs.count, 0)
+		testing.expect_value(t, len(w.finder.batch.paths), 0)
+		testing.expect(t, platform.open_batch_pending(w.win))
+		testing.expect(t, .Asked in window_causes(app, w))
+
+		finder_test_poll(t, app, w)
+		if !testing.expect_value(t, w.tabs.count, 1) do return
+		testing.expect_value(t, current_tab(app).url, FINDER_TEST_URLS[0])
+		testing.expect(t, platform.open_batch_pending(w.win))
+
+		finder_test_poll(t, app, w)
+		if !testing.expect_value(t, w.tabs.count, len(paths)) do return
+		testing.expect_value(t, w.tabs.data[1].url, FINDER_TEST_URLS[1])
+		testing.expect_value(t, current_tab(app).url, FINDER_TEST_URLS[0])
+		testing.expect(t, platform.open_batch_pending(w.win))
+
+		finder_test_poll(t, app, w)
+		testing.expect_value(t, w.tabs.count, len(paths) + 1)
+		testing.expect_value(t, current_tab(app).url, "file:///tmp/next%20request.html")
+		testing.expect(t, !finder_batch_pending(w))
+
+		// Leave part of a request with Wren when the fixture shuts down.
+		if !testing.expect(t, platform.inject_open_batch(w.win, paths)) do return
+		finder_test_poll(t, app, w)
+		testing.expect(t, w.finder.batch.storage != nil)
+		_, _ = platform.window_on_destroy(w.win, finder_batch_check_destroy, t)
+	}
+
+	@(test)
+	darwin_finder_batch_restores_target_then_closes :: proc(t: ^testing.T) {
+		app := finder_test_app()
+		defer finder_test_end(app)
+		other  := window_open(app, FINDER_TEST_SIZE)
+		target := window_open(app, FINDER_TEST_SIZE)
+		if !testing.expect(t, other != nil && target != nil) do return
+		platform.minimize(other.win)
+		platform.minimize(target.win)
+		paths := FINDER_TEST_PATHS
+		if !testing.expect(t, platform.inject_open_batch(target.win, paths)) do return
+		if !testing.expect(t, platform.inject_open_batch(target.win, { "/tmp/still queued.html" })) do return
+
+		// Both windows start minimized, so this pass pumps native events without drawing.
+		if !testing.expect(t, windows_pass(app)) do return
+		testing.expect(t, window_front(app) == target)
+		testing.expect(t, platform.is_minimized(other.win) && !platform.is_minimized(target.win))
+		testing.expect_value(t, target.tabs.count, 0)
+		testing.expect(t, platform.open_batch_pending(target.win))
+
+		finder_test_poll(t, app, target)
+		testing.expect_value(t, target.tabs.count, 1)
+		testing.expect(t, len(target.finder.batch.paths) == len(paths) && platform.open_batch_pending(target.win))
+		last_path := "/tmp/next window.html"
+		if !testing.expect(t, platform.inject_open_batch(other.win, { last_path })) do return
+		window_activate(app, other)
+		finder_test_poll(t, app, other)
+		testing.expect_value(t, other.tabs.count, 0)
+		testing.expect(t, platform.open_batch_pending(other.win))
+
+		window_activate(app, target)
+		platform.request_close(target.win)
+		finder_test_poll(t, app, target)
+		testing.expect_value(t, target.tabs.count, 1)
+		testing.expect(t, !finder_batch_pending(target))
+		_, _ = platform.window_on_destroy(target.win, finder_batch_check_destroy, t)
+		window_close(app, target)
+		testing.expect(t, app.windows.count == 1 && window_front(app) == other && other.tabs.count == 0)
+		window_activate(app, other)
+		// The first poll restores the minimized successor without delivering the path.
+		finder_test_poll(t, app, other)
+		testing.expect_value(t, other.tabs.count, 0)
+		finder_test_poll(t, app, other)
+		if !testing.expect_value(t, other.tabs.count, 1) do return
+		testing.expect_value(t, current_tab(app).url, FINDER_TEST_URLS[1])
+		finder_test_poll(t, app, other)
+		if !testing.expect_value(t, other.tabs.count, 2) do return
+		testing.expect_value(t, current_tab(app).url, "file:///tmp/next%20window.html")
+	}
+}

@@ -27,7 +27,7 @@ Attribute :: struct {
 Sink :: struct {
 	user: rawptr,
 	start_element: proc(user: rawptr, uri, prefix, local: string, attrs: []Attribute),
-	end_element:   proc(user: rawptr),
+	end\ _element: proc(user: rawptr),
 	text:    proc(user: rawptr, s: string),
 	cdata:   proc(user: rawptr, s: string),
 	comment: proc(user: rawptr, s: string),

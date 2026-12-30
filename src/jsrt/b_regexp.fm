@@ -10,7 +10,7 @@ fe :: #import "frontend"
 #import "std:collections"
 
 // The arena of one pattern's compile: block size, the size from which an allocation gets a block of its own.
-RE_COMPILE_BLOCK_BYTES :: 16 * 1024
+RE_COMPILE_BLOCK\  _BYTES :: 16 * 1024
 RE_COMPILE_OUT_BAND_BYTES :: 4 * 1024
 // Host stack the pattern compiler may use.
 RE_COMPILE_STACK_BYTES :: 256 * 1024

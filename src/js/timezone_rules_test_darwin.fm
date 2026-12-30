@@ -1,0 +1,152 @@
+#+build darwin
+#module js
+
+#import "std:bytes"
+#import "std:math"
+#import "std:memory"
+#import "std:temporal"
+#import "std:testing"
+
+@(private = "file") TEST_EPOCH_MILLISECONDS :: 0.0
+@(private = "file") TEST_INSTANT_BEFORE_EPOCH :: -0.5 // An instant in the second before the Unix epoch.
+@(private = "file") TEST_MILLISECOND :: 1.0
+@(private = "file") TEST_HISTORICAL_WEST_SECONDS :: 30 * SECONDS_PER_MINUTE + 45 // Synthetic local mean time.
+@(private = "file") TEST_STANDARD_EAST_SECONDS :: 5 * SECONDS_PER_HOUR + 45 * SECONDS_PER_MINUTE // Nepal's standard offset.
+@(private = "file") TEST_DAYLIGHT_EAST_SECONDS :: TEST_STANDARD_EAST_SECONDS + SECONDS_PER_HOUR // Synthetic Nepal DST.
+@(private = "file") TEST_HISTORICAL_WEST_MINUTES :: TEST_HISTORICAL_WEST_SECONDS / SECONDS_PER_MINUTE
+@(private = "file") TEST_STANDARD_WEST_MINUTES :: -TEST_STANDARD_EAST_SECONDS / SECONDS_PER_MINUTE
+@(private = "file") TEST_DAYLIGHT_WEST_MINUTES :: -TEST_DAYLIGHT_EAST_SECONDS / SECONDS_PER_MINUTE
+@(private = "file") TEST_CONTINUATION :: "NPT-5:45NDT-6:45,M3.2.0,M11.1.0"
+@(private = "file") TZIF_FIXTURE_CAPACITY :: 256 // Room for two headers, six time types and two transitions with their footer.
+
+@(private = "file")
+timezone_fixture_milliseconds :: proc "contextless" (date: temporal.Plain_Date, hour: i64 = 0, minute: i64 = 0) -> f64 {
+	seconds := temporal.days_since_epoch(date) * temporal.SECONDS_PER_DAY + hour * SECONDS_PER_HOUR + minute * SECONDS_PER_MINUTE
+	return f64(seconds * MILLISECONDS_PER_SECOND)
+}
+
+@(private = "file")
+timezone_fixture_tzif :: proc(buffer: []u8, final_transition: f64) -> []u8 {
+	writer      := bytes.writer_make(buffer)
+	offsets     := []i32 {-TEST_HISTORICAL_WEST_SECONDS, TEST_STANDARD_EAST_SECONDS, TEST_DAYLIGHT_EAST_SECONDS}
+	times       := []i64 {0, i64(final_transition / MILLISECONDS_PER_SECOND)} // The Unix epoch and the next synthetic transition.
+	designation := "SYN\x00" // One NUL-terminated abbreviation shared by all three types.
+	reserved: [TZIF_RESERVED_BYTES]u8
+	time_widths := []int {TZIF_SHORT_TIME_BYTES, TZIF_LONG_TIME_BYTES}
+
+	for time_bytes in time_widths {
+		count := len(times)
+		if time_bytes == TZIF_SHORT_TIME_BYTES do count = 0 // Force the parser to read the second block.
+		_ = bytes.write_bytes(&writer, transmute([]u8) TZIF_MAGIC)
+		_ = bytes.write_u8(&writer, '3')
+		_ = bytes.write_bytes(&writer, reserved)
+		_ = bytes.write_u32_be(&writer, 0) // No UTC/local indicators.
+		_ = bytes.write_u32_be(&writer, 0) // No standard/wall indicators.
+		_ = bytes.write_u32_be(&writer, 0) // No leap-second records.
+		_ = bytes.write_u32_be(&writer, u32(count))
+		_ = bytes.write_u32_be(&writer, u32(len(offsets)))
+		_ = bytes.write_u32_be(&writer, u32(len(designation)))
+
+		for seconds in times[:count] do _ = bytes.write_i64_be(&writer, seconds)
+
+		for index in 0..<count do _ = bytes.write_u8(&writer, u8(index + 1)) // Types after zero apply after each transition.
+
+		for offset in offsets {
+			_ = bytes.write_i32_be(&writer, offset)
+			_ = bytes.write_u8(&writer, 0) // A zero DST flag does not change the stored offset.
+			_ = bytes.write_u8(&writer, 0) // Index of the only designation.
+		}
+
+		_ = bytes.write_bytes(&writer, transmute([]u8) designation)
+	}
+
+	_ = bytes.write_bytes(&writer, transmute([]u8)("\n" + TEST_CONTINUATION + "\n"))
+	return buffer[:writer.position]
+}
+
+@(test)
+timezone_rules_history_and_limits :: proc(test: ^testing.T) {
+	buffer: [TZIF_FIXTURE_CAPACITY]u8
+	// In 2040 the second Sunday of March starts DST at 02:00 local, March 10 at 20:15 UTC.
+	late := timezone_fixture_milliseconds({2040, 3, 10}, 20, 15)
+	rules, parsed := timezone_tzif(timezone_fixture_tzif(buffer, late), context.allocator)
+	testing.expect(test, parsed)
+	if !parsed do return
+	defer memory.free_slice(rules.transition_seconds, context.allocator)
+	defer memory.free_slice(rules.transition_offsets, context.allocator)
+
+	testing.expect_value(test, timezone_rule_offset(&rules, TEST_INSTANT_BEFORE_EPOCH), TEST_HISTORICAL_WEST_MINUTES)
+	testing.expect_value(test, timezone_rule_offset(&rules, TEST_EPOCH_MILLISECONDS), TEST_STANDARD_WEST_MINUTES)
+	testing.expect_value(test, timezone_rule_offset(&rules, late - TEST_MILLISECOND), TEST_STANDARD_WEST_MINUTES)
+	testing.expect_value(test, timezone_rule_offset(&rules, late), TEST_DAYLIGHT_WEST_MINUTES)
+	testing.expect_value(test, timezone_rule_offset(&rules, late + MILLISECONDS_PER_SECOND), TEST_DAYLIGHT_WEST_MINUTES)
+	// November 4, 2040 at 02:00 local (November 3 at 19:15 UTC) is in the POSIX continuation.
+	autumn := timezone_fixture_milliseconds({2040, 11, 3}, 19, 15)
+	testing.expect_value(test, timezone_rule_offset(&rules, autumn - TEST_MILLISECOND), TEST_DAYLIGHT_WEST_MINUTES)
+	testing.expect_value(test, timezone_rule_offset(&rules, autumn), TEST_STANDARD_WEST_MINUTES)
+	testing.expect_value(test, timezone_rule_offset(&rules, -JS_TIME_CLIP_MILLISECONDS), TEST_HISTORICAL_WEST_MINUTES)
+	// The positive TimeClip limit is in September, between the fixture's daylight transitions.
+	testing.expect_value(test, timezone_rule_offset(&rules, JS_TIME_CLIP_MILLISECONDS), TEST_DAYLIGHT_WEST_MINUTES)
+	testing.expect_value(test, timezone_rule_offset(&rules, -JS_TIME_CLIP_MILLISECONDS - TEST_MILLISECOND), 0)
+	testing.expect_value(test, timezone_rule_offset(&rules, JS_TIME_CLIP_MILLISECONDS + TEST_MILLISECOND), 0)
+	testing.expect_value(test, timezone_rule_offset(&rules, math.nan_f64()), 0)
+}
+
+@(test)
+timezone_rules_invalid_tzif :: proc(test: ^testing.T) {
+	buffer: [TZIF_FIXTURE_CAPACITY]u8
+	duplicate := timezone_fixture_tzif(buffer, TEST_EPOCH_MILLISECONDS)
+	_, parsed := timezone_tzif(duplicate, context.allocator)
+	testing.expect(test, !parsed)
+	// Use a later transition so only the damaged footer causes this failure.
+	valid    := timezone_fixture_tzif(buffer, f64(MILLISECONDS_PER_SECOND))
+	_, parsed = timezone_tzif(valid[:len(valid) - 1], context.allocator) // Remove the footer's closing delimiter.
+	testing.expect(test, !parsed)
+}
+
+@(test)
+timezone_rules_posix_calendar :: proc(test: ^testing.T) {
+	SYDNEY_STANDARD_SECONDS :: 10 * SECONDS_PER_HOUR
+	SYDNEY_DAYLIGHT_SECONDS :: SYDNEY_STANDARD_SECONDS + SECONDS_PER_HOUR
+	sydney, parsed := timezone_posix("AEST-10AEDT,M10.1.0,M4.1.0/3")
+	testing.expect(test, parsed)
+	rules := Timezone_Rules {continuation = sydney}
+	// Sydney reverts to standard time on April 7, 2024 at 03:00 AEDT (April 6 16:00 UTC).
+	end := timezone_fixture_milliseconds({2024, 4, 6}, 16)
+	testing.expect_value(test, timezone_rule_offset(&rules, end - TEST_MILLISECOND), -SYDNEY_DAYLIGHT_SECONDS / SECONDS_PER_MINUTE)
+	testing.expect_value(test, timezone_rule_offset(&rules, end), -SYDNEY_STANDARD_SECONDS / SECONDS_PER_MINUTE)
+	// The first Sunday in October is October 6, 2024. The default 02:00 AEST is October 5 16:00 UTC.
+	start := timezone_fixture_milliseconds({2024, 10, 5}, 16)
+	testing.expect_value(test, timezone_rule_offset(&rules, start - TEST_MILLISECOND), -SYDNEY_STANDARD_SECONDS / SECONDS_PER_MINUTE)
+	testing.expect_value(test, timezone_rule_offset(&rules, start), -SYDNEY_DAYLIGHT_SECONDS / SECONDS_PER_MINUTE)
+
+	julian, julian_ok         := timezone_posix("STD0DST,J60/0,J300/0")
+	zero_based, zero_based_ok := timezone_posix("STD0DST,59/0,299/0")
+	testing.expect(test, julian_ok && zero_based_ok)
+	leap_day := timezone_fixture_milliseconds({2024, 2, 29}) // Index 59, excluded by the J form.
+	rules.continuation = julian
+	testing.expect_value(test, timezone_rule_offset(&rules, leap_day), 0)
+	rules.continuation = zero_based
+	testing.expect_value(test, timezone_rule_offset(&rules, leap_day), -POSIX_DAYLIGHT_ADVANCE / SECONDS_PER_MINUTE)
+
+	signed, signed_ok := timezone_posix("STD0DST,J1/-2,J2/0")
+	testing.expect(test, signed_ok)
+	rules.continuation = signed
+	// The next year's first transition falls at 22:00 UTC on December 31.
+	early_start := timezone_fixture_milliseconds({2023, 12, 31}, 22)
+	testing.expect_value(test, timezone_rule_offset(&rules, early_start - TEST_MILLISECOND), 0)
+	testing.expect_value(test, timezone_rule_offset(&rules, early_start), -POSIX_DAYLIGHT_ADVANCE / SECONDS_PER_MINUTE)
+
+	permanent, permanent_ok := timezone_posix("EST5EDT,0/0,J365/25")
+	testing.expect(test, permanent_ok)
+	rules.continuation = permanent
+	// December 31 at 25:00 EDT and January 1 at 00:00 EST both name 05:00 UTC.
+	year_boundary := timezone_fixture_milliseconds({2024, 1, 1}, 5)
+	PERMANENT_DAYLIGHT_MINUTES :: 4 * SECONDS_PER_HOUR / SECONDS_PER_MINUTE // EDT is four hours west of UTC.
+	testing.expect_value(test, timezone_rule_offset(&rules, year_boundary), PERMANENT_DAYLIGHT_MINUTES)
+
+	fixed, fixed_ok := timezone_posix("<+0545>-5:45")
+	testing.expect(test, fixed_ok)
+	rules.continuation = fixed
+	testing.expect_value(test, timezone_rule_offset(&rules, TEST_EPOCH_MILLISECONDS), TEST_STANDARD_WEST_MINUTES)
+}

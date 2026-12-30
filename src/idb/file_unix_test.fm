@@ -1,0 +1,69 @@
+#+build linux, darwin
+#module idb
+
+#import "std:os"
+#import "std:testing"
+
+@(test)
+unix_file_position_survives_replacement :: proc(t: ^testing.T) {
+	path := temp_path("positional.widb")
+	defer _ = file_delete(path)
+	original, opened := file_open(path, true, true)
+	if !testing.expect(t, opened) do return
+	defer file_close(&original)
+
+	// Leave a gap before the value to check zero fill and a nonzero offset.
+	POSITION :: 2
+	VALUE_LENGTH :: len("ab")
+	value := [VALUE_LENGTH]byte {'a', 'b'}
+	testing.expect(t, file_write_at(original, POSITION, value))
+	replacement := []byte {'n'}
+	testing.expect(t, file_replace_parts(path, {replacement}, false))
+	changed := []byte {'c'}
+	testing.expect(t, file_write_at(original, POSITION, changed))
+	buffer: [POSITION + VALUE_LENGTH]byte
+	testing.expect(t, file_read_at(original, 0, buffer))
+	testing.expect_value(t, buffer, {0, 0, 'c', 'b'})
+	cursor, seek_error := os.seek(original, 0, .Current)
+	testing.expect(t, seek_error == .None)
+	testing.expect_value(t, cursor, 0)
+
+	// Shrink the old file, then extend through the discarded value.
+	testing.expect(t, file_truncate(original, POSITION))
+	testing.expect(t, !file_read_at(original, 0, buffer))
+	testing.expect(t, file_truncate(original, i64(len(buffer))))
+	testing.expect(t, file_read_at(original, POSITION, buffer[POSITION:]))
+	testing.expect_value(t, buffer, {})
+
+	current, current_opened := file_open(path, false, false)
+	if !testing.expect(t, current_opened) do return
+	defer file_close(&current)
+	testing.expect(t, !file_write_at(current, 0, changed))
+	testing.expect(t, file_delete(path))
+	testing.expect(t, !file_exists(path))
+	testing.expect(t, file_read_at(current, 0, buffer[:len(replacement)]))
+	testing.expect_value(t, buffer[0], replacement[0])
+	file_close(&current)
+	testing.expect(t, !file_valid(current))
+	testing.expect(t, !file_read_at(current, 0, buffer))
+}
+
+@(test)
+unix_file_rejects_invalid_ranges :: proc(t: ^testing.T) {
+	path := temp_path("positional-bounds.widb")
+	defer _ = file_delete(path)
+	file, opened := file_open(path, true, true)
+	if !testing.expect(t, opened) do return
+	defer file_close(&file)
+
+	// A byte starting at the largest file size would end beyond it.
+	value := []byte {'x'}
+	testing.expect(t, !file_read_at(file, max(i64), value))
+	testing.expect(t, !file_write_at(file, max(i64), value))
+	testing.expect(t, !file_read_at(file, -1, value))
+	testing.expect(t, !file_write_at(file, -1, value))
+	testing.expect(t, !file_truncate(file, -1))
+	size, sized := file_size(file)
+	testing.expect(t, sized)
+	testing.expect_value(t, size, 0)
+}

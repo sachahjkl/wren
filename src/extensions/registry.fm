@@ -74,13 +74,13 @@ image_url :: proc(im: ^Image, rel: string) -> string {
 
 // What image_load gives the loop thread. Strings are allocated with the process allocator (freed by load_result_destroy).
 Load_Result :: struct {
-	image:      ^Image, // nil when the folder could not be read at all
-	path:       string, // the absolute folder
-	source:     Source_Kind, // a packed install (archive_install) says which kind it came from
-	error:      string, // why it does not run ("" : it runs)
-	local_text: string, // the stored areas, as area_serialize wrote them
-	sync_text:  string,
-	state_text: string, // state.txt (state_serialize): the events its background listens to
+	image:        ^Image, // nil when the folder could not be read at all
+	path:         string, // the absolute folder
+	source:       Source_Kind, // a packed install (archive_install) says which kind it came from
+	error:        string, // why it does not run ("" : it runs)
+	local\ _text: string, // the stored areas, as area_serialize wrote them
+	sync\  _text: string,
+	state\ _text: string, // state.txt (state_serialize): the events its background listens to
 }
 
 load_result_destroy :: proc(r: ^Load_Result) {
@@ -235,7 +235,7 @@ Action_State :: struct {
 
 Alarm :: struct {
 	name:      string, // owned
-	when_ms:   f64, // unix ms of its next firing
+	when\ _ms: f64, // unix ms of its next firing
 	period_ms: f64, // 0: once
 }
 
@@ -644,7 +644,7 @@ Idle_State :: enum u8 { Active, Idle, Locked }
 IDLE_STATE_NAMES := [Idle_State]string {.Active = "active", .Idle = "idle", .Locked = "locked"}
 
 IDLE_DEFAULT_INTERVAL :: 60 // seconds (Chrome's)
-IDLE_MIN_INTERVAL :: 15 // seconds: a shorter interval is raised to this (Chrome's)
+IDLE_MIN\   _INTERVAL :: 15 // seconds: a shorter interval is raised to this (Chrome's)
 
 // The state for `idle_seconds` since the last input and a detection interval (seconds). `locked`: the system says the
 // screen is locked (Wren does not know it on every system: false there).

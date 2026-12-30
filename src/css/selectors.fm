@@ -115,7 +115,7 @@ Compound :: struct { simples: []Simple }
 // What a selector's lists start with, in the sheet's memory, which keeps what they outgrow: the default of eight made a
 // rule of `.a .b` hold about 3 KB, most of a sheet's memory, its pages touched once.
 COMPOUNDS_RESERVE :: 3
-SIMPLES_RESERVE :: 2
+SIMPLES\ _RESERVE :: 2
 
 Complex :: struct {
 	compounds:      []Compound, // left to right

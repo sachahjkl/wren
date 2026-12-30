@@ -43,11 +43,11 @@ i18n :: #import "trame:i18n"
 Dev_Dock :: enum u8 { Bottom, Right, Left, Top, Floating, Window }
 Dev_Panel :: enum u8 { Console, Elements, Network, Application, Performance, Memory }
 
-DEV_DOCK_NAMES   := [Dev_Dock]string {.Bottom = "bottom", .Right = "right", .Left = "left", .Top = "top", .Floating = "floating", .Window = "window"}
-DEV_PANEL_NAMES  := [Dev_Panel]string {.Console = "console", .Elements = "elements", .Network = "network", .Application = "application", .Performance = "performance", .Memory = "memory"}
-DEV_PANEL_TITLES := [Dev_Panel]string {.Console = "Console", .Elements = "Elements", .Network = "Network", .Application = "Application", .Performance = "Performance", .Memory = "Memory"}
-DEV_PANEL_ICONS  := [Dev_Panel]Dt_Icon {.Console = .Tab_Console, .Elements = .Tab_Elements, .Network = .Tab_Network, .Application = .Tab_Application, .Performance = .Tab_Performance, .Memory = .Tab_Memory}
-DEV_DOCK_TITLES  := [Dev_Dock]string {.Bottom = "Dock to bottom", .Right = "Dock to right", .Left = "Dock to left", .Top = "Dock to top", .Floating = "Undock into a floating panel", .Window = "Open in a separate window"}
+DEV_DOCK\  _NAMES := [Dev_Dock]string {.Bottom = "bottom", .Right = "right", .Left = "left", .Top = "top", .Floating = "floating", .Window = "window"}
+DEV_PANEL\ _NAMES := [Dev_Panel]string {.Console = "console", .Elements = "elements", .Network = "network", .Application = "application", .Performance = "performance", .Memory = "memory"}
+DEV_PANEL_TITLES  := [Dev_Panel]string {.Console = "Console", .Elements = "Elements", .Network = "Network", .Application = "Application", .Performance = "Performance", .Memory = "Memory"}
+DEV_PANEL_ICONS   := [Dev_Panel]Dt_Icon {.Console = .Tab_Console, .Elements = .Tab_Elements, .Network = .Tab_Network, .Application = .Tab_Application, .Performance = .Tab_Performance, .Memory = .Tab_Memory}
+DEV_DOCK_TITLES   := [Dev_Dock]string {.Bottom = "Dock to bottom", .Right = "Dock to right", .Left = "Dock to left", .Top = "Dock to top", .Floating = "Undock into a floating panel", .Window = "Open in a separate window"}
 // The commands (commands.odin) that move the view: their shortcuts are shown in the menus ("": none).
 DEV_DOCK_COMMANDS := [Dev_Dock]string {.Bottom = "view.devtools_dock_bottom", .Right = "view.devtools_dock_right", .Left = "view.devtools_dock_left", .Top = "", .Floating = "view.devtools_dock_floating", .Window = "view.devtools_detach"}
 // The places the panel's own menu offers (the toolkit's menu and palette offer every one).

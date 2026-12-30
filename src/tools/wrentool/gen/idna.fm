@@ -29,7 +29,7 @@ UCD_FILES := []Ucd_File {
 }
 // UnicodeData.txt's field of the canonical combining class; a virama's class.
 UCD_FIELD_COMBINING_CLASS :: 3
-VIRAMA_COMBINING_CLASS :: "9"
+VIRAMA_COMBINING\  _CLASS :: "9"
 // Values per line of the generated arrays.
 IDNA_VALUES_PER_LINE :: 8
 

@@ -1,0 +1,126 @@
+#module demos
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:path"
+#import "std:strings"
+#import "wb:tools/tooling"
+
+@(private)
+EXAMPLES_PREFIX :: "examples/"
+@(private)
+SITE_PREFIX :: EXAMPLES_PREFIX + "site/"
+@(private)
+INDEX_MARK :: "Made from the DEMOS table"
+@(private)
+GUESTS := []string {"counter", "fetchpage", "formstest", "mutation", "mutation_class", "workerstest_worker"}
+// Preserve the stack layout that Odin uses when linking these guests itself.
+@(private)
+ODIN_WASM_STACK_BYTES :: 1 << 20
+
+// Run from the checkout root. The destination is owned by this stage.
+stage :: proc(destination: string) -> bool {
+	parent := path.parent(destination)
+	if error := os.make_directory_all(parent); error != .None do return failed(parent, error)
+	work, error := os.make_directory_temp(parent, "wren-demos-*", context.temp_allocator)
+	if error != .None do return failed(parent, error)
+	defer _ = os.remove_all(work)
+	folder := path.join(work, "site", allocator = context.temp_allocator)
+	if !copy_site(folder) do return false
+
+	odin := tooling.odin_program()
+	linker, reason := tooling.find_wasm_linker(odin)
+	if reason != "" do return failed("guest linker", reason)
+
+	for guest in GUESTS {
+		object := path.join(work, fmt.temp("{}.o", guest), allocator = context.temp_allocator)
+		module := path.join(folder, fmt.temp("{}.wasm", guest), allocator = context.temp_allocator)
+		if tooling.run({ command = { odin, "build", fmt.temp("{}{}", EXAMPLES_PREFIX, guest),
+					"-build-mode:obj", "-target:" + tooling.JS_GUEST_TARGET, "-no-entry-point",
+					"-default-to-nil-allocator", "-collection:wren=sdk/odin", fmt.temp("-out:{}", object), "-o:size"}}) != 0 {
+			return failed(guest, "Odin could not compile the guest")
+		}
+		if tooling.run({ command = { linker, object, "-o", module, "--stack-first", "-z",
+					fmt.temp("stack-size={}", ODIN_WASM_STACK_BYTES), "--allow-undefined", "--no-entry"}}) != 0 {
+			return failed(guest, "wasm-ld could not link the guest")
+		}
+		if !os.is_file(module) do return failed(module, "wasm-ld did not write the module")
+	}
+
+	if !guests_built(folder) do return false
+	return replace(folder, destination)
+}
+
+@(private)
+copy_site :: proc(folder: string, checkout: string = "") -> bool {
+	// Copy only indexed files. Capture returns a counted string, so Git's NUL separators survive.
+	list, code := tooling.capture({"git", "ls-files", "-z", "--", SITE_PREFIX}, dir = checkout, allocator = context.temp_allocator)
+	if code != 0 || list == "" do return failed(SITE_PREFIX, fmt.temp("cannot list checked-in site files: {}", list))
+	files, split_error := strings.split(list, "\x00", context.temp_allocator)
+	if split_error != .None do return failed(SITE_PREFIX, split_error)
+
+	for relative in files {
+		if relative == "" do continue
+		if !strings.has_prefix(relative, SITE_PREFIX) do return failed(relative, "expected a path under examples/site")
+		source := path.join(checkout, relative, allocator = context.temp_allocator)
+		info, stat_error := os.lstat(source, context.temp_allocator)
+		if stat_error != .None do return failed(source, stat_error)
+		if info.type != .Regular do return failed(source, "expected a regular site file")
+		destination := path.join(folder, relative[len(SITE_PREFIX):], allocator = context.temp_allocator)
+		if error := os.make_directory_all(path.parent(destination)); error != .None do return failed(destination, error)
+		if error := os.copy_file(source, destination); error != .None do return failed(source, error)
+	}
+
+	index := path.join(folder, "index.html", allocator = context.temp_allocator)
+	html, read_error := os.read_entire_file(index, context.temp_allocator)
+	if read_error != .None do return failed(index, read_error)
+	if !strings.contains(string(html), INDEX_MARK) do return failed(index, "is not the demos index")
+	return true
+}
+
+@(private)
+guests_built :: proc(folder: string) -> bool {
+	entries, list_error := os.read_directory(folder, context.temp_allocator)
+	if list_error != .None do return failed(folder, list_error)
+	MARK :: `src="`
+
+	for entry in entries {
+		if entry.type == .Directory {
+			if !guests_built(entry.fullpath) do return false
+			continue
+		}
+		if !strings.has_suffix(entry.name, ".html") do continue
+		html, error := os.read_entire_file(entry.fullpath, context.temp_allocator)
+		if error != .None do return failed(entry.fullpath, error)
+		text := string(html)
+
+		for {
+			start := strings.index_string(text, MARK)
+			if start < 0 do break
+			text = text[start + len(MARK):]
+			end := strings.index_byte(text, '"')
+			if end < 0 do break
+			name := text[:end]
+			if strings.has_suffix(name, ".wasm") && !strings.contains_any(name, "/:") &&
+			!os.is_file(path.join(folder, name, allocator = context.temp_allocator)) {
+				return failed(entry.fullpath, fmt.temp("loads {}, which is not built", name))
+			}
+			text = text[end + 1:]
+		}
+	}
+
+	return true
+}
+
+@(private)
+replace :: proc(folder, destination: string) -> bool {
+	if error := os.remove_all(destination); error != .None && error != .Not_Found do return failed(destination, error)
+	if error := os.rename(folder, destination); error != .None do return failed(destination, error)
+	return true
+}
+
+@(private)
+failed :: proc(subject: string, reason: any) -> bool {
+	_ = os.write_standard_error(fmt.temp("wrentool demos: {}: {}\n", subject, reason))
+	return false
+}

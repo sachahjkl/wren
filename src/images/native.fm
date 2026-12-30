@@ -25,6 +25,8 @@
 		"system:libucrt.lib",
 		"system:libvcruntime.lib",
 	}
+} else #if target.OS == .Darwin {
+	wren_native :: #foreign "../../build/native/darwin-arm64/libwren_native.a"
 } else {
 	// wrentool build native (cargo for this system): Rust's standard library needs libdl, libpthread and libm
 	wren_native :: #foreign { "../../build/native-linux/libwren_native.a", "system:fontconfig", "system:opus", "system:asound", "system:dl", "system:pthread", "system:m" }
@@ -37,7 +39,7 @@ Wm_Limits :: struct {
 	max_frames:       u32,
 	max_pixels:       u64,
 	max_image_bytes:  u64,
-	min_delay_ms:     u32,
+	min_delay\   _ms: u32,
 	default_delay_ms: u32,
 	first_frame_only: u8,
 	color_manage:     u8,
@@ -107,7 +109,7 @@ raster_code :: proc(f: Format) -> u32 {
 	wm_raster_probe :: proc(format: u32, data: [^]u8, len: uint, limits: ^Wm_Limits, info: ^Wm_Info) -> i32 ---
 	wm_raster_decode :: proc(format: u32, data: [^]u8, len: uint, limits: ^Wm_Limits, out_w, out_h: u32, sink: ^Wm_Sink, info: ^Wm_Info) -> i32 ---
 	wm_raster_encode :: proc(format: u32, rgba: [^]u8, w, h: u32, quality: f32, premultiplied: u8, sink: ^Wm_Byte_Sink) -> i32 ---
-	wm_color_icc_to_srgb :: proc(icc: [^]u8, icc_len: uint, pixels: [^]u8, n: uint) -> i32 ---
+	wm_color_icc_to\ _srgb :: proc(icc: [^]u8, icc_len: uint, pixels: [^]u8, n: uint) -> i32 ---
 	wm_color_adobe_to_srgb :: proc(pixels: [^]u8, n: uint) -> i32 ---
 	wm_versions :: proc() -> cstring ---
 }

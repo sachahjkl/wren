@@ -28,12 +28,12 @@ Options :: struct {
 	prefs:     collections.Array(string),
 }
 
-CYCLES_DEFAULT :: 40
-TABS_DEFAULT :: 10
-WARMUP_DEFAULT :: 20
-IDLE_MS_DEFAULT :: 6500
-TIMEOUT_DEFAULT :: 3600
-BYTES_PER_MB :: 1048576.0
+CYCLES\  _DEFAULT :: 40
+TABS\    _DEFAULT :: 10
+WARMUP\  _DEFAULT :: 20
+IDLE_MS\ _DEFAULT :: 6500
+TIMEOUT\ _DEFAULT :: 3600
+BYTES_PER\ _MB :: 1048576.0
 GROWTH_LIVE_MB :: 0.5
 GROWTH_PRIVATE_MB :: 64
 GROWTH_HANDLES :: 100
@@ -52,8 +52,8 @@ FRAMES_AFTER_CLOSE :: 10
 WAIT_AFTER_CLOSE_MS :: 200
 PAGES := []string {"js.html", "images.html", "forms.html", "js-dom.html", "animations.html", "mutation.html", "shadow-dom.html", "layout.html", "media.html", "style.html", "text.html", "grid.html", "effects.html", "modern-css.html", "transforms.html", "interaction.html"}
 // The third and second page of a tab, further on the list.
-SECOND_PAGE_AFTER :: 5
-THIRD_PAGE_AFTER :: 11
+SECOND_PAGE\ _AFTER :: 5
+THIRD_PAGE\  _AFTER :: 11
 SVG_WIDTH :: 900
 SVG_HEIGHT :: 360
 SVG_PAD_LEFT :: 50

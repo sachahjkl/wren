@@ -152,11 +152,11 @@ real_window_drop_on_the_topmost :: proc(t: ^testing.T) {
 
 	drop_over :: proc(t: ^testing.T, s: ^e2e.Session, a, top, under: int, title, under_tab: string, loc := #caller_location) {
 		win.SetWindowPos(win.HWND(uintptr(window_of(s, under).hwnd)), win.HWND(uintptr(window_of(s, top).hwnd)), 0, 0, 0, 0, win.SWP_NOMOVE | win.SWP_NOSIZE | win.SWP_NOACTIVATE)
-		tab_rect  := over_window(s, top, under_tab)
-		from_rect := over_window(s, a, title)
-		fw, tw    := window_of(s, a), window_of(s, top)
-		from      := e2e.center(from_rect)
-		over      := e2e.Point {f64(tw.client_left) + tab_rect.x + tab_rect.w / 2 - f64(fw.client_left), f64(tw.client_top) + tab_rect.y + tab_rect.h / 2 - f64(fw.client_top)}
+		tab\  _rect := over_window(s, top, under_tab)
+		from\ _rect := over_window(s, a, title)
+		fw, tw      := window_of(s, a), window_of(s, top)
+		from        := e2e.center(from_rect)
+		over        := e2e.Point {f64(tw.client_left) + tab_rect.x + tab_rect.w / 2 - f64(fw.client_left), f64(tw.client_top) + tab_rect.y + tab_rect.h / 2 - f64(fw.client_top)}
 		; {
 			e2e.in_window(s, a)
 			e2e.drag(s, from, over, {via = {{from.x, from.y + FAR_BELOW}}, steps = DROP_MOVES, space = .Window, hold = true}, loc = loc)

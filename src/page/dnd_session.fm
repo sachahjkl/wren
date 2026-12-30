@@ -7,11 +7,9 @@
 //   leaves the page, drag_drop at the release (or drag_cancel), and drag_finish with the operation that happened.
 // The events carry the client coordinates, the modifiers, the buttons and the session's DataTransfer.
 
-#import "std:os"
 #import "std:strings"
 #import "wb:base"
 #import "wb:dom"
-#import "wb:forms"
 lay :: #import "wb:layout"
 #import "std:collections"
 #import "std:memory"
@@ -50,6 +48,7 @@ Drag_Session :: struct {
 	caret:        Drop_Caret,
 	has_caret:    bool,
 	default_kind: Drop_Default, // what the current target does with an uncancelled drop
+	committed:    bool, // a terminal event has run; a prepared input default can still be pending
 }
 
 // Where dropped text goes: an offset (bytes) in a text field's value, or a point of an editing host.
@@ -66,8 +65,9 @@ Drop_Default :: enum u8 { None, Text_Field, Editable, File_Input }
 
 // The result of a drop (drag_drop).
 Drop_Result :: struct {
-	op:      Drag_Op,
-	handled: bool, // the page cancelled drop, or was a drop zone (cancelled dragover): no default action
+	op:         Drag_Op,
+	handled:    bool, // the shell must not run a browser-level default
+	file_input: base.Handle, // the page accepted the external input default; the shell must prepare it once
 }
 
 drag_session :: proc(p: ^Page) -> ^Drag_Session { return p.drag if p != nil else nil }
@@ -185,26 +185,35 @@ drag_fire :: proc(p: ^Page, s: ^Drag_Session, type: string, target: base.Handle,
 }
 
 // Starts a drag of `source` (drag_source_for, or the selection's element): dragstart, whose listeners may set the data,
-// the allowed effects and the image. False when a listener cancelled it (no drag).
+// the allowed effects and the image. False if a listener cancelled, ended or replaced this drag.
 drag_start :: proc(p: ^Page, source: base.Handle, kind: Drag_Source_Kind, x, y: f64, mods: u32, selection_text: string = "") -> bool {
 	if p == nil || p.closed || p.worker != nil do return false
 	s := drag_session_new(p, source, kind, .Read_Write)
 	s.x, s.y, s.mods = x, y, mods
-	if st := store_get(p, s.store); st != nil { drag_defaults(p, st, source, kind, selection_text) }
-	if !drag_fire(p, s, "dragstart", source, .Read_Write) {
-		drag_session_free(p)
-		return false
-	}
-	return drag_session(p) == s
+	// A replacement can reuse the session address.
+	store := s.store
+	if st := store_get(p, store); st != nil { drag_defaults(p, st, source, kind, selection_text) }
+	accepted := drag_fire(p, s, "dragstart", source, .Read_Write)
+	if s = drag_session(p); s == nil || s.store != store { return false }
+	if !accepted { drag_session_free(p) }
+	return accepted
 }
 
 // Another application's drag came over the page: a session with no source, its data as a store in protected mode.
-drag_external_begin :: proc(p: ^Page, payload: Drag_Payload, allowed: Drag_Ops) {
+drag_external_begin :: proc(p: ^Page, payload: Drag_Payload, allowed: Drag_Ops, file_slots: int, offers_files: bool) {
 	if p == nil || p.closed || p.worker != nil do return
-	s := drag_session_new(p, base.NIL_HANDLE, .None, .Protected)
+	drag_session_new(p, base.NIL_HANDLE, .None, .Protected)
+	drag_external_offer(p, payload, allowed, file_slots, offers_files)
+}
+
+// Some transports supply their payload only on release. Replace the offer without replacing its DataTransfer.
+drag_external_offer :: proc(p: ^Page, payload: Drag_Payload, allowed: Drag_Ops, file_slots: int, offers_files: bool) {
+	s := drag_session(p)
+	if s == nil || s.source != base.NIL_HANDLE || s.committed do return
 	s.os_allowed = allowed
 	st := store_get(p, s.store)
 	if st == nil do return
+	store_clear(st)
 
 	for e in payload.custom { store_set_string(st, e.mime, e.data) }
 
@@ -212,16 +221,21 @@ drag_external_begin :: proc(p: ^Page, payload: Drag_Payload, allowed: Drag_Ops) 
 	if payload.url != "" { store_set_string(st, "text/uri-list", payload.url) }
 	if payload.html != "" { store_set_string(st, "text/html", payload.html) }
 
-	for path in payload.files {
-		if f, ok := local_file_from_path(path); ok {
-			store_add_file(st, f)
-			forms.file_destroy(&f)
-		} else if os.is_dir(path) {
-			store_add_dir(st, path)
-		}
-	}
-
+	st.offered_files  = file_slots
+	st.offers_files   = offers_files || st.offered_files > 0
 	st.effect_allowed = effect_allowed_of(allowed)
+}
+
+// Only the matching release can give this store its prepared files.
+drag_external_deliver :: proc(p: ^Page, store: u64, files: ^^Dropped_Files) -> Drop_Result {
+	s := drag_session(p)
+	if s == nil || s.store != store || s.source != base.NIL_HANDLE || s.committed do return { handled = true }
+	if s.current != base.NIL_HANDLE && !dom.is_connected(p.doc, s.current) do return { handled = true }
+	if st := store_get(p, store); st != nil && s.op != .None {
+		st.dropped_files, files^ = files^, nil
+		st.offered_files, st.offers_files = 0, false
+	}
+	return drag_drop_commit(p)
 }
 
 @(private)
@@ -279,11 +293,12 @@ initial_drop_effect :: proc(s: ^Drag_Session, effect_allowed: string) -> Drag_Op
 // the current target changes, and dragover at it. Returns the operation a drop would do here.
 drag_update :: proc(p: ^Page, hit: base.Handle, x, y: f64, mods: u32) -> (op: Drag_Op, ok: bool) {
 	s := drag_session(p)
-	if s == nil do return .None, false
+	if s == nil || s.committed do return .None, false
+	store := s.store
 	s.x, s.y, s.mods = x, y, mods
 	if s.source != base.NIL_HANDLE {
 		if !drag_fire(p, s, "drag", s.source, .Protected) do return .None, false
-		if s = drag_session(p); s == nil { return .None, false }
+		if s = drag_session(p); s == nil || s.store != store { return .None, false }
 	}
 	st := store_get(p, s.store)
 	if st == nil do return .None, false
@@ -297,12 +312,12 @@ drag_update :: proc(p: ^Page, hit: base.Handle, x, y: f64, mods: u32) -> (op: Dr
 			// standard's fallback to the body would hide the dragover most drop zones listen to)
 			st.drop_effect = initial_drop_effect(s, st.effect_allowed)
 			drag_fire(p, s, "dragenter", hit, .Protected)
-			if s = drag_session(p); s == nil { return .None, false }
+			if s = drag_session(p); s == nil || s.store != store { return .None, false }
 			s.current = hit
 		}
 		if prev != base.NIL_HANDLE && prev != s.current {
 			drag_fire(p, s, "dragleave", prev, .Protected, 1)
-			if s = drag_session(p); s == nil { return .None, false }
+			if s = drag_session(p); s == nil || s.store != store { return .None, false }
 		}
 	}
 	s.op, s.zone = .None, false
@@ -310,7 +325,7 @@ drag_update :: proc(p: ^Page, hit: base.Handle, x, y: f64, mods: u32) -> (op: Dr
 	if st = store_get(p, s.store); st == nil { return .None, false }
 	st.drop_effect = initial_drop_effect(s, st.effect_allowed)
 	cancelled     := !drag_fire(p, s, "dragover", s.current, .Protected)
-	if s = drag_session(p); s == nil { return .None, false }
+	if s = drag_session(p); s == nil || s.store != store { return .None, false }
 	if st = store_get(p, s.store); st == nil { return .None, false }
 	allowed := allowed_ops(st.effect_allowed)
 	if s.source == base.NIL_HANDLE { allowed &= s.os_allowed }
@@ -338,18 +353,25 @@ drag_leave_page :: proc(p: ^Page) {
 	if s == nil do return
 	prev := s.current
 	s.current, s.immediate, s.op, s.zone = base.NIL_HANDLE, base.NIL_HANDLE, .None, false
-	if prev != base.NIL_HANDLE { drag_fire(p, s, "dragleave", prev, .Protected) }
+	if prev != base.NIL_HANDLE && !s.committed { drag_fire(p, s, "dragleave", prev, .Protected) }
 }
 
 // The user released the pointer over `hit`: a last update, then drop at the current target if the page accepted
 // (read-only data), else dragleave ("drag failed").
 drag_drop :: proc(p: ^Page, hit: base.Handle, x, y: f64, mods: u32) -> Drop_Result {
+	if _, ok := drag_update(p, hit, x, y, mods); !ok do return {}
+	return drag_drop_commit(p)
+}
+
+@(private)
+drag_drop_commit :: proc(p: ^Page) -> Drop_Result {
 	s := drag_session(p)
-	if s == nil do return {}
-	op, ok := drag_update(p, hit, x, y, mods)
-	s       = drag_session(p)
-	if !ok || s == nil do return {}
-	zone := s.zone
+	if s == nil || s.committed do return { handled = true }
+	s.committed = true
+	store      := s.store
+	target     := s.current
+	op         := s.op
+	zone       := s.zone
 	if s.current == base.NIL_HANDLE || op == .None {
 		if s.current != base.NIL_HANDLE { drag_fire(p, s, "dragleave", s.current, .Protected, 0) }
 		return {op = .None, handled = zone}
@@ -357,7 +379,7 @@ drag_drop :: proc(p: ^Page, hit: base.Handle, x, y: f64, mods: u32) -> Drop_Resu
 	if st := store_get(p, s.store); st != nil { st.drop_effect = op }
 	not_cancelled := drag_fire(p, s, "drop", s.current, .Read_Only, 0)
 	s = drag_session(p)
-	if s == nil do return { handled = true }
+	if s == nil || s.store != store || s.current != target do return { handled = true }
 	if !not_cancelled {
 		if st := store_get(p, s.store); st != nil { op = st.drop_effect }
 		s.op = op
@@ -365,9 +387,17 @@ drag_drop :: proc(p: ^Page, hit: base.Handle, x, y: f64, mods: u32) -> Drop_Resu
 	}
 	s.op = op
 	if s.default_kind != .None {
+		if st := store_get(p, store); st != nil && st.dropped_files != nil {
+			kind, input := drop_default_of(p, target)
+			if kind == .File_Input {
+				// The input accepted the offer even if none of its paths survived preparation.
+				if len(st.dropped_files.items) == 0 do return { handled = true }
+				return {handled = true, file_input = input}
+			}
+		}
 		// the browser's default: the text goes into the field or the editing host, the files into the input
 		op = drop_default_run(p, s, op) // dnd_default.odin
-		if s = drag_session(p); s != nil { s.op = op }
+		if s = drag_session(p); s != nil && s.store == store { s.op = op }
 		return {.op, handled = true}
 	}
 	return {.op, handled = zone}
@@ -378,8 +408,10 @@ drag_finish :: proc(p: ^Page, op: Drag_Op) {
 	s := drag_session(p)
 	if s == nil do return
 	if s.source != base.NIL_HANDLE {
-		if st := store_get(p, s.store); st != nil { st.drop_effect = op }
+		store := s.store
+		if st := store_get(p, store); st != nil { st.drop_effect = op }
 		drag_fire(p, s, "dragend", s.source, .Protected, 0)
+		if s = drag_session(p); s == nil || s.store != store { return }
 	}
 	drag_session_free(p)
 }
@@ -388,7 +420,11 @@ drag_finish :: proc(p: ^Page, op: Drag_Op) {
 drag_cancel :: proc(p: ^Page) {
 	s := drag_session(p)
 	if s == nil do return
-	if s.current != base.NIL_HANDLE { drag_fire(p, s, "dragleave", s.current, .Protected, 0) }
+	if s.current != base.NIL_HANDLE && !s.committed {
+		store := s.store
+		drag_fire(p, s, "dragleave", s.current, .Protected, 0)
+		if s = drag_session(p); s == nil || s.store != store { return }
+	}
 	drag_finish(p, .None)
 }
 

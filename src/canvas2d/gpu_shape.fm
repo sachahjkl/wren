@@ -55,12 +55,12 @@ shape_build :: proc(heap: ^collections.Array([4]u32), polys: [][][2]f64, origin:
 
 	n := edges.count
 	if n == 0 || lo.x > hi.x do return
-	bounds  = {lo.x, lo.y, hi.x, hi.y}
-	height := max(hi.y - lo.y, 1e-6)
-	nb      = clamp(n / 6, 1, MAX_BANDS)
-	nb      = min(nb, max(1, int(math.ceiling(height / max(margin, 0.25)))))
-	band_h := height / f32(nb)
-	inv_h  := 1 / band_h
+	bounds    = {lo.x, lo.y, hi.x, hi.y}
+	height   := max(hi.y - lo.y, 1e-6)
+	nb        = clamp(n / 6, 1, MAX_BANDS)
+	nb        = min(nb, max(1, int(math.ceiling(height / max(margin, 0.25)))))
+	band\ _h := height / f32(nb)
+	inv\  _h := 1 / band_h
 
 	counts := (memory.make_slice(int, nb, context.temp_allocator) or_else nil)
 	ranges := (memory.make_slice([2]i16, n, context.temp_allocator) or_else nil)

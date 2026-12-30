@@ -20,7 +20,7 @@ OUT_DIR :: "build/bench"
 WASM_CACHE :: "build/wasm_cache"
 // How long a Wren may take to answer: the first start of a build compiles the engine.
 START_WAIT_MS :: 120_000
-WREN_EXE :: "build/wren" + tooling.EXE_SUFFIX
+WREN\    _EXE :: "build/wren" + tooling.EXE_SUFFIX
 WREN_PROF_EXE :: "build/wren_prof" + tooling.EXE_SUFFIX
 EXIT_USAGE :: 2
 DEFAULT_SIZE :: [1280, 800]

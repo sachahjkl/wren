@@ -1,0 +1,29 @@
+#module browser
+
+#import "std:os"
+#import "std:testing"
+time :: #import "std:temporal"
+#import "wb:remote/api"
+#import "wb:testenv/fixture"
+
+@(test)
+darwin_crash_marker_uses_filetime :: proc(t: ^testing.T) {
+	fixture.run(check_darwin_crash_marker_filetime, t)
+}
+
+@(private = "file")
+check_darwin_crash_marker_filetime :: proc(data: rawptr) {
+	t   := (^testing.T)(data)
+	pid := os.pid()
+	process, opened := api.process_open(pid)
+	testing.expect(t, opened)
+	if !opened do return
+	defer api.process_release(&process)
+
+	created, alive := process_created(u32(pid))
+	testing.expect(t, alive)
+	if !alive do return
+	unix_nanoseconds := time.from_microseconds(i64(process.watched_start))
+	testing.expect_value(t, (created - FILETIME_UNIX_EPOCH_100NS) * FILETIME_TICK_NS, u64(unix_nanoseconds))
+	testing.expect(t, !marker_process_alive(0, created), "zero cannot name a process")
+}

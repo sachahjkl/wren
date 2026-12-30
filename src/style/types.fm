@@ -58,7 +58,7 @@ Box_Sizing :: enum u8 { Content_Box, Border_Box }
 Visibility :: enum u8 { Visible, Hidden, Collapse }
 Overflow :: enum u8 { Visible, Hidden, Clip, Scroll, Auto }
 Border_Style :: enum u8 { None, Hidden, Solid, Dashed, Dotted, Double, Groove, Ridge, Inset, Outset }
-Font_Style :: enum u8 { Normal, Italic, Oblique }
+Font\ _Style :: enum u8 { Normal, Italic, Oblique }
 // Legacy_*: -webkit-left / -webkit-right / -webkit-center, what HTML's align attributes and <center> map to (HTML §15.3.3
 // "align descendants"): text aligned as Left / Right / Center, and block-level children narrower than their parent placed
 // the same way (layout, block_width).
@@ -116,7 +116,7 @@ Shadow :: struct {
 	inset: bool,
 }
 
-Content_Kind :: enum u8 { Normal, None, Items }
+Content\    _Kind :: enum u8 { Normal, None, Items }
 Content_Item_Kind :: enum u8 { Text, Attr, Open_Quote, Close_Quote, Url }
 Content_Item :: struct { kind: Content_Item_Kind, text: string }
 // `items` is the resolved value, ready to display: only Text (attr(), counters and quotes already replaced by their text)
@@ -170,8 +170,8 @@ Computed :: struct {
 	border_width:     [Side]f32,
 	background_color: css.Color,
 	text_decoration_color: css.Color,
-	outline_color:         css.Color,
-	column_rule_color:     css.Color,
+	outline\       _color: css.Color,
+	column_rule\   _color: css.Color,
 	z_index:       i32,
 	opacity:       f32,
 	outline_width: f32,
@@ -186,7 +186,7 @@ Computed :: struct {
 	box_sizing:   Box_Sizing,
 	overflow_x, overflow_y: Overflow,
 	text_decoration:        Decorations,
-	outline_style:     Border_Style,
+	outline\   _style: Border_Style,
 	column_rule_style: Border_Style,
 	frames: bool, // a vertical writing mode, columns, or column-span (writing_mode_fixup): what building boxes looks at first
 	z_auto: bool,
@@ -209,7 +209,7 @@ Inherited_Group :: struct {
 	// --- 8-byte aligned slices, strings, lengths and structs ---
 	font_family: []string,
 	text_shadow: []Shadow,
-	font_feature_settings:   []Font_Feature_Setting, // nil = normal
+	font_feature\ _settings: []Font_Feature_Setting, // nil = normal
 	font_variation_settings: []Font_Variation_Setting, // nil = normal
 	cursor_images:    []Cursor_Image, // url() / image-set() before the keyword (cursor.odin), nil: none
 	content_language: string, // `lang` / `xml:lang` of the element (inherited), for `locl`; "" none
@@ -225,15 +225,15 @@ Inherited_Group :: struct {
 	color:      css.Color,
 	svg_fill, svg_stroke: Svg_Paint, // CSS Fill and Stroke 3 §7: inherited into inline <svg>
 	text_emphasis_color:  Auto_Color,
-	text_stroke_color:    Auto_Color, // -webkit-text-stroke-color, auto = currentcolor
-	caret_color:     Auto_Color,
-	accent_color:    Auto_Color,
+	text_stroke\ _color:  Auto_Color, // -webkit-text-stroke-color, auto = currentcolor
+	caret\   _color: Auto_Color,
+	accent\  _color: Auto_Color,
 	scrollbar_color: Scrollbar_Colors,
 	text_fill_color: Auto_Color, // -webkit-text-fill-color, auto = currentcolor
 	line_height:     Line_Height,
 	border_spacing:  [2]f32,
 	stroke_width:    f32,
-	fill_opacity:    f32,
+	fill\ _opacity:  f32,
 	stroke_opacity:  f32,
 	font_size:       f32,
 	letter_spacing, word_spacing: f32,
@@ -244,8 +244,8 @@ Inherited_Group :: struct {
 	// --- 2-byte aligned ---
 	font_weight: u16,
 	// --- 1-byte aligned enums, bit_sets and flags ---
-	color_scheme:      Color_Scheme_Value,
-	used_scheme:       Scheme, // light or dark: the system colors and light-dark() branch this element uses
+	color\ _scheme:    Color_Scheme_Value,
+	used\  _scheme:    Scheme, // light or dark: the system colors and light-dark() branch this element uses
 	font_size_src:     Font_Size_Src, // where font_size came from (values.odin generic_family_adjust): part of font-size
 	stroke_linecap:    Stroke_Linecap,
 	stroke_linejoin:   Stroke_Linejoin,
@@ -405,7 +405,7 @@ Rare_Group :: struct {
 	counter_increment: []Counter_Op,
 	counter_set:       []Counter_Op,
 	container_name:    []string,
-	anchor_name:       []string, // nil: none
+	anchor\  _name:    []string, // nil: none
 	anchor_scope:      Anchor_Scope,
 	position_try_fallbacks: []Try_Option, // nil: none
 	// --- 4-byte aligned ---

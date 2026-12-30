@@ -12,4 +12,13 @@ Keep the crash handler installed on the starting thread: its stack setup belongs
 Concurrent Apps wait for that installation to finish before they can open a crash session.
 
 On failed runtime setup or normal last-App teardown, close the session before the process share becomes available.
-Trame writes the clean end on its own worker. The shutdown watchdog can still close the session before it ends the process.
+Trame writes the clean end on its own worker. The watchdog starts before the final profile save.
+If the deadline expires while the session is open, leave its marker for the next start.
+
+The first active teardown sets the watchdog deadlines. The last active teardown retires its watchdog.
+A new teardown can start while the previous report worker finishes. Each worker keeps its own state.
+The deadline thread does not inspect teardown or thread state, write reports, or join workers.
+It gives the report worker a bounded chance to write diagnostics and, on Windows, collect stacks.
+Then it ends the process with status 124, even if a diagnostic blocks.
+If Wren cannot allocate the watchdog or start its deadline thread, it exits with status 1.
+If only the report worker cannot start, the deadline still applies.

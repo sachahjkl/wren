@@ -1,0 +1,74 @@
+#module wasm
+
+#import "base:target"
+#import "std:memory"
+#import "std:strings"
+#import "std:testing"
+#import "wb:host"
+
+@(private)
+STACK_TEST_MODULE :: `(module
+  (import "stack_test" "reenter" (func $reenter))
+  (func (export "enter") call $reenter)
+  (func (export "leave"))
+  (func $deep (export "deep") call $deep)
+)`
+
+@(private)
+Stack_Test_Call :: struct {
+	image: []byte,
+	bounds_ok, nested_ok, call_ok, overflow_trapped: bool,
+}
+
+@(private)
+stack_test_reenter :: proc "c" (environment: rawptr, caller: Caller, _: [^]Raw, _: uint) -> Trap {
+	context  = default_context()
+	current := frame(environment, caller)
+	inst    := current.inst
+	probe   := (^Stack_Test_Call)(inst.user)
+	marker: byte
+	here  := uintptr(&marker)
+	outer := inst.wt.stack_base
+	probe.bounds_ok = here < outer && native_stack_remaining(here) > 0
+	probe.nested_ok = call_raw(inst, "leave") == .Ok && inst.wt.stack_base == outer
+	return nil
+}
+
+@(private)
+stack_test_call :: proc(data: rawptr) {
+	probe       := (^Stack_Test_Call)(data)
+	inst, error := instance_create(probe.image, probe, nil, options_default())
+	defer memory.free(error, context.allocator)
+	if inst == nil do return
+	defer destroy(inst)
+	probe.call_ok = call_raw(inst, "enter") == .Ok
+	probe.overflow_trapped = call_raw(inst, "deep") == .Trapped && strings.contains(inst.last_error, "call stack exhausted")
+}
+
+@(test)
+wasm_stack_survives_host_reentry :: proc(t: ^testing.T) {
+	// Use a small guest budget and the normal host reserve on the standard worker stack.
+	GUEST_STACK_BYTES :: 64 * 1024
+	#if target.OS == .Darwin { host.main_stack_ensure() }
+	settings := runtime_settings_default()
+	settings.max_stack_bytes   = GUEST_STACK_BYTES
+	settings.test_shared_cache = false
+	configure(settings)
+	defer runtime_destroy()
+	imports := [Import {module = "stack_test", name = "reenter", fn = stack_test_reenter}]
+	if !testing.expect(t, register(imports), "register the reentry import") do return
+
+	image, error := wat_to_wasm(STACK_TEST_MODULE, context.allocator)
+	defer memory.free(image, context.allocator)
+	defer memory.free(error, context.allocator)
+	if !testing.expect(t, error == "", "compile the reentry fixture") do return
+
+	main := Stack_Test_Call {.image}
+	stack_test_call(&main)
+	worker  := Stack_Test_Call {.image}
+	started := host.thread_call(stack_test_call, &worker, "wasm-stack-test")
+	testing.expect(t, started, "start a worker with the default stack")
+	testing.expect(t, main.call_ok && main.bounds_ok && main.nested_ok, "the main thread keeps its stack limit across a callback")
+	testing.expect(t, worker.call_ok && worker.bounds_ok && worker.nested_ok, "the worker keeps its stack limit across a callback")
+	testing.expect(t, main.overflow_trapped && worker.overflow_trapped, "non-tail recursion traps before reaching the native stack limit")
+}

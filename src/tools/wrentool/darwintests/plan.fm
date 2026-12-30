@@ -1,0 +1,156 @@
+#module darwintests
+
+fmt :: #import "std:format"
+#import "std:strings"
+
+// The Formula harness matches substrings, so each selection has an exact count.
+Selection :: struct {
+	filter: string,
+	count:  int,
+}
+
+Package :: struct {
+	source:      string,
+	executable:  string,
+	link_native: bool,
+	link_lexbor: bool,
+	defines:     []string,
+	fixture_directory: string,
+	selections:        []Selection,
+}
+
+TEST_BINARIES :: "build/darwin-tests"
+
+// Keep the build and run plans together so a new package cannot lack an executable.
+PACKAGES :: []Package {
+	{source = "src/base", executable = "base_tracked", defines = {"WREN_TRACK_MEMORY=true", "WREN_POISON_MEMORY=true"}, selections = {
+			{"darwin_poison_", 2},
+			{"memory_queue_diagnostics", 1},
+			{"process_allocators", 1},
+			{"permanent_blocks_are_not_leaks", 1},
+			{"threads_share_the_tracker", 1},
+			{"a_freed_block_is_filled_and_stays_out_of_the_heap", 1},
+			{"a_block_that_grows_moves_and_its_old_place_is_poison", 1},
+			{"an_emptied_arena_says_so_and_moves_on", 1},
+			{"an_arena_temp_rolled_back_is_poison", 1},
+			{"a_closed_scope_is_poison_and_its_cleanups_ran_first", 1},
+			{"free_all_of_the_temporary_allocator_is_poison", 1},
+			{"a_removed_pool_slot_is_poison", 1},
+		}},
+	{source = "src/base", executable = "base_poison", defines = {"WREN_POISON_MEMORY=true"}, selections = {
+			{"darwin_poison_", 2},
+			{"memory_queue_diagnostics", 1},
+			{"process_allocators", 1},
+		}},
+	{source = "src/host", executable = "host", selections = {
+			{"darwin_", 7},
+			{"shutdown_watchdog_names_what_waits", 1},
+			{"shutdown_watchdog_exits_with_timeout_status", 1},
+		}},
+	{source = "src/remote", executable = "remote", selections = {
+			{"darwin_", 5},
+			{"tcp_worker_", 4},
+		}},
+	{source = "src/remote/api", executable = "remote_api", selections = {
+			{"darwin_", 8},
+		}},
+	{source = "src/js", executable = "js", selections = {
+			{"timezone_darwin_link_name", 1},
+			{"timezone_rules_", 3},
+		}},
+	{source = "src/wasm", executable = "wasm", link_native = true, selections = {
+			{"darwin_wasm_stack_", 2},
+			{"wasm_stack_survives_host_reentry", 1},
+		}},
+	{source = "src/page", executable = "page", link_native = true, link_lexbor = true, selections = {
+			{"online_routes_report_only_confirmed_disconnection", 1},
+			{"fs_truncate_preserves_cursor_quota_and_origin", 1},
+			{"packed_drop_", 3},
+			{"drag_listener_", 6},
+			{"media_rvfc_", 3},
+			{"media_capture", 1},
+			{"media_source_", 4},
+		}},
+	{source = "src/media", executable = "media", link_native = true,
+		fixture_directory = "examples/site/media/video", selections = {
+			{"media_darwin_codec_support_matches_available_decoders", 1},
+			{"media_capture", 2},
+			{"opus_player", 2},
+			{"opus_webcodecs", 1},
+			{"webm", 9},
+			{"mp4", 7},
+			{"media_output_selects_device_or_null", 1},
+			{"media_builtin_advertises_only_aac_low_complexity", 1},
+			{"media_player_leaves_stream_control_to_the_audio_worker", 1},
+		}},
+	{source = "src/webaudio", executable = "webaudio", link_native = true, selections = {
+			{"media_capture", 2},
+			{"decoding_", 2},
+			{"a_running_context_follows_the_output_and_stops_with_it", 1},
+			{"closing_a_page_with_a_context_running_leaves_no_thread", 1},
+			{"offline_rendering_on_its_thread_ends_with_the_result", 1},
+		}},
+	{source = "src/tools/wrentool", executable = "wrentool", selections = {{"darwin_", 5}}},
+	{source = "src/tools/wrentool/builder", executable = "builder", selections = {{"darwin_package_", 4}}},
+	{source = "src/tools/wrentool/demos", executable = "demos", selections = {{"demos_stage_", 3}}},
+	{source = "src/tools/wrentool/darwintests", executable = "darwintests", selections = {{"darwin_contract_", 2}}},
+	{source = "src/tools/wrentool/deps", executable = "wrentool_deps", selections = {
+			{"darwin_cargo_uses_the_apple_silicon_target_directory", 1},
+			{"lexbor_uses_the_macos_sdk_floor_only_for_darwin", 1},
+		}},
+	{source = "src/tools/tooling", executable = "tooling", selections = {
+			{"darwin_link_uses_arm64_archives_and_frameworks", 1},
+			{"darwin_tool_links_without_the_browser_archive", 1},
+			{"darwin_capture_", 2},
+			{"js_guest_uses_the_wasm_toolchain_and_requested_output_folder", 1},
+			{"wasm_linker_prefers_a_bundled_regular_file", 1},
+		}},
+	// The registered fetch tests retain both the Rust network imports and the URL shim.
+	{source = "src/fetch", executable = "fetch", link_native = true, link_lexbor = true, selections = {
+			{"file_directory_posix_", 3},
+			{"folder_listing", 1},
+			{"link_out_of_the_document_tree", 1},
+			{"file_urls_on_posix", 1},
+		}},
+	{source = "src/idb", executable = "idb", selections = {{"unix_file_", 2}}},
+	// The registered Vault tests retain the URL shim, which is part of the Lexbor archive.
+	{source = "src/vault", executable = "vault", link_lexbor = true, selections = {{"vault_helper_pipe_", 2}}},
+	// Enable the offscreen injection API only in the browser test executable.
+	{source = "src/browser", executable = "browser", link_native = true, link_lexbor = true,
+		defines = {"TRAME_DARWIN_DESKTOP_TEST=true"}, selections = {
+			{"live_instance_is_not_a_crash", 1},
+			{"darwin_crash_marker_uses_filetime", 1},
+			{"darwin_installed_demos_", 1},
+			{"appearance_serial_", 1},
+			{"finder_batch_", 5},
+			{"installed_window_", 4},
+			{"browser_shutdown_", 8},
+			{"setup_intermediate_close_", 1},
+			{"setup_preserves_borrowed_preferences_", 1},
+			{"webauthn_shell_wake_", 1},
+			{"launch_document_", 8},
+			{"profile_instance_", 8},
+			{"profile_recovery_", 2},
+			{"single_instance_", 2},
+			{"two_crashes_in_a_row", 1},
+			{"wren_native_menu_", 7},
+			{"macos_title_", 3},
+			{"darwin_file_drop_", 2},
+			{"external_file_drop_", 11},
+			{"external_file_input_drop_", 13},
+			{"page_drag_listener_", 8},
+		}},
+}
+
+executable_path :: proc(package: Package) -> string {
+	return fmt.temp("{}/{}", TEST_BINARIES, package.executable)
+}
+
+@(private)
+selection_passed :: proc(exit_code: int, output: string, expected: int) -> bool {
+	if exit_code != 0 || expected <= 0 do return false
+	// A diagnostic line can contain a summary. Accept only the harness's final line.
+	text := strings.trim_suffix(output, "\n")
+	last := text[strings.last_index_byte(text, '\n') + 1:]
+	return last == fmt.temp("PASS {} FAIL 0 TOTAL {}", expected, expected)
+}

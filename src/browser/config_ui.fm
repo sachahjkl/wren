@@ -84,7 +84,7 @@ Config_View :: struct {
 	show_keys:     bool, // the keyboard help is shown
 	narrow:        bool, // too narrow for the sidebar: the categories are a choice in the header
 	stacked:       bool, // too narrow for the editor column: each editor goes under its text
-	text_w:        f32, // the text column's width when capped (a wide window: the values stay near the titles); 0: what is left
+	text\ _w:      f32, // the text column's width when capped (a wide window: the values stay near the titles); 0: what is left
 	editor_w:      f32, // the editor column's width
 	rows:         collections.Map(string, ^Row_State),
 	list:         ui.Virtual_List,

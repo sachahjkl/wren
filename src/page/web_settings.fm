@@ -10,12 +10,12 @@ Web_Settings :: struct {
 	timer_nested_min_ms:     f64,
 	throttle_background:     bool,
 	background_align_ms:     f64,
-	idle_poll_ms:         f64,
-	idle_max_deadline_ms: f64,
-	frame_budget_ms:      f64, // 0: frame_period_ms
-	frame_period_ms:      f64, // set by the shell: the period of its frames (not a preference; 0: unknown)
-	max_frame_callbacks:  int,
-	max_idle_callbacks:   int,
+	idle_poll\       _ms:  f64,
+	idle_max_deadline_ms:  f64,
+	frame_budget\    _ms:  f64, // 0: frame_period_ms
+	frame_period\    _ms:  f64, // set by the shell: the period of its frames (not a preference; 0: unknown)
+	max_frame\ _callbacks: int,
+	max_idle\  _callbacks: int,
 	max_timers:       int,
 	max_random_bytes: int,
 	digest_offload_bytes: int,
@@ -24,7 +24,7 @@ Web_Settings :: struct {
 	storage_quota:        int,
 	session_quota:        int,
 	storage_write_delay_ms:  f64,
-	perf_max_entries:        int,
+	perf_max\  _entries:     int,
 	history_max_entries:     int,
 	history_max_state_bytes: int,
 	history_max_nodes:       int,

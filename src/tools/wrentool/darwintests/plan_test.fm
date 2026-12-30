@@ -1,0 +1,46 @@
+#module darwintests
+
+#import "std:slice"
+#import "std:testing"
+
+@(test)
+darwin_contract_requires_an_exact_successful_summary :: proc(test: ^testing.T) {
+	// Two selected tests let the fixture check both too few and too many passes.
+	EXPECTED :: 2
+	SUMMARY :: "PASS 2 FAIL 0 TOTAL 2\n"
+	DIAGNOSTIC :: "A child can print diagnostic text before the summary.\n"
+	FAILURE_EXIT :: 1 // The harness exits with 1 when a test fails.
+
+	testing.expect(test, selection_passed(0, DIAGNOSTIC + SUMMARY, EXPECTED))
+	testing.expect(test, !selection_passed(0, "PASS 0 FAIL 0 TOTAL 0\n", EXPECTED))
+	testing.expect(test, !selection_passed(0, "PASS 1 FAIL 0 TOTAL 1\n", EXPECTED))
+	testing.expect(test, !selection_passed(0, "PASS 3 FAIL 0 TOTAL 3\n", EXPECTED))
+	testing.expect(test, !selection_passed(0, "PASS 1 FAIL 1 TOTAL 2\n", EXPECTED))
+	testing.expect(test, !selection_passed(0, "", EXPECTED))
+	testing.expect(test, !selection_passed(0, SUMMARY + DIAGNOSTIC, EXPECTED))
+	testing.expect(test, !selection_passed(FAILURE_EXIT, SUMMARY, EXPECTED))
+	testing.expect(test, !selection_passed(0, "PASS 0 FAIL 0 TOTAL 0\n", 0))
+}
+
+@(test)
+darwin_contract_lists_unique_packages_and_filters :: proc(test: ^testing.T) {
+	testing.expect(test, len(PACKAGES) > 0)
+
+	for package, index in PACKAGES {
+		testing.expect(test, package.source != "" && package.executable != "")
+		testing.expect(test, len(package.selections) > 0)
+
+		for earlier in PACKAGES[:index] {
+			testing.expect(test, package.source != earlier.source || !slice.equal(package.defines, earlier.defines))
+			testing.expect(test, package.executable != earlier.executable)
+		}
+
+		for selection, selection_index in package.selections {
+			testing.expect(test, selection.filter != "" && selection.count > 0)
+
+			for earlier in package.selections[:selection_index] {
+				testing.expect(test, selection.filter != earlier.filter)
+			}
+		}
+	}
+}

@@ -1,5 +1,61 @@
 # Contributing to Wren
 
+## Build on Apple Silicon
+
+The deployment target is macOS 13. The [Apple Silicon workflow](.github/workflows/darwin.yml) uses macOS 26.
+Use Xcode and the Formula compiler from the pinned Trame revision. Initialise the Git submodules.
+Run these commands from the checkout:
+
+```sh
+export MACOSX_DEPLOYMENT_TARGET=13.0
+export WREN_REPO="$PWD" WREN_TOOLKIT=ext/trame
+mkdir -p build
+formula build src/tools/wrentool --target darwin --os-minimum "$MACOSX_DEPLOYMENT_TARGET" --emit obj \
+  --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor \
+  -o build/wrentool.o
+clang -arch arm64 -mmacosx-version-min="$MACOSX_DEPLOYMENT_TARGET" build/wrentool.o \
+  -framework AppKit -framework CoreFoundation -framework CoreGraphics -framework CoreServices \
+  -framework Network -framework QuartzCore -lobjc -o build/wrentool
+./build/wrentool --version
+./build/wrentool check-darwin
+./build/wrentool build tool
+```
+
+For the browser, install CMake, Rust 1.99.1 with the `aarch64-apple-darwin` target, Odin `dev-2026-11a` and LLVM 20 `wasm-ld`.
+The Apple Silicon Odin archive omits `wasm-ld`. Put both `odin` and `wasm-ld` on `PATH`.
+Build the libraries before the JavaScript image. Wasmtime generates the machine code on the Mac that builds the image.
+
+```sh
+export RUSTUP_TOOLCHAIN=1.99.1
+export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+./build/wrentool build lexbor
+./build/wrentool build native
+./build/wrentool build js
+./build/wrentool build browser
+./build/wren --version
+```
+
+Run the unit tests and the local browser scenarios on a Mac with Metal:
+
+```sh
+./build/wrentool build tests
+./build/wrentool test darwin
+./build/wrentool build e2e
+export WREN_NETWORK_LOOPBACK_ONLY=1 WREN_AUDIO_OUTPUT=null
+./build/e2e_test -tests:each_style_of_a_line_is_drawn_as_it_says
+WREN_WEBGL_TEST_GPU=1 ./build/e2e_test -tests:webgl_dedicated_worker_readback
+./build/e2e_test -tests:darwin_profile_handoff
+```
+
+The audio tests use a clock without a physical output device. Test CoreAudio playback separately.
+The WebGL scenario reads a pixel in a JavaScript worker and checks the GPU child process.
+The profile scenario verifies document order across a second launch and a restart.
+
+The workflow stages local demos with `wrentool build demos`. It checks cold and warm Finder opens in a private debug bundle.
+The package action then runs `wrentool build release` to replace the executable.
+The ad hoc signed disk image uses the development channel without a debugging server or an embedded licence.
+`finder.png` shows the second test document. `window.png` shows the installed application.
+
 ## Before a pull request
 
 - Build with `build.bat` (it builds with `-vet`), and `build.bat profile` for the profiling build.

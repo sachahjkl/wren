@@ -17,3 +17,13 @@ the person reads.
 - **A failed move keeps the old folder.** If the rename fails (a file held open by another program), Wren runs on
   `<config>/Wren` this time and logs why; the next start tries again. Refused: starting on the new, empty folder, which
   would show a person an empty browser while their profile sits next to it.
+
+## Recovery during startup and shutdown
+
+Write the running marker before opening restored tabs. Delay automatic session and recovery writes until startup succeeds.
+If startup fails, restore the previous marker and snapshot while the instance claim still protects the profile.
+An orderly startup failure does not count as a second crash during restoration.
+
+At shutdown, close instance admission and apply acknowledged launches before saving the session.
+Stop recovery timers and finish queued writes before removing recovery files. Keep them if the session write fails.
+Remove the snapshot only after the marker is gone. Keep the profile claim through write completion and cleanup.

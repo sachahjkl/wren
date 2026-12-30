@@ -1,0 +1,262 @@
+#module browser
+
+#import "base:target"
+#import "std:memory"
+#import "std:os"
+#import "std:sync"
+#import "std:threads"
+time :: #import "std:temporal"
+#import "trame:instance"
+#import "trame:platform"
+process :: #import "trame:process"
+#import "wb:base"
+#import "wb:host"
+
+// Allow slow system calls during startup and teardown, but never release live listener state.
+@(private = "file") INSTANCE_LIFECYCLE_WAIT :: 10 * time.Second
+
+@(private)
+Instance_Startup :: struct {
+	profile: Profile_Instance,
+	worker:  ^host.Thread,
+	acquired, proceed, listener_ready: sync.Sema,
+	serve:       bool,
+	setup:       bool,
+	folder:      string,
+	addresses:   []string,
+	result:      instance.Outcome,
+	error:       string,
+	wake_target: Atomic(^platform.Window),
+	wake_busy:   Atomic(bool),
+	retry_window_close: bool,
+}
+
+@(private = "file")
+instance_claim :: proc(data: rawptr) {
+	start    := (^Instance_Startup)(data)
+	identity := process.executable_path(context.temp_allocator)
+	if identity == "" {
+		start.error = "Cannot identify this Wren executable for the single-instance profile."
+		sync.sema_post(&start.acquired)
+		return
+	}
+	token := platform.activation_token_from_env(context.temp_allocator)
+	message, error := encode_message({setup = start.setup, addresses = start.addresses, .token}, identity)
+	if error != "" {
+		start.error = error
+		sync.sema_post(&start.acquired)
+		return
+	}
+	name := instance_name(start.folder)
+	if name == "" {
+		start.error = "Cannot name the single-instance profile."
+		sync.sema_post(&start.acquired)
+		return
+	}
+	options       := instance.Instance_Options {.name, .identity, wait_ms = INSTANCE_LAUNCH_ONCE}
+	result, owner := instance.acquire(options, message)
+	switch result {
+	case .Forwarded: program_log_flush()
+	case .Unresponsive: start.error = "Another Wren window of this profile did not answer or the profile could not be claimed."
+	case .First:
+		matches := owner.identity == identity
+		#if target.OS != .Darwin { matches &&= owner.name == name }
+		if !matches {
+			instance.owner_stop(&owner)
+			start.error = "Cannot keep the single-instance profile name or executable identity."
+			result      = .Unresponsive
+		}
+	case .Other_Instance:
+	}
+
+	instance_hold(start, result, owner)
+}
+
+@(private)
+instance_hold :: proc(start: ^Instance_Startup, result: instance.Outcome, owner: instance.Owner) {
+	start.result = result
+	start.folder, start.addresses = "", nil
+	if result != .First {
+		sync.sema_post(&start.acquired)
+		return
+	}
+
+	// Trame consumes the owner on failure. Keep the profile claimed while rollback finishes.
+	claim       := owner
+	guard, kept := instance_lock_duplicate(&claim)
+	if !kept {
+		instance.owner_stop(&claim)
+		start.result = .Unresponsive
+		start.error  = "Cannot keep the single-instance profile locked during startup."
+		sync.sema_post(&start.acquired)
+		return
+	}
+	defer instance_lock_close(guard)
+	sync.sema_post(&start.acquired)
+	sync.sema_wait(&start.proceed)
+	if !start.serve {
+		instance.owner_stop(&claim)
+		return
+	}
+	served := profile_instance_serve(&start.profile, claim)
+	sync.sema_post(&start.listener_ready)
+	if !served { sync.sema_wait(&start.proceed) }
+}
+
+instance_early :: proc(app: ^App, addresses: []string, setup, new_window, driven: bool) -> (error: string) {
+	env, _ := os.lookup_env("WREN_SINGLE_INSTANCE", context.temp_allocator)
+	if !instance_wanted(app.cfg.single_instance, new_window, driven, env, app.cfg.persist_profile) do return
+	start := memory.new_clone(Instance_Startup {
+			.setup, folder = app.profile_dir, .addresses, result = .Unresponsive,
+		}, base.process_allocator()) or { return "Cannot allocate the single-instance startup worker." }
+	start.worker = host.thread_start(instance_claim, start, name = "wren-instance-startup")
+	if start.worker == nil {
+		memory.free(start, base.process_allocator())
+		return "Cannot start the single-instance startup worker."
+	}
+	if !sync.sema_wait_with_timeout(&start.acquired, INSTANCE_LIFECYCLE_WAIT) { panic("The instance worker did not finish claiming the profile.") }
+	if start.result == .First {
+		app.profile_instance = start
+		return
+	}
+
+	host.thread_join(start.worker)
+	error   = start.error
+	result := start.result
+	memory.free(start, base.process_allocator())
+	if result == .Forwarded { os.exit(0) }
+	return
+}
+
+instance_owns_profile :: proc(app: ^App) -> bool { return app.profile_instance != nil }
+
+@(private)
+instance_begin :: proc(app: ^App) -> bool {
+	start := app.profile_instance
+	if start == nil do return true
+	window := (^platform.Window)(app.wake_target.load(.Acquire))
+	if window == nil do return false
+	start.wake_target.store(window)
+	profile_instance_init(&start.profile, base.process_allocator(), instance_wake, start)
+	start.serve = true
+	sync.sema_post(&start.proceed)
+	if !sync.sema_wait_with_timeout(&start.listener_ready, INSTANCE_LIFECYCLE_WAIT) { panic("The instance worker did not finish starting the listener.") }
+	if start.profile.phase != .Serving do return false
+	host.thread_join(start.worker)
+	start.worker = nil
+	return true
+}
+
+@(private)
+instance_before_pass :: proc(app: ^App) -> bool {
+	start := app.profile_instance
+	if start == nil do return true
+	if app.quitting || start.profile.quit.load(.Acquire) {
+		app.quitting = true
+		profile_instance_close_begin(&start.profile)
+		return false
+	}
+	return true
+}
+
+@(private)
+instance_after_pass :: proc(app: ^App, running: bool) -> bool {
+	start := app.profile_instance
+	if start == nil do return running
+	if start.profile.quit.load(.Acquire) { app.quitting = true }
+	if !running || app.quitting {
+		profile_instance_close_begin(&start.profile)
+		return false
+	}
+	if !start.retry_window_close { _ = profile_launch_step(&start.profile, app, false) }
+	return true
+}
+
+// A nested native pump can consume the wake. Check the published work before waiting.
+@(private)
+instance_work_pending :: proc(app: ^App) -> bool {
+	start := app.profile_instance
+	return start != nil && (start.profile.quit.load(.Acquire) ||
+		(!start.retry_window_close && profile_instance_pending(&start.profile)))
+}
+
+@(private = "file")
+instance_wake :: proc(user: rawptr) {
+	start := (^Instance_Startup)(user)
+	start.wake_busy.store(true)
+	defer start.wake_busy.store(false)
+	if window := start.wake_target.load(); window != nil { platform.wake(window) }
+}
+
+@(private)
+instance_wake_retarget :: proc(app: ^App, window: ^platform.Window) {
+	if start := app.profile_instance; start != nil && !start.retry_window_close { start.wake_target.store(window) }
+}
+
+// Publish the successor first. Sequential consistency orders the worker's borrow against retirement.
+@(private)
+instance_window_can_close :: proc(app: ^App, successor: ^platform.Window) -> bool {
+	start := app.profile_instance
+	if start == nil do return true
+	start.wake_target.store(successor)
+	start.retry_window_close = start.wake_busy.load()
+	return !start.retry_window_close
+}
+
+// Retry a deferred close once per nominal 60 Hz frame if the borrow survives the wake.
+@(private) INSTANCE_WINDOW_CLOSE_WAIT_MS :: 17
+
+// Trame exposes completion as a flag. Only the post-loop worker waits for it.
+@(private = "file") INSTANCE_COMPLETION_INTERVAL :: time.Millisecond
+
+@(private = "file")
+instance_wait_for_close :: proc(data: rawptr) {
+	state := (^Profile_Instance)(data)
+	instance.serve_closing_begin(state.server)
+	deadline := time.monotonic_advance(time.monotonic_now(), INSTANCE_LIFECYCLE_WAIT)
+
+	for !profile_instance_close_done(state) {
+		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 { panic("The instance listener did not close admission.") }
+		threads.sleep(INSTANCE_COMPLETION_INTERVAL)
+	}
+}
+
+instance_end :: proc(app: ^App) {
+	start := app.profile_instance
+	if start == nil || start.profile.server == nil do return
+	state := &start.profile
+	profile_instance_close_begin(state)
+	browser_shutdown_work("instance admission", instance_wait_for_close, state, app.cfg.shutdown_force_ms)
+	state.phase = .Closed
+
+	for profile_launch_step(state, app, true) {}
+}
+
+@(private = "file")
+instance_wait_for_stop :: proc(data: rawptr) {
+	stop     := (^instance.Stop)(data)
+	deadline := time.monotonic_advance(time.monotonic_now(), INSTANCE_LIFECYCLE_WAIT)
+
+	for !instance.serve_stop_done(stop) {
+		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 { panic("The instance listener did not release its owner.") }
+		threads.sleep(INSTANCE_COMPLETION_INTERVAL)
+	}
+}
+
+@(private)
+instance_release :: proc(start: ^Instance_Startup, force_milliseconds := 0) {
+	if start == nil do return
+	browser_shutdown_work("instance release", proc(data: rawptr) {
+			start := (^Instance_Startup)(data)
+			if start.worker != nil {
+				// The acquiring worker releases the raw claim or its rollback guard.
+				sync.sema_post(&start.proceed)
+				host.thread_join(start.worker)
+			} else if start.profile.phase != .Idle {
+				profile_instance_stop_begin(&start.profile)
+				instance_wait_for_stop(&start.profile.stop)
+			}
+			profile_instance_destroy(&start.profile)
+			memory.free(start, base.process_allocator())
+		}, start, force_milliseconds)
+}

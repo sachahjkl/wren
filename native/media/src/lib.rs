@@ -443,16 +443,17 @@ use super::*;
 
 /// Makes an audio decoder for a track. `codec` is media.Codec's number, `config` the codec private data (may be empty),
 /// `rate` / `channels` the container's header, `pre_skip` Opus' encoder delay in 48 kHz samples (0 otherwise).
+/// A nonzero `stream_start` applies Opus pre-skip.
 /// # Safety
 /// `config` points at `config_len` bytes (or is null for 0); `out` is a valid slot.
 #[no_mangle]
-pub unsafe extern "C" fn wm_audio_open(codec: u32, config: *const u8, config_len: usize, rate: u32, channels: u32, pre_skip: u32, out: *mut *mut c_void) -> i32 {
+pub unsafe extern "C" fn wm_audio_open(codec: u32, config: *const u8, config_len: usize, rate: u32, channels: u32, pre_skip: u32, stream_start: u32, out: *mut *mut c_void) -> i32 {
     guard(|| {
         if out.is_null() {
             return Err(ERR_INTERNAL);
         }
         let cfg = if config.is_null() || config_len == 0 { &[][..] } else { std::slice::from_raw_parts(config, config_len) };
-        *out = Box::into_raw(audio::Decoder::open(codec, cfg, rate, channels, pre_skip)?) as *mut c_void;
+        *out = Box::into_raw(audio::Decoder::open(codec, cfg, rate, channels, pre_skip, stream_start != 0)?) as *mut c_void;
         Ok(())
     })
 }
@@ -529,7 +530,7 @@ pub unsafe extern "C" fn wm_aout_open(rate: u32, out: *mut *mut c_void) -> i32 {
 pub unsafe extern "C" fn wm_aout_write(o: *mut c_void, samples: *const f32, len: usize) -> i32 {
     guard_value(|| {
         let s = if len == 0 || samples.is_null() { &[][..] } else { std::slice::from_raw_parts(samples, len) };
-        Ok((*(o as *mut aout::Output)).write(s))
+        Ok((&*(o as *const aout::Output)).write(s))
     })
 }
 
@@ -538,7 +539,7 @@ pub unsafe extern "C" fn wm_aout_write(o: *mut c_void, samples: *const f32, len:
 /// `o` comes from wm_aout_open.
 #[no_mangle]
 pub unsafe extern "C" fn wm_aout_room(o: *mut c_void) -> i32 {
-    guard_value(|| Ok((*(o as *mut aout::Output)).room()))
+    guard_value(|| Ok((&*(o as *const aout::Output)).room()))
 }
 
 /// Frames queued but not played yet.
@@ -546,7 +547,7 @@ pub unsafe extern "C" fn wm_aout_room(o: *mut c_void) -> i32 {
 /// `o` comes from wm_aout_open.
 #[no_mangle]
 pub unsafe extern "C" fn wm_aout_queued(o: *mut c_void) -> i32 {
-    guard_value(|| Ok((*(o as *mut aout::Output)).queued()))
+    guard_value(|| Ok((&*(o as *const aout::Output)).queued()))
 }
 
 /// Audible frames played since the last flush (`frames`) and the mono_ns they are true at (`at`).
@@ -555,7 +556,7 @@ pub unsafe extern "C" fn wm_aout_queued(o: *mut c_void) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn wm_aout_position(o: *mut c_void, frames: *mut i64, at: *mut i64) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        let (f, a) = (*(o as *mut aout::Output)).position();
+        let (f, a) = (&*(o as *const aout::Output)).position();
         if !frames.is_null() {
             *frames = f;
         }
@@ -569,28 +570,28 @@ pub unsafe extern "C" fn wm_aout_position(o: *mut c_void, frames: *mut i64, at: 
 /// `o` comes from wm_aout_open.
 #[no_mangle]
 pub unsafe extern "C" fn wm_aout_start(o: *mut c_void) {
-    let _ = catch_unwind(AssertUnwindSafe(|| (*(o as *mut aout::Output)).start()));
+    let _ = catch_unwind(AssertUnwindSafe(|| (&*(o as *const aout::Output)).start()));
 }
 
 /// # Safety
 /// `o` comes from wm_aout_open.
 #[no_mangle]
 pub unsafe extern "C" fn wm_aout_stop(o: *mut c_void) {
-    let _ = catch_unwind(AssertUnwindSafe(|| (*(o as *mut aout::Output)).stop()));
+    let _ = catch_unwind(AssertUnwindSafe(|| (&*(o as *const aout::Output)).stop()));
 }
 
 /// # Safety
 /// `o` comes from wm_aout_open; the output must be stopped.
 #[no_mangle]
 pub unsafe extern "C" fn wm_aout_flush(o: *mut c_void) {
-    let _ = catch_unwind(AssertUnwindSafe(|| (*(o as *mut aout::Output)).flush()));
+    let _ = catch_unwind(AssertUnwindSafe(|| (&*(o as *const aout::Output)).flush()));
 }
 
 /// # Safety
 /// `o` comes from wm_aout_open.
 #[no_mangle]
 pub unsafe extern "C" fn wm_aout_set_gain(o: *mut c_void, gain: f32) {
-    let _ = catch_unwind(AssertUnwindSafe(|| (*(o as *mut aout::Output)).set_gain(gain)));
+    let _ = catch_unwind(AssertUnwindSafe(|| (&*(o as *const aout::Output)).set_gain(gain)));
 }
 
 /// 1 when the device went away (make another), 0 otherwise.
@@ -598,7 +599,7 @@ pub unsafe extern "C" fn wm_aout_set_gain(o: *mut c_void, gain: f32) {
 /// `o` comes from wm_aout_open.
 #[no_mangle]
 pub unsafe extern "C" fn wm_aout_failed(o: *mut c_void) -> i32 {
-    guard_value(|| Ok((*(o as *mut aout::Output)).failed() as i32))
+    guard_value(|| Ok((&*(o as *const aout::Output)).failed() as i32))
 }
 
 /// # Safety

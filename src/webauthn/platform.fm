@@ -9,7 +9,7 @@
 
 Capabilities :: struct {
 	user_verifying_platform: bool, // isUserVerifyingPlatformAuthenticatorAvailable()
-	passkey_platform:        bool, // the platform authenticator stores discoverable credentials (passkeys)
+	passkey\      _platform: bool, // the platform authenticator stores discoverable credentials (passkeys)
 	hybrid: bool, // hybrid transport (a phone) is offered
 	conditional_get:    bool, // autofill UI for conditional mediation
 	conditional_create: bool,

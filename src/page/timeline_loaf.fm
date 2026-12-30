@@ -60,11 +60,11 @@ Loaf_Script :: struct {
 	invoker:     string, // owned: the name of the invoker (event type, callback name) — "" when unknown
 	name:        string, // owned: a human name, used when `invoker` is empty
 	source_url:  string, // owned: the script's source URL (the realm's document URL for the page's own scripts)
-	start_ns:    i64, // loop clock
-	exec_ns:     i64, // when the script actually began executing (loop clock); 0 if same as start
+	start\ _ns:  i64, // loop clock
+	exec\  _ns:  i64, // when the script actually began executing (loop clock); 0 if same as start
 	duration_ms: f64, // the measured length, filled by loaf_script_end
-	forced_style_ms:  f64,
-	forced_layout_ms: f64,
+	forced_style\  _ms: f64,
+	forced_layout\ _ms: f64,
 }
 
 // The frame being accumulated. A frame is open from the first depth-0 task after idle until the task (and its render)
@@ -77,8 +77,8 @@ Loaf_Frame :: struct {
 	longest_task_ms: f64, // the single longest script/task duration (for blockingDuration)
 	render_start_ns: i64, // loop clock: when the rendering update began (0: no render this frame)
 	style_layout_ns: i64, // loop clock: when style and layout began (0: none)
-	style_ms:        f64,
-	layout_ms:       f64,
+	style\  _ms:     f64,
+	layout\ _ms:     f64,
 	first_ui_ns:     i64, // loop clock: the first UI event of the frame (0: none)
 	scripts:         collections.Array(Loaf_Script), // the scripts run in the frame that were long enough to report
 	depth: int, // open script-timing scopes (nesting of depth-0 is impossible, but guards re-entry)

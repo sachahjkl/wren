@@ -709,6 +709,7 @@ page_info_popup :: proc(app: ^App, t: ^Tab, sec: Security, chip: ^ui.Box) {
 // Main menu
 
 main_menu_button :: proc(app: ^App, t: ^Tab) {
+	if browser_menu_installed(active_window(app)) do return
 	em := ui.font_size()
 	ui.next({width = ui.px(em * 2.3), height = ui.px(ui.dense(em * 2)), radius = em * CHROME_BUTTON_RADIUS})
 	tone   := ui.color("text")

@@ -27,7 +27,7 @@ Skip_Verdict :: enum {
 Section :: struct {
 	name:         string,
 	host:         page.Test_Host,
-	test_open:    string, // the test running ("" none)
+	test\ _open:  string, // the test running ("" none)
 	checks_open:  int, // its checks and skips
 	begun, ended: int,
 	checks:       int, // those that held

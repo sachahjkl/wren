@@ -1,0 +1,35 @@
+#+build darwin
+#module host
+
+#import "std:sys/darwin"
+
+@(private = "file")
+Stack_Bounds :: struct {
+	low, high: uintptr,
+	sampled:   bool,
+}
+
+@(thread_local, private = "file")
+stack_bounds: Stack_Bounds
+
+// Darwin reserves the main stack at launch. Read its bounds before the interface enters the event loop.
+main_stack_ensure :: proc() { thread_stack_sample() }
+
+@(private)
+thread_stack_sample :: proc "contextless" () {
+	bounds := &stack_bounds
+	if bounds.sampled do return
+	bounds.sampled = true
+	thread        := darwin.pthread\ _self()
+	if thread == nil do return
+	high := uintptr(darwin.pthread_get_stackaddr\ _np(thread))
+	size := uintptr(darwin.pthread_get_stacksize\ _np(thread))
+	if size == 0 || size >= high do return
+	bounds.low  = high - size
+	bounds.high = high
+}
+
+// Return the cached usable interval [low, high). Two zeros give Wasm no stack budget.
+thread_stack_bounds :: proc "contextless" () -> (low, high: uintptr) {
+	return stack_bounds.low, stack_bounds.high
+}

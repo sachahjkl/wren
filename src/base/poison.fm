@@ -5,7 +5,8 @@
 //
 // The C heap's free and realloc are taken over for the whole program: on Windows in the executable's import table
 // (poison_windows.odin: every HeapFree and HeapReAlloc of the Odin runtime, of the Rust library and of the C libraries
-// linked in; the system's DLLs keep their own), on Linux by the symbols themselves (poison_linux.odin). So:
+// linked in; the system's DLLs keep their own), on Linux by the symbols themselves (poison_linux.odin).
+// Darwin poisons blocks from Wren's allocator. Such blocks have the following properties:
 //   - a freed block is filled with POISON_BYTE and stays out of the heap for a while (the quarantine): what still reads it
 //     finds the pattern, not the next owner's data. A pointer read from it is not canonical: the read through it faults
 //     at once. (Windows reports such a fault as "reading 0xFFFFFFFFFFFFFFFF": any non-canonical address does.)
@@ -132,11 +133,18 @@ POISON_BYTE :: u8(0xDD)
 		return false
 	}
 
-	// A block of `size` bytes at `ptr` is freed: filled, kept, and what has waited longest goes back to the heap.
-	@(private)
-	quarantine_put :: proc "contextless" (heap, ptr: rawptr, size: int) {
-		poison_fill(ptr, size)
-		quarantine_admit(heap, ptr, size)
+	#if target.OS == .Linux || target.OS == .Windows {
+		// Native heap hooks quarantine releases directly because they do not publish memory events.
+		@(private)
+		quarantine_put :: proc "contextless" (heap, ptr: rawptr, size: int) {
+			poison_fill(ptr, size)
+			quarantine_admit(heap, ptr, size)
+		}
+
+		@(private)
+		poison_pointer :: #force_inline proc "contextless" (p: rawptr) -> bool {
+			return u64(uintptr(p)) >> POISON_LOW_BITS == POISON_WORD >> POISON_LOW_BITS
+		}
 	}
 
 	@(private)
@@ -232,9 +240,6 @@ POISON_BYTE :: u8(0xDD)
 	poison_fill :: #force_inline proc "contextless" (p: rawptr, size: int) {
 		if p != nil && size > 0 { mem.bytes_fill(([^]u8)(p)[:size], POISON_BYTE) }
 	}
-
-	@(private)
-	poison_pointer :: #force_inline proc "contextless" (p: rawptr) -> bool { return u64(uintptr(p)) >> POISON_LOW_BITS == POISON_WORD >> POISON_LOW_BITS }
 
 	// The offset of the first byte of the block that is not the pattern, or -1.
 	@(private)
@@ -332,7 +337,7 @@ POISON_BYTE :: u8(0xDD)
 
 	@(private)
 	poison_chunk_allocator :: proc "contextless" () -> Allocator {
-		#if target.OS == .Linux || target.OS == .Windows { return poison_heap_allocator() } else { return heap_alloc() }
+		#if POISON_HEAP { return poison_heap_allocator() } else { return heap_alloc() }
 	}
 
 	@(private)
@@ -350,6 +355,8 @@ POISON_BYTE :: u8(0xDD)
 
 	@(private)
 	arena_take :: proc(a: ^Poison_Arena, size, alignment: int, zero: bool) -> ([]byte, mem.Allocator_Error) {
+		if size < 0 || (alignment != 0 && !mem.is_power_of_two(alignment)) do return nil, .Invalid_Argument
+		if size == 0 do return nil
 		align := max(alignment, ARENA_ALIGN_MIN)
 		if n := a.chunks.count; n > 0 {
 			c     := &a.chunks.data[n - 1]
@@ -357,7 +364,7 @@ POISON_BYTE :: u8(0xDD)
 			raw   := start + c.used
 			rem   := raw % align
 			at    := (rem == 0 ?raw: raw + (align - rem)) - start
-			if at + size <= len(c.data) {
+			if size <= len(c.data) - at {
 				c.used        = at + size
 				a.total_used += uint(size)
 				b := c.data[at:][:size]
@@ -365,6 +372,7 @@ POISON_BYTE :: u8(0xDD)
 				return b
 			}
 		}
+		if size > max(int) - align do return nil, .Out_Of_Memory
 		ha := poison_chunk_allocator()
 		a.chunks.allocator = ha
 		cb        := transmute(mem.Allocator_Proc) ha.procedure
@@ -390,6 +398,7 @@ POISON_BYTE :: u8(0xDD)
 			return nil
 		case .Resize, .Resize_Non_Zeroed:
 			arena_enter(a); defer sync.mutex_unlock(&a.lock)
+			if size < 0 || old_size < 0 || (alignment != 0 && !mem.is_power_of_two(alignment)) do return nil, .Invalid_Argument
 			if old_memory != nil && size <= old_size {
 				poison_fill(rawptr(uintptr(old_memory) + uintptr(size)), old_size - size)
 				return ([^]byte)(old_memory)[:size]

@@ -22,9 +22,9 @@ toolbox :: #import "trame:toolbox"
 
 EXPERIMENTAL_DIR :: "build/experimental"
 UPLOAD_URL :: "https://w.buzzheavier.com"
-LINK_URL :: "https://buzzheavier.com"
+LINK\ _URL :: "https://buzzheavier.com"
 UPLOAD_LIMIT_SECONDS :: "1800"
-LINK_LIMIT_SECONDS :: "60"
+LINK_LIMIT\ _SECONDS :: "60"
 TITLE_MAX :: 150
 CARD_SIZE :: [1000, 1100]
 // (about:wren's licence line: the card itself is the settings' Licence page, a view of the toolkit with no document)

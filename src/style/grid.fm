@@ -8,7 +8,7 @@
 
 // What repeat() counts and grid line numbers are held to (+/- for a line).
 GRID_REPEAT_MAX :: 10_000
-GRID_LINE_MAX :: 10_000
+GRID_LINE\ _MAX :: 10_000
 
 // CSS Grid 2 values, parsed into structures for the grid layout: track lists with line names and repeat(), template
 // areas, auto tracks and line placement.

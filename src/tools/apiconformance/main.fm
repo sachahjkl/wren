@@ -10,6 +10,7 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 #import "wb:embed"
+#import "wb:host"
 #import "wb:page"
 #import "wb:wasm"
 #import "wb:testenv"
@@ -20,6 +21,7 @@ console :: proc(_: rawptr, _: page.Log_Level, _: string) {}
 
 main :: proc() {
 	context = testenv.context_of_process()
+	host.main_stack_ensure()
 	if len(os.args) < 2 { _ = os.write_standard_error("usage: apiconformance apiconformance.wasm\n"); os.exit(2) }
 	image, err := os.read_entire_file(os.args[1], context.allocator)
 	if err != .None { _ = os.write_standard_error("cannot read the module\n"); os.exit(2) }

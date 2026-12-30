@@ -1,0 +1,19 @@
+#module wasm
+
+#import "base:target"
+
+@(private)
+native_stack_remaining :: proc(here: uintptr) -> uintptr {
+	low := thread_stack_low(here)
+	#if target.OS == .Darwin {
+		// An unprepared thread has no stack budget. Never treat its address as a byte count.
+		if low == 0 do return 0
+	}
+	if here < low do return 0
+	return here - low
+}
+
+@(private)
+native_stack_required :: proc() -> uintptr {
+	return uintptr(wt.rs.max_stack_bytes) + uintptr(wt.rs.host_stack_reserve)
+}

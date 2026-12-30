@@ -6,7 +6,7 @@ mem :: #import "std:memory"
 
 // heap_profile_field: the index from which the counters are the entries of cell_sizes, then those of the census of what died (-define:JSRT_GC_CENSUS=true).
 PROF_CELL_SIZES_INDEX :: 1000
-PROF_DEAD_INDEX :: 2000
+PROF_DEAD\     _INDEX :: 2000
 
 // A census of the heap by kind of cell: how many, how many bytes the cells take, how many bytes they own
 // out of line, and how much of both is slack (capacity not used). Only walks the cell list; nothing is
@@ -50,10 +50,10 @@ Prof_Row :: enum u8 {
 }
 
 Prof_Cell :: struct {
-	count:       i64,
-	cell_bytes:  i64,
-	extra_bytes: i64,
-	slack_bytes: i64,
+	count:         i64,
+	cell\  _bytes: i64,
+	extra\ _bytes: i64,
+	slack\ _bytes: i64,
 }
 
 Heap_Profile :: struct {

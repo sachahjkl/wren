@@ -296,7 +296,7 @@ sync_type :: proc(f: ^Forms, c: ^Control, n: ^dom.Node) {
 			replace_owned(&c.value, "")
 		}
 		if c.dirty_value { replace_owned(&c.value, cap_bytes(sanitize(f, n, t, c.value), f.settings.max_value_bytes)) }
-		if new_mode != .Filename { for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }; collections.clear(&c.files) }
+		if new_mode != .Filename { clear_files(c) }
 		c.has_edit = false
 		c.sel_start, c.sel_end = 0, 0
 	}
@@ -327,8 +327,9 @@ value :: proc(f: ^Forms, h: base.Handle) -> string {
 			v, ok := attr(n, "value")
 			return ok ?v: "on"
 		case .Filename:
-			if c.files.count == 0 do return ""
-			return (strings.concatenate([]string {"C:\\fakepath\\", c.files.data[0].name}, context.temp_allocator) or_else "")
+			list := file_selection_files(c.files)
+			if len(list) == 0 do return ""
+			return (strings.concatenate([]string {"C:\\fakepath\\", list[0].name}, context.temp_allocator) or_else "")
 		}
 	case .Textarea:
 		c := control_of(f, h)
@@ -377,9 +378,7 @@ set_value :: proc(f: ^Forms, h: base.Handle, v: string, by_user: bool = false) -
 		case .Filename:
 			if v != "" do return .Invalid_State
 
-			for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
-
-			collections.clear(&c.files)
+			clear_files(c)
 		}
 		changed(f, h)
 	case .Textarea:
@@ -789,10 +788,106 @@ option_index :: proc(f: ^Forms, o: base.Handle) -> int {
 ////////////////////////////////
 // Files
 
-files :: proc(f: ^Forms, h: base.Handle) -> []File {
+// Packed and immutable after construction. The control and a comparison worker can hold independent
+// references; even the last release does not walk the files.
+File_Selection :: struct {
+	references: Atomic(int),
+	items:      []File,
+	bytes:      []byte,
+}
+
+@(private)
+file_selection_files :: proc(selection: ^File_Selection) -> []File {
+	return selection != nil ?selection.items: nil
+}
+
+@(private)
+selection_copy_bytes :: proc(destination: ^[]byte, source: []byte) -> []byte {
+	if source == nil do return nil
+	bytes := destination^[:len(source)]
+	copy(bytes, source)
+	destination^ = destination^[len(source):]
+	return bytes
+}
+
+// Borrows the input only while it copies the selection. No caller allocator crosses threads.
+file_selection_copy :: proc(list: []File) -> ^File_Selection {
+	if len(list) == 0 do return nil
+	byte_count := 0
+
+	for file in list {
+		for size in ([]int { len(file.path), len(file.name), len(file.mime), len(file.data) }) {
+			if size > int(~uint(0) >> 1) - byte_count do return nil
+			byte_count += size
+		}
+	}
+
+	allocator := base.process_allocator()
+	selection := memory.new(File_Selection, allocator) or_else nil
+	if selection == nil do return nil
+	selection.references.store(1, .Relaxed)
+	selection.items = memory.make_slice(File, len(list), allocator) or {
+		file_selection_release(selection)
+		return nil
+	}
+	selection.bytes = memory.make_slice(byte, byte_count, allocator) or {
+		file_selection_release(selection)
+		return nil
+	}
+	remaining := selection.bytes
+
+	for file, index in list {
+		item     := file
+		item.path = transmute(string) selection_copy_bytes(&remaining, transmute([]byte) file.path)
+		item.name = transmute(string) selection_copy_bytes(&remaining, transmute([]byte) file.name)
+		item.mime = transmute(string) selection_copy_bytes(&remaining, transmute([]byte) file.mime)
+		item.data = selection_copy_bytes(&remaining, file.data)
+		selection.items[index] = item
+	}
+
+	return selection
+}
+
+file_selection_retain :: proc(selection: ^File_Selection) -> ^File_Selection {
+	if selection != nil { _ = selection.references.add(1, .Relaxed) }
+	return selection
+}
+
+file_selection_release :: proc(selection: ^File_Selection) {
+	if selection == nil || selection.references.sub(1, .Acq_Rel) != 1 do return
+	allocator := base.process_allocator()
+	memory.free(selection.bytes, allocator)
+	memory.free(selection.items, allocator)
+	memory.free(selection, allocator)
+}
+
+file_selection_equal :: proc(left, right: ^File_Selection) -> bool {
+	if left == right do return true
+	a, b := file_selection_files(left), file_selection_files(right)
+	if len(a) != len(b) do return false
+
+	for file, index in a {
+		if file.path != b[index].path || file.name != b[index].name do return false
+	}
+
+	return true
+}
+
+// Borrows the current selection until the next mutation. Retain it when a worker needs it.
+file_selection :: proc(f: ^Forms, h: base.Handle) -> ^File_Selection {
 	c := control_peek(f, h)
 	if c == nil || input_type(f, h) != .File do return nil
-	return collections.to_slice(&c.files)
+	return c.files
+}
+
+@(private)
+clear_files :: proc(c: ^Control) {
+	file_selection_release(c.files)
+	c.files = nil
+}
+
+files :: proc(f: ^Forms, h: base.Handle) -> []File {
+	return file_selection_files(file_selection(f, h))
 }
 
 // Whether a file fits an `accept` attribute (HTML §4.10.5.1.18): a comma-separated list of extensions (".png"), MIME
@@ -826,41 +921,44 @@ accept_matches :: proc(accept, name, mime: string) -> bool {
 // Replaces the selection of a file input from a script (input.files = dataTransfer.files): no event. Takes ownership
 // of `list`'s contents.
 set_files_quiet :: proc(f: ^Forms, h: base.Handle, list: []File) {
+	defer { for &file in list { file_destroy(&file) } }
 	c := control_of(f, h)
-	if c == nil { for &fl in list { file_destroy(&fl) }; return }
-
-	for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
-
-	collections.clear(&c.files)
-	keep := min(len(list), f.settings.upload_max_files)
-
-	for i in 0..<len(list) {
-		if i < keep { _ = collections.append(&c.files, list[i]) } else { file_destroy(&list[i]) }
-	}
-
+	if c == nil do return
+	keep      := min(len(list), f.settings.upload_max_files)
+	selection := file_selection_copy(list[:keep])
+	if keep != 0 && selection == nil do return
+	clear_files(c)
+	c.files = selection
 	changed(f, h)
 }
 
 // Replaces the selection of a file input (the shell's file dialog). Takes ownership of `list`'s contents. Fires input
 // and change when the selection differs.
 set_files :: proc(f: ^Forms, h: base.Handle, list: []File) {
+	defer { for &file in list { file_destroy(&file) } }
 	c := control_of(f, h)
-	if c == nil { for &fl in list { file_destroy(&fl) }; return }
-	n    := element(f, h)
-	keep := len(list)
-	if !has_attr(n, "multiple") { keep = min(keep, 1) }
-	keep  = min(keep, f.settings.upload_max_files)
-	same := keep == c.files.count
-	if same { for i in 0..<keep { if c.files.data[i].path != list[i].path || c.files.data[i].name != list[i].name { same = false; break } } }
+	if c == nil do return
+	keep := min(len(list), f.settings.upload_max_files)
+	if !has_attr(element(f, h), "multiple") { keep = min(keep, 1) }
+	selection := file_selection_copy(list[:keep])
+	if keep != 0 && selection == nil do return
+	install_file_selection(f, h, c, selection, file_selection_equal(c.files, selection))
+}
 
-	for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
+// Takes selection only if the comparison still describes the current selection.
+commit_file_selection :: proc(f: ^Forms, h: base.Handle, previous: ^File_Selection, selection: ^^File_Selection, same: bool) -> bool {
+	c := control_of(f, h)
+	if c == nil || c.files != previous do return false
+	next      := selection^
+	selection^ = nil
+	install_file_selection(f, h, c, next, same)
+	return true
+}
 
-	collections.clear(&c.files)
-
-	for i in 0..<len(list) {
-		if i < keep { _ = collections.append(&c.files, list[i]) } else { file_destroy(&list[i]) }
-	}
-
+@(private)
+install_file_selection :: proc(f: ^Forms, h: base.Handle, c: ^Control, selection: ^File_Selection, same: bool) {
+	clear_files(c)
+	c.files         = selection
 	c.user_validity = true
 	changed(f, h)
 	if !same {

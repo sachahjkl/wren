@@ -19,11 +19,11 @@ Cosmetic :: struct {
 	n_hashes: int,
 	active:   collections.Array(u32), // specific and unkeyed generic filters of every kind, exceptions applied
 	excepted: collections.Array(u32), // sorted selector hashes cancelled by exceptions
-	no_scriptlets: bool, // `#@#+js()`
-	no_html:       bool,
-	generic_hide:  bool, // generic selectors are applied (no `$generichide` / `$elemhide`)
-	specific_hide: bool,
-	cosmetic_hide: bool, // element hiding at all (no `$elemhide` / `$document`)
+	no_scriptlets:   bool, // `#@#+js()`
+	no_html:         bool,
+	generic\  _hide: bool, // generic selectors are applied (no `$generichide` / `$elemhide`)
+	specific\ _hide: bool,
+	cosmetic\ _hide: bool, // element hiding at all (no `$elemhide` / `$document`)
 }
 
 cosmetic_destroy :: proc(c: ^Cosmetic) {

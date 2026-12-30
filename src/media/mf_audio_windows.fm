@@ -25,7 +25,6 @@ MF_Audio :: struct {
 	have_pts:  bool,
 	discont:   bool,
 	skip_ns:   Time, // the pre-skip of Opus: dropped from the start of the stream
-	skipped:   bool,
 }
 
 @(private)
@@ -54,7 +53,7 @@ mf_audio_supported :: proc(codec: Codec) -> Decoder_Support {
 	return {}
 }
 
-mf_audio_create :: proc(track: Track) -> ^Audio_Decoder {
+mf_audio_create :: proc(track: Track, stream_start := true) -> ^Audio_Decoder {
 	if !mf_startup() do return nil
 	com_thread_init()
 	sub, ok := audio_subtype(track.codec)
@@ -75,7 +74,7 @@ mf_audio_create :: proc(track: Track) -> ^Audio_Decoder {
 	a.channels = max(track.channels, 1)
 	a.rate     = max(track.sample_rate, MF_AUDIO_MIN_RATE)
 	a.discont  = true
-	a.skip_ns  = track.codec_delay
+	if stream_start { a.skip_ns = track.codec_delay }
 	if !mf_audio_input_type(a, sub) || !mf_audio_output_type(a) {
 		mf_audio_free(a)
 		return nil
@@ -252,9 +251,9 @@ mf_audio_block :: proc(a: ^MF_Audio, sample: ^IMFSample, out: ^Audio_Block) -> b
 	}
 	a.next_pts = pts + Time(i64(frames) * NS_PER_S / i64(a.rate))
 	skip      := 0
-	if !a.skipped && a.skip_ns > 0 {
-		skip      = min(frames, int(i64(a.skip_ns) * i64(a.rate) / NS_PER_S))
-		a.skipped = true
+	if a.skip_ns > 0 {
+		skip       = min(frames, int(i64(a.skip_ns) * i64(a.rate) / NS_PER_S))
+		a.skip_ns -= Time(i64(skip) * NS_PER_S / i64(a.rate))
 	}
 	if skip >= frames { mem.free(samples, context.allocator); return false }
 	if skip > 0 {
@@ -275,6 +274,7 @@ mf_audio_flush :: proc(d: ^Audio_Decoder) {
 	a.mft.ProcessMessage(a.mft, MFT_MESSAGE_COMMAND_FLUSH, 0)
 	a.discont  = true
 	a.have_pts = false
+	a.skip_ns  = 0
 }
 
 @(private)

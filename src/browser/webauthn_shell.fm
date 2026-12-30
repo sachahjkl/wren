@@ -38,7 +38,6 @@ webauthn_shell_init :: proc(app: ^App) {
 	}
 	// a security key's PIN, touch or account prompt opens on the ceremony's thread: wake the UI loop with the
 	// process-safe App pointer (thread-local the_app is nil on worker threads)
-	_ = ui.chores()
 	webauthn.pin_wake_set(proc "contextless" (user: rawptr) {
 			context = base.process_context()
 			app    := (^App)(user)
@@ -110,8 +109,8 @@ Key_Pin_Dialog :: struct {
 	pin_view:      Window_View,
 	choose_number: u64, // the account question it shows (0: none)
 	choose_sel:    int, // the row Up, Down and Enter act on
-	choose_view:   Window_View,
-	touch_view:    Window_View,
+	choose\ _view: Window_View,
+	touch\  _view: Window_View,
 	touch_cancelled: u64, // the wait the person gave up: its view stays closed until its ceremony ends it
 }
 

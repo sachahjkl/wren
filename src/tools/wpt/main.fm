@@ -1006,8 +1006,8 @@ test_url :: proc(path: string) -> string {
 	return fmt.temp("https://{}:{}{}", opts.server[scheme_end + 3:colon], atoi(opts.server[colon + 1:]) + 1, path)
 }
 
-PUMP_SLICE_MS :: 20
-PUMP_BUSY_MS :: 200
+PUMP_SLICE\ _MS :: 20
+PUMP_BUSY\  _MS :: 200
 
 FORCE_TIMEOUT :: `(function () { try { if (typeof timeout === "function") { timeout(); } } catch (e) {} console.log("WPTFORCED"); })();`
 
@@ -1030,7 +1030,7 @@ windows_idle :: proc(d: ^headless.Doc) -> bool {
 }
 
 HARNESS_STATUS := ["OK", "ERROR", "TIMEOUT", "PRECONDITION_FAILED"]
-TEST_STATUS    := ["PASS", "FAIL", "TIMEOUT", "NOTRUN", "PRECONDITION_FAILED"]
+TEST\  _STATUS := ["PASS", "FAIL", "TIMEOUT", "NOTRUN", "PRECONDITION_FAILED"]
 
 json_int :: proc(v: json.Value) -> int {
 	#partial switch x in v {
@@ -1088,7 +1088,8 @@ read_line :: proc(r: ^Line_Reader) -> (line: string, ok: bool) {
 	}
 }
 
-// The child's work on a thread of its own with the stack JavaScript needs (wasm.wasmtime.max_stack_bytes): whatever linked this program, as the browser's workers do.
+// Run guest setup and execution on a host worker so WPT does not depend on the linked main stack.
+// On Darwin, the host worker samples its stack before it calls child_main.
 child_on_its_stack :: proc(out_path: string) -> int {
 	Run :: struct { out: string, code: int }
 	run := Run {out = out_path}

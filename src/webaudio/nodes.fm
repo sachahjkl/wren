@@ -7,16 +7,17 @@
 #import "std:math"
 #import "std:collections"
 #import "std:memory"
+#import "wb:media"
 
 // A nominal range without a limit, and the detune range (1200 * log2 of the largest float).
-PARAM_MAX :: f32(math.F32_MAX)
-DETUNE_MAX :: f32(153600)
+PARAM\  _MAX :: f32(math.F32_MAX)
+DETUNE\ _MAX :: f32(153600)
 // Largest gain in dB of a BiquadFilterNode (40 * log10 of the largest float).
 BIQUAD_GAIN_MAX :: f32(1541.273681640625)
 
 Node_Data :: union {
 	^Source_Data, ^Osc_Data, ^Biquad_Data, ^Delay_Data, ^Panner_Data, ^Compressor_Data, ^Shaper_Data, ^Analyser_Data,
-	^Convolver_Data, ^Script_Data, ^Element_Data, ^IIR_Data, ^Worklet_Data,
+	^Convolver_Data, ^Script_Data, ^media.Audio_Capture, ^IIR_Data, ^Worklet_Data,
 }
 
 // Audio of a buffer, shared between the page's objects and the graphs that play it: it never changes once made.
@@ -163,7 +164,12 @@ node_init :: proc(g: ^Graph, kind: Kind, a, b: f64) -> ^Node {
 		n.channel_count = max(int(b) >> 8, 1)
 		n.data = script_new(int(a), int(b) >> 8, int(b) & 0xFF)
 	case .Element_Source:
-		n.data = element_new(g)
+		capture := media.audio_capture_create(MAX_CHANNELS)
+		if capture == nil { node_remove(n); return nil }
+		n.data = capture
+		// Reserve the planar block before playback discovers the media format.
+		bus_clear(&n.outputs[0], MAX_CHANNELS)
+		n.outputs[0].channels = 1
 	case .IIR:
 		iir_d, _ := memory.new(IIR_Data, context.allocator)
 		n.data    = iir_d
@@ -191,7 +197,7 @@ node_data_destroy :: proc(n: ^Node) {
 	case ^Analyser_Data: analyser_destroy(d)
 	case ^Convolver_Data: convolver_destroy(d)
 	case ^Script_Data: script_destroy(d)
-	case ^Element_Data: element_destroy(d)
+	case ^media.Audio_Capture: media.audio_capture_stop_listening(d); media.audio_capture_release(d)
 	case ^IIR_Data: iir_destroy(d)
 	case ^Worklet_Data: worklet_data_destroy(n.g, d)
 	}

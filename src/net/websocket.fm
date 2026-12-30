@@ -52,7 +52,7 @@ Ws_Limits :: struct {
 	max_total: int, // sockets alive at once (all hosts); more fail at once with WS_ERROR_TOO_MANY
 	max_connecting_per_host: int, // handshakes in progress per host:port; more wait in FIFO order
 	handshake_timeout_ms:    int, // from the start of the handshake to the 101 response; 0 = none
-	close_timeout_ms:        int, // wait for the closing handshake once our close frame is issued; 0 = none
+	close_timeout\   _ms:    int, // wait for the closing handshake once our close frame is issued; 0 = none
 	keepalive_ms:  int, // WinHTTP keep-alive interval; 0 = the OS default
 	max_message:   int, // largest received message
 	receive_chunk: int, // size of one WinHTTP receive

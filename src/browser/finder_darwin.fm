@@ -1,0 +1,35 @@
+#+build darwin
+#module browser
+
+#import "std:sys/darwin"
+#import "trame:debug"
+#import "trame:platform"
+
+@(private)
+finder_set_owner :: proc(w: ^Browser_Window, enabled: bool) {
+	platform.darwin_set_document_owner(w.win, enabled)
+}
+
+@(private)
+finder_restore_minimized :: proc(app: ^App, w: ^Browser_Window) -> bool {
+	if !platform.is_minimized(w.win) do return false
+	if !platform.set_offscreen_state(w.win, .Normal) { platform.raise_window(w.win) }
+	if !platform.is_minimized(w.win) { window_set_front(app, w) }
+	// The minimized pass has no page phase. The next full frame opens the first tab.
+	return true
+}
+
+@(private)
+finder_debug_watches :: proc(w: ^Browser_Window) {
+	// Only the leading default page can be excluded from the fixture's tab count.
+	count := w.tabs.count
+	if count > 0 && w.tabs.data[0].url == HOME_URL { count -= 1 }
+	debug.watch("document tabs", count)
+	debug.watch("Finder pending", finder_batch_pending(w))
+	if w.current <= 0 do return
+
+	// Percent encoding can use three bytes for each path byte.
+	ADDRESS_LIMIT :: len("file://") + len("%00") * (darwin.PATH_MAX - 1)
+	address := w.tabs.data[w.current - 1].url
+	if len(address) <= ADDRESS_LIMIT { debug.watch("previous address", address) }
+}

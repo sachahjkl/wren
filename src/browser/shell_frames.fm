@@ -78,8 +78,8 @@ register_shell_frame_prefs :: proc(p: ^config.Prefs) { config.register(p, SHELL_
 
 Shell_Frame_Settings :: struct {
 	preempt:         bool,
-	after_ms:        f64,
-	tick_ms:         int,
+	after\ _ms:      f64,
+	tick\  _ms:      int,
 	snapshot:        bool,
 	snapshot_tabs:   int,
 	resize_anchored: bool,
@@ -164,7 +164,7 @@ Page_Snapshot :: struct {
 	used:       u64, // chrome_frames.frame_no when last captured or shown (least recently used go first)
 }
 
-Shell_Action_Kind :: enum u8 { Command, Navigate, Reload, Stop, History, Entry, Close_Tab, Tear_Off, Prefs, Urlbar }
+Shell_Action_Kind :: enum u8 { Command, Menu_Command, Navigate, Reload, Stop, History, Entry, Close_Tab, Tear_Off, Prefs, Urlbar }
 
 // Something the chrome asked of pages during a chrome frame, done at the end of the page phase, or what a build asked of the list of tabs,
 // done before the next frame of its window (shell_after_build).
@@ -453,6 +453,7 @@ shell_chrome_frame :: proc(app: ^App) {
 	busy_input_step(app) // busy_input.odin: a test's input for this frame
 	// (the gate's Polling: the poll may begin a loop of the system, whose frames are chrome frames: window_frame)
 	polled := platform.poll_events(wnd.win, false) // (nil inside the system's resize loop: nothing new to read)
+	browser_menu_poll(app, wnd)
 	platform.frame_gate_stage(gate, .Building)
 	chrome := shell_split_input(app, polled)
 	selection_preview_frame(app) // a drag past the view's edge scrolls (selection_shell.odin)
@@ -462,11 +463,11 @@ shell_chrome_frame :: proc(app: ^App) {
 	size       := draw.Vec2 {f32(wnd.win.size.x), f32(wnd.win.size.y)}
 	base_style := chrome_frame_style(app)
 	window_chrome_frame(app)
-	ui.build_frame(wnd.ui, {
+	shell_chrome_build(app, wnd, {
 			window_size = size, events = chrome, dt = wnd.pacer.dt, animations = os_animations_enabled(app),
 			dpi_scale = display_scale_of(app), base = base_style, clipboard_set = ui.window_clipboard_set,
 			disable_zoom = true, window = wnd.win, frame_ms = wnd.pacer.frame_ms, inactive = !window_is_front(app),
-		}, app, build_ui)
+		})
 	// the chrome's cursor over the chrome; over the page, the page's as the last full frame set it (page_cursor.odin
 	// hit-tests the layout, which is not read here)
 	pos := ui.mouse_pos()
@@ -489,6 +490,13 @@ shell_chrome_frame :: proc(app: ^App) {
 	latency_probe_presented(app, 1)
 	// the full frame draws again after the page phase: whatever the chrome frames showed is drawn then too
 	request_frames(app, 2)
+}
+
+@(private)
+shell_chrome_build :: proc(app: ^App, wnd: ^Browser_Window, params: ui.Build_Params, build: proc(^App) = build_ui) {
+	ui.build_frame(wnd.ui, params, app, build)
+	// Publish before the next poll can consume keys for the old tab or palette state.
+	browser_menu_publish(app, wnd)
 }
 
 // The input of a chrome frame: what is the chrome's goes to its build; what is the page's waits (`deferred`). The
@@ -795,14 +803,15 @@ shell_actions_destroy :: proc(app: ^App) {
 // What waits is done (never under a guest: at the start of a frame and at the end of its page phase), but what another window asked, which waits for that window's frame.
 shell_actions_run :: proc(app: ^App) {
 	if app.chrome_frames.actions.count == 0 do return
-	todo := (memory.make_slice(Shell_Action, app.chrome_frames.actions.count, context.temp_allocator) or_else nil)
+	todo := memory.make_slice(Shell_Action, app.chrome_frames.actions.count, context.temp_allocator) or { return }
 	copy(todo, collections.to_slice(&app.chrome_frames.actions))
 	collections.clear(&app.chrome_frames.actions)
 	ran := false
 
 	for a in todo {
-		if a.window != 0 && a.window != app.active.id && window_by_id(app, a.window) != nil {
-			_ = collections.append(&app.chrome_frames.actions, a)
+		if (a.kind == .Menu_Command && app.active.native_frame) ||
+		(a.window != 0 && a.window != app.active.id && window_by_id(app, a.window) != nil) {
+			if collections.append(&app.chrome_frames.actions, a) != .None { memory.free(a.text, context.allocator) }
 			continue
 		}
 		shell_run_action(app, a)
@@ -832,6 +841,10 @@ shell_run_action :: proc(app: ^App, a: Shell_Action) {
 		if a.window == active_window(app).id { urlbar_run_action(app, a.urlbar, a.text) }
 		return
 	}
+	if a.kind == .Menu_Command {
+		browser_menu_run(app, a.window, a.text)
+		return
+	}
 	t, _ := shell_tab_by_id(app, a.tab)
 	if t == nil && a.kind != .Command do return // closed meanwhile
 	switch a.kind {
@@ -855,7 +868,7 @@ shell_run_action :: proc(app: ^App, a: Shell_Action) {
 		if a.flag { tab_close_by_user(app, t) } else { tab_close_tab(app, t) }
 	case .Tear_Off:
 		tab_drag_begin(app, t, a.at)
-	case .Prefs, .Urlbar:
+	case .Prefs, .Urlbar, .Menu_Command:
 	}
 }
 

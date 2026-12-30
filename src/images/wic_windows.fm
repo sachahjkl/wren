@@ -52,14 +52,14 @@ PROPVARIANT :: struct {
 	vt:       u16,
 	reserved: [3]u16,
 	using _: struct #raw_union {
-		u8_val:   u8,
-		u16_val:  u16,
-		u32_val:  u32,
-		i32_val:  i32,
-		i16_val:  i16,
-		bool_val: i16,
-		caub:     struct { count: u32, elems: [^]u8 },
-		pad:      [2]u64,
+		u8\   _val: u8,
+		u16\  _val: u16,
+		u32\  _val: u32,
+		i32\  _val: i32,
+		i16\  _val: i16,
+		bool\ _val: i16,
+		caub:       struct { count: u32, elems: [^]u8 },
+		pad:        [2]u64,
 	},
 }
 

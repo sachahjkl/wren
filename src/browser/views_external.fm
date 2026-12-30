@@ -187,7 +187,7 @@ view_windows_after :: proc(app: ^App, bw: ^Browser_Window, owner_built: bool) {
 // its browser window goes on too, so the page, its timers and its loads do not stop while the view's window is dragged.
 @(private = "file")
 view_window_loop_frame :: proc(app: ^App, vw: ^View_Window) {
-	if app == nil || !slice.contains(collections.to_slice(&app.view_windows), vw) { return }
+	if app == nil || app.shutting_down || !slice.contains(collections.to_slice(&app.view_windows), vw) { return }
 	bw := window_by_id(app, vw.owner)
 	if bw == nil do return
 	// (not inside a frame's page phase, build or drawing: the frame gate of windows.odin. The view's input may run

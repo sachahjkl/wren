@@ -12,3 +12,12 @@ when its inputs change so shipping tags can reuse it without slowing down those 
 Use the same setup action as the release. Its Rust version, profile and native stamp
 select the library. Path filters only control when to warm the cache. If a tag misses,
 the release still builds the exact library it needs.
+
+On macOS, Formula and Apple Clang build for ARM64, even if a translated shell starts the build.
+Use Trame's SDK floor for both the Lexbor objects and the final link. The existing POSIX Lexbor port
+includes Wren's shims and URL patches. Keep its Mach-O archive away from the ELF and COFF archives.
+
+Plan Wren's Rust archive for Cargo's explicit `aarch64-apple-darwin` target. Use that triple to find the
+Cargo output and to identify the inputs to the archive. The browser build consumes the prepared Rust archive,
+including the separate WebGL process. The archive carries Trame's text library. Linking a second Rust static
+library from Trame duplicates the Rust runtime.

@@ -1466,9 +1466,8 @@ LIMITS :: Recovery_Limits {max_tabs = 100, max_url_bytes = 1024, max_entries = 5
 
 @(private = "file")
 scratch :: proc(name: string) -> string {
-	dir := (strings.concatenate([]string {os.get_env("TEMP", context.temp_allocator), "/wren_recovery_test_", name}, context.temp_allocator) or_else "")
-	base.remove_tree(dir)
-	_ = os.make_directory_all(dir)
+	dir, failure := os.make_directory_temp("", fmt.temp("wren_recovery_test_{}_*", name), context.temp_allocator)
+	if failure != .None do panic("cannot create the recovery test folder")
 	return dir
 }
 
@@ -1491,9 +1490,6 @@ write_text :: proc(path, text: string) { _ = os.write_entire_file(path, transmut
 
 @(private = "file")
 never_alive :: proc(_: u32, _: u64) -> bool { return false }
-
-@(private = "file")
-always_alive :: proc(_: u32, _: u64) -> bool { return true }
 
 @(test)
 marker_round_trip_and_garbage :: proc(t: ^testing.T) {
@@ -1706,32 +1702,40 @@ check_live_instance :: proc(data: rawptr) {
 	dir := scratch("live")
 	defer base.remove_tree(dir)
 	snap := (strings.concatenate([]string {dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else "")
-	testing.expect(t, recovery_mark(dir, {pid = 100, created = 1, restoring = true}))
+	pid  := current_pid()
+	created, alive := process_created(pid)
+	testing.expect(t, pid != 0 && alive && created != 0)
+	if pid == 0 || !alive || created == 0 do return
+	again, _ := process_created(pid)
+	testing.expect_value(t, again, created)
+	testing.expect(t, marker_process_alive(pid, 0), "an unknown creation time leaves the PID check in effect")
+
+	marker := Run_Marker {.pid, .created}
+	testing.expect(t, recovery_mark(dir, marker))
 	write_text(snap, snapshot_of({"https://a.example/"}))
 
-	p := recovery_plan(dir, false, always_alive, LIMITS)
+	p := recovery_plan(dir, false, marker_process_alive, LIMITS)
 	testing.expect_value(t, p.kind, Start_Kind.Live)
 	testing.expect(t, !p.restoring && p.text == "" && p.backup == "")
 	testing.expect(t, os.exists(snap), "the running Wren's snapshot is not moved or deleted")
-	marker, _ := read_bounded((strings.concatenate([]string {dir, "/", MARKER_FILE}, context.temp_allocator) or_else ""), MARKER_MAX_BYTES)
-	m, _      := marker_parse(marker)
-	testing.expect_value(t, m.pid, u32(100))
+	testing.expect_value(t, p.prev.pid, pid)
+	testing.expect_value(t, p.prev.created, created)
 	recovery_plan_destroy(&p)
 
-	// this process holds the profile's mutex: the process the marker names, alive or not, is a recycled number or a Wren that has ended
-	p = recovery_plan(dir, true, always_alive, LIMITS)
+	// One FILETIME tick earlier represents a different process generation with the same PID.
+	marker.created = created - 1
+	testing.expect(t, recovery_mark(dir, marker))
+	p = recovery_plan(dir, false, marker_process_alive, LIMITS)
+	testing.expect_value(t, p.kind, Start_Kind.Crashed)
+	testing.expect(t, p.restoring && p.text != "")
+	recovery_plan_destroy(&p)
+
+	// Holding the profile mutex takes precedence over a live marker.
+	marker.created, marker.restoring = created, true
+	testing.expect(t, recovery_mark(dir, marker))
+	p = recovery_plan(dir, true, marker_process_alive, LIMITS)
 	testing.expect_value(t, p.kind, Start_Kind.Crashed_Twice)
 	recovery_plan_destroy(&p)
-
-	// the real check: this very process is alive with its own creation time, another creation time or an unknown pid is not
-	self := current_pid()
-	created, alive := process_created(self)
-	testing.expect(t, alive && created != 0)
-	again, _ := process_created(self)
-	testing.expect_value(t, again, created) // the same at each reading (Linux: from the boot time, not from the time now)
-	testing.expect(t, marker_process_alive(self, created))
-	testing.expect(t, !marker_process_alive(self, created + 10_000_000_000))
-	testing.expect(t, marker_process_alive(self, 0))
 }
 
 @(test)

@@ -180,12 +180,12 @@ to_utf8 :: proc(ctx: ^_Pkg_Context, v: Value, allocator: Allocator) -> (string, 
 }
 
 Heap_Stats :: struct {
-	heap_bytes:      i64,
+	heap\    _bytes: i64,
 	peak_heap_bytes: i64,
 	cells:    int,
 	gc_count: int,
-	gc_last_pause_ns: i64,
-	gc_max_pause_ns:  i64,
+	gc_last_pause\ _ns: i64,
+	gc_max_pause\  _ns: i64,
 	gc_ns: i64, // the time of the markings and of the sweeps, all of them
 }
 

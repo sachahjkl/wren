@@ -1,0 +1,45 @@
+#+build darwin
+#module base
+
+@(require) #import "std:memory"
+
+#if POISON_MEMORY {
+	@(private)
+	poison_heap_allocator :: proc "contextless" () -> Allocator {
+		return Allocator {transmute(rawptr)(tracked_heap_proc), nil}
+	}
+
+	// Use a backing allocator that neither publishes events nor enters quarantine.
+	@(private)
+	darwin_queue_allocate :: proc "contextless" (size, alignment: int) -> ([]u8, memory.Allocator_Error) {
+		heap     := heap_alloc()
+		context   = Context {allocator = heap, temp_allocator = heap}
+		allocate := transmute(memory.Allocator_Proc) heap.procedure
+		return allocate(heap.data, .Allocate_Non_Zeroed, size, alignment, nil, 0, {})
+	}
+
+	@(private)
+	heap_release :: proc "contextless" (_: rawptr, address: rawptr) {
+		heap     := heap_alloc()
+		context   = Context {allocator = heap, temp_allocator = heap}
+		release  := transmute(memory.Allocator_Proc) heap.procedure
+		_, error := release(heap.data, .Free, 0, 0, address, 0, {})
+		if error != .None { poison_fail("a free of what the heap does not know", address, 0) }
+	}
+
+	@(private)
+	queue_block_admit :: proc "contextless" (address: rawptr, size: int) {
+		quarantine_admit(nil, address, size)
+	}
+
+	@(private)
+	queue_record_allocate :: proc "contextless" (size: uint) -> rawptr {
+		block, _ := darwin_queue_allocate(int(size), align_of(Memory_Event))
+		return raw_data(block)
+	}
+
+	@(private)
+	queue_record_free :: proc "contextless" (address: rawptr) {
+		heap_release(nil, address)
+	}
+}

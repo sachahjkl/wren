@@ -1,0 +1,61 @@
+#module browser
+
+#import "base:target"
+#import "wb:base"
+
+@(private)
+Installed_Window_Proof :: struct {
+	enabled:        bool,
+	painted\ _page: u64, // This full frame's page draw; zero before drawing the tree.
+	presented_page: u64, // The last eligible full frame that reached Metal submission.
+}
+
+@(private)
+installed_window_page_id :: proc(tab: ^Tab) -> u64 {
+	if tab == nil || tab.kind != .Web || tab.lazy || tab.page == nil || tab.page.web == nil do return 0
+	return tab.page.web.id
+}
+
+@(private)
+installed_window_painted_page :: proc(tab: ^Tab) -> u64 {
+	identifier := installed_window_page_id(tab)
+	if identifier == 0 || tab.art_empty || tab.nav_state.phase != .Painted || !tab.page.render.contentful do return 0
+	if load := tab.load; load != nil {
+		// HTTP 4xx and 5xx responses can paint an error document.
+		first_error_status :: 400
+		if load.failed != .None || load.stopped || load.task != base.NIL_HANDLE || load.status >= first_error_status do return 0
+	}
+	return identifier
+}
+
+@(private)
+installed_window_frame_page :: proc(proof: ^Installed_Window_Proof, chrome_page, current_page: u64, eligible: bool) -> u64 {
+	if !proof.enabled || !eligible || proof.painted_page != chrome_page || proof.painted_page != current_page do return 0
+	return proof.painted_page
+}
+
+@(private)
+installed_window_ready :: proc(proof: ^Installed_Window_Proof, frame_page: u64) -> bool {
+	return frame_page != 0 && frame_page == proof.presented_page
+}
+
+// A skipped submission leaves no prior frame for the next draw to rely on.
+@(private)
+installed_window_note_present :: proc(proof: ^Installed_Window_Proof, frame_page: u64, submitted: bool) -> (followup: bool) {
+	presented_page := frame_page if submitted else 0
+	followup        = presented_page != 0 && presented_page != proof.presented_page
+	proof.presented_page = presented_page
+	return
+}
+
+#if target.OS == .Darwin {
+	@(private)
+	installed_window_present :: proc(app: ^App, window: ^Browser_Window, chrome_page: u64, vsync, active_frame: bool) {
+		proof    := &window.installed_proof
+		eligible := active_frame && app.active == window && !app.quitting && !app.shutting_down &&
+		installed_window_owns_surface(window, &app.r)
+		frame_page := installed_window_frame_page(proof, chrome_page, installed_window_painted_page(current_tab(app)), eligible)
+		submitted  := installed_window_submit(window, &app.r, installed_window_ready(proof, frame_page), vsync)
+		if installed_window_note_present(proof, frame_page, submitted) { window_invalidate(window, .Chrome) }
+	}
+}

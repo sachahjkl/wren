@@ -114,25 +114,10 @@ SWEEP_CHECK_MS :: "60000"
 OCTANE_COST_LIMITS :: "examples/jsbench/octane_cost.txt"
 ONE_THREAD :: []string {"--define", "ODIN_TEST_THREADS=1"}
 ONE_THREAD_DEFINES :: []string {"ODIN_TEST_THREADS=1"}
-TRACK_DEFINES :: []string {"WREN_TRACK_MEMORY=true"}
-POISON_DEFINES :: []string {"WREN_POISON_MEMORY=true"}
+TRACK\    _DEFINES :: []string {"WREN_TRACK_MEMORY=true"}
+POISON\   _DEFINES :: []string {"WREN_POISON_MEMORY=true"}
 // Wasm guests (examples/* using sdk/odin) remain Odin freestanding_wasm32 modules.
 GUEST_FLAGS :: []string {"-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", "-o:size"}
-// (WREN_SHIPPED_CODE: the engine's machine code in the program, src/js/image/code: with every block on pages of its own, a compile of the image is minutes, past the limits of a test under load.)
-E2E_BUILD_DEFINES :: []string {
-	"WREN_TRACK_MEMORY=true",
-	"WREN_POISON_MEMORY=true",
-	"D3D_DEBUG=false",
-	"FONT_BACKEND=native",
-	"FONT_NATIVE_LINK=false",
-	"A11Y_ACCESSKIT=true",
-	"A11Y_NATIVE_LINK=false",
-	"WREN_CHANNEL=dev",
-	"WREN_SHIPPED_CODE=true",
-	"DEFAULT_TEMP_ALLOCATOR_BACKING_SIZE=65536",
-	"ODIN_TEST_THREADS=1",
-	"ODIN_TEST_FANCY=false",
-}
 // How long what may legitimately take long gets in a full run, seconds. (A full WPT or test262 is hours under load: a hang shows as children that stop answering, which the tools end themselves.)
 LONG_STEP_SECONDS :: 4 * 3600
 // Under -Quick and -CI, from what the CI runner measured (docs/test-review.md, 2.4) with room for a cold cache: a hang costs minutes, well
@@ -141,7 +126,7 @@ BUILD_LIMIT_SECONDS :: 600
 // The Rust library from a cold cache of its crates (a new Cargo.lock: minutes of crates.io code).
 DEPENDENCIES_LIMIT_SECONDS :: 1200
 // A suite: WPT 220 s, test262 390 to 460 s, the scripted session and the endurance run 278 s.
-SUITE_LIMIT_SECONDS :: 900
+SUITE_LIMIT\   _SECONDS :: 900
 ENDURANCE_LIMIT_SECONDS :: 1800
 // The endurance run's own limit under -Quick: under the step's, so that the tool says what it was doing.
 ENDURANCE_QUICK_LIMIT_SECONDS :: 480
@@ -348,8 +333,10 @@ toolkit_suite_actions :: proc(suite, out: string, defines: []string = nil) -> []
 	return formula_test_actions(pkg, out, defines = defines, link_native = false, link_lexbor = false, stack = false, collections_override = toolbox.toolkit_collections(root, context.allocator), target_os = "windows", run_dir = run_dir)
 }
 
-build_table :: proc(cfg: ^Config) -> []Step {
-	#if target.OS == .Windows { return windows_table(cfg) } else #if target.OS == .Linux { return linux_table(cfg) } else { return nil }
+#if target.OS != .Darwin {
+	build_table :: proc(cfg: ^Config) -> []Step {
+		#if target.OS == .Windows { return windows_table(cfg) } else { return linux_table(cfg) }
+	}
 }
 
 windows_table :: proc(cfg: ^Config) -> []Step {
@@ -568,7 +555,7 @@ windows_table :: proc(cfg: ^Config) -> []Step {
 	_ = collections.append(&t, Step {name = "graphics toolkit interaction states tests (hover, press and selection at once, transitions on demand, palette cross-fade, state fills in both blend spaces; no window)", actions = toolkit_suite_actions("states", exe("build/toolkit_states_test"), toolkit_one)})
 
 	// The test program (src/tools/e2e, docs/testing.md): one program on Formula's test runner that links the browser, built once, every allocation tracked (what that costs a step does not show: 2 % of 500 s of CPU); a step runs the tests of one file of it, in a process of its own.
-	_ = collections.append(&t, Step {name = "build the test program (src\\tools\\e2e: the browser in the tests' process, no window, the real renderer offscreen, every allocation tracked, freed memory poisoned: a test that leaves anything allocated fails, a read of what was freed ends it)", actions = formula_build_actions("src/tools/e2e", exe("build/e2e_test"), defines = E2E_BUILD_DEFINES, release = true, test = false, link_native = true, link_lexbor = true, stack = true, target_os = "windows"), needs = COMMON_NEEDS, makes = {.E2E}, limit = build_limit(cfg)})
+	_ = collections.append(&t, Step {name = "build the test program (src\\tools\\e2e: the browser in the tests' process, no window, the real renderer offscreen, every allocation tracked, freed memory poisoned: a test that leaves anything allocated fails, a read of what was freed ends it)", actions = formula_build_actions("src/tools/e2e", exe("build/e2e_test"), defines = tooling.e2e_build_defines("windows"), release = true, test = false, link_native = true, link_lexbor = true, stack = true, target_os = "windows"), needs = COMMON_NEEDS, makes = {.E2E}, limit = build_limit(cfg)})
 	// (not after the browser's build: what both read, build/native and the generated web API, has one writer, the step that makes .Native,
 	// and the browser's build finds them up to date. So after a change of the browser the two compile side by side.)
 	_ = collections.append(&t, Step {name = "the Wasm guests of the pages of the web tests",
@@ -643,7 +630,9 @@ windows_table :: proc(cfg: ^Config) -> []Step {
 		if !cfg.no_asan { asan_steps(&t, cfg) }
 	}
 	if !cfg.quick {
-		_ = collections.append(&t, Step {name = "network stress", actions = slice_of(Task {"fetch.exe against the server", task_net_stress, ""}), needs = {.Fetch, .Test_Server}, inputs = .Tree, packages = strs("src/tools/fetch")})
+		#if target.OS != .Darwin {
+			_ = collections.append(&t, Step {name = "network stress", actions = slice_of(Task {"fetch.exe against the server", task_net_stress, ""}), needs = {.Fetch, .Test_Server}, inputs = .Tree, packages = strs("src/tools/fetch")})
+		}
 		_ = collections.append(&t, Step {name = "WebGL device tests (native\\webgl: the GLSL ES translator, formats, hostile shaders, a context on the software adapter, the GPU process killed, hung and hostile)",
 				actions = slice_of(Command {argv = strs("cargo", "test", "--profile", "quick", "--locked", "--manifest-path", "native/Cargo.toml", "--target-dir", "build/native/target", "-p", "wren_webgl")}), inputs = .Tree, limit = suite_limit(cfg)})
 		_ = collections.append(&t, Step {name = "native WOFF2 decoder tests (real Google Fonts against their TrueType, collections, corruptions) and cssaudit",

@@ -1,0 +1,127 @@
+#module browser
+
+#import "std:collections"
+#import "std:os"
+#import "std:path"
+#import "std:testing"
+#import "trame:instance"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:fetch"
+#import "wb:host"
+
+@(test)
+profile_recovery_startup_failure_keeps_previous_crash :: proc(t: ^testing.T) {
+	// A zero process ID cannot belong to a live owner. Use only a local data URL.
+	CRASH_URL :: "data:text/plain,previous-crash"
+	app := app_make()
+	_    = app_prefs_init(app)
+	app_loop_init(app)
+	app_pools_init(app, 1)
+	fetch.loader_init(&app.loader, &app.loop, nil, nil, &app.profile)
+	defer {
+		for app.bare.tabs.count > 0 { tab_discard(app, collections.pop(&app.bare.tabs) or_else nil) }
+
+		host.loop_drain(&app.loop)
+		fetch.loader_destroy(&app.loader)
+		app_free(app)
+	}
+	folder, error := os.make_directory_temp("", "wren-recovery-startup-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	app.profile_dir         = folder
+	app.cfg.persist_profile = true
+	app.session_cfg.crash_recovery = true
+	marker   := path.join(folder, MARKER_FILE, allocator = context.temp_allocator)
+	snapshot := path.join(folder, SNAPSHOT_FILE, allocator = context.temp_allocator)
+	limits   := recovery_limits(app)
+	text     := session_serialize_tabs({{url = CRASH_URL}}, 0, limits.max_url_bytes, app.session_cfg.max_state_bytes)
+	restoring_states := []bool {false, true}
+	options := instance.Instance_Options {name = instance_name(folder), identity = "recovery-test", wait_ms = INSTANCE_TEST_PROBE_ONCE}
+
+	for restoring in restoring_states {
+		previous := Run_Marker {.restoring}
+		if !testing.expect(t, recovery_mark(folder, previous)) do return
+		if !testing.expect_value(t, os.write_entire_file(snapshot, transmute([]byte) text), os.Error.None) do return
+		app.profile_instance = instance_test_hold(t, options, true)
+		if app.profile_instance == nil do return
+		defer if app.profile_instance != nil { instance_release(app.profile_instance); app.profile_instance = nil }
+		if !testing.expect(t, startup_profile_state(app, instance_owns_profile(app))) do return
+		if !testing.expect(t, recovery_open(app, nil)) do return
+		if !restoring { testing.expect_value(t, current_tab(app).url, CRASH_URL) }
+		testing.expect_value(t, app.recovery.snap_timer, base.NIL_HANDLE)
+		testing.expect_value(t, app.recovery.stable_timer, base.NIL_HANDLE)
+
+		// The listener refuses startup after the recovery worker opens the crash session.
+		window: platform.Window
+		app.wake_target.store(uintptr(&window), .Release)
+		testing.expect(t, !instance_begin(app))
+		recovery_end(app)
+		saved_marker, mark_ok   := read_bounded(marker, MARKER_MAX_BYTES)
+		saved_snapshot, snap_ok := read_bounded(snapshot, SNAPSHOT_MAX_BYTES)
+		testing.expect(t, mark_ok && snap_ok)
+		testing.expect_value(t, saved_marker, marker_text(previous))
+		testing.expect_value(t, saved_snapshot, text)
+		blocked, lock := instance.acquire(options, nil)
+		testing.expect_value(t, blocked, instance.Outcome.Unresponsive)
+		instance.owner_stop(&lock)
+		views_end(app)
+		recovery_destroy()
+		instance_release(app.profile_instance)
+		app.profile_instance = nil
+
+		// A new owner sees the same first- or second-crash plan after the rollback.
+		app.profile_instance = instance_test_hold(t, options, false)
+		if app.profile_instance == nil do return
+		if !testing.expect(t, startup_profile_state(app, instance_owns_profile(app))) do return
+		defer { views_end(app); recovery_destroy() }
+		expected := Start_Kind.Crashed_Twice if restoring else Start_Kind.Crashed
+		testing.expect_value(t, app.recovery.kind, expected)
+		if !testing.expect(t, recovery_open(app, nil)) do return
+		if !restoring { testing.expect_value(t, current_tab(app).url, CRASH_URL) }
+		recovery_end(app)
+	}
+}
+
+@(test)
+profile_recovery_deletes_only_after_session_write :: proc(t: ^testing.T) {
+	write_results := []bool {false, true}
+
+	for allow_write in write_results {
+		app := app_make()
+		_    = app_prefs_init(app)
+		app_loop_init(app)
+		app_pools_init(app, 1)
+		defer app_free(app)
+		folder, error := os.make_directory_temp("", "wren-recovery-shutdown-*", context.temp_allocator)
+		if !testing.expect_value(t, error, os.Error.None) do return
+		defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+		app.profile_dir         = folder
+		app.cfg.persist_profile = true
+		app.session_cfg.crash_recovery = true
+		marker       := path.join(folder, MARKER_FILE, allocator = context.temp_allocator)
+		snapshot     := path.join(folder, SNAPSHOT_FILE, allocator = context.temp_allocator)
+		session_file := session_path(app)
+		text         := "wren-session 2\ncurrent 0\ntab data:text/plain,recovery\n"
+		if !testing.expect(t, startup_profile_state(app, true)) do return
+		defer { views_end(app); recovery_destroy() }
+		recovery_ready(app)
+		if !testing.expect_value(t, os.write_entire_file(snapshot, transmute([]byte) text), os.Error.None) do return
+		if !allow_write && !testing.expect_value(t, os.make_directory(session_file), os.Error.None) do return
+
+		session := &app.recovery.writes.session
+		recovery_stop_updates(app)
+		host.profile_file_init(session, &app.writer, session_file)
+		host.profile_file_write(session, text)
+		host.file_writer_flush(&app.writer)
+		testing.expect_value(t, session.health.failures == 0, allow_write)
+		recovery_end(app)
+		testing.expect_value(t, os.exists(marker), !allow_write)
+		testing.expect_value(t, os.exists(snapshot), !allow_write)
+		if allow_write {
+			saved, read := os.read_entire_file(session_file, context.temp_allocator)
+			testing.expect_value(t, read, os.Error.None)
+			testing.expect_value(t, string(saved), text)
+		}
+	}
+}

@@ -87,7 +87,7 @@ Tab_Settings :: struct {
 	side_collapsed:      bool,
 	side_anim_ms:        f32, // opening and closing the sidebar (0: at once)
 	side_pins_max:       f32, // the share of the window's height the pinned tabs take at most
-	side_row_em:         f32,
+	side_row\       _em: f32,
 	side_address_min_em: f32, // the address field's narrowest in the title bar (sidebar_titlebar)
 	max_w_em, min_w_em, close_min_em: f32,
 	middle_close, drag_reorder:       bool,
@@ -101,7 +101,7 @@ Tab_Settings :: struct {
 	icon_disk_max:    int, // bytes of icons kept in the profile (0: none)
 	icon_disk_days:   int,
 	spinner_fps:      f32,
-	spinner_max_ms:   f64,
+	spinner_max\ _ms: f64,
 	title_refresh_ms: f64,
 	group_name_max:   int,
 }

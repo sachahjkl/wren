@@ -21,8 +21,8 @@ lay :: #import "wb:layout"
 #import "std:collections"
 
 // A meter's track and fill: how far toward white from the text's colour.
-METER_TRACK_MIX :: 0.8
-METER_FILL_MIX :: 0.3
+METER_TRACK\ _MIX :: 0.8
+METER_FILL\  _MIX :: 0.3
 
 Layout :: lay.Layout
 

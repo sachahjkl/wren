@@ -10,8 +10,8 @@ toolbox :: #import "trame:toolbox"
 
 // Wren's JavaScript engine: the Odin engine (ext/trame/src/js, through the QuickJS C API of src/jscapi) and the browser's bindings (native/js/odin, with the generated
 // native/js/odin/bindings_gen.odin), compiled to WebAssembly, then pre-initialized: the engine, its intrinsics and the bindings set up once, at build time, and stored in the module's
-// memory image, so that a realm starts from that image instead of running the engine's start-up code. Outputs, in <out>: wren_js_raw.wasm, the engine as compiled (a WASI reactor);
-// wren_js.wasm, the pre-initialized module the browser embeds (src/js/engine.odin); wren_js.code, its machine code, which the program embeds as well (not the test image's). The linker is the wasm-ld that ships with Odin (on Linux, the system's lld on the PATH). Nothing happens when <out>/STAMP matches the hash of
+// memory image, so that a realm starts from that image instead of running the engine's start-up code. Outputs, in <out>: wren_js_raw.wasm, the freestanding reactor;
+// wren_js.wasm, the pre-initialized module the browser embeds (src/js/engine.odin); wren_js.code, its machine code, which the program embeds as well (not the test image's). Nothing happens when <out>/STAMP matches the hash of
 // every input (the glue, the engine and the host package that pre-initializes it).
 
 // Not used to build anything: the QuickJS-ng release that wrentool bench js measures against, the one whose bytecode the engine runs (about wren test module reads this line).
@@ -22,8 +22,10 @@ QJS_VERSION :: "0.17.0"
 // recursion that runs past it goes on in the engine's heap (for which the host moves the stack pointer: the export). The engine's limit comes from what the linker made of this.
 WASM_STACK_BYTES :: 2 << 20
 JS_OUT_DEFAULT :: "build/js"
+// The guest ABI is independent of the architecture that runs Wasmtime.
+JS_GUEST_TARGET :: "freestanding_wasm32"
 JS_PACKED_NAME :: "wren_js.wasmz" // compressed fallback image embedded in the browser (src/js/image)
-JS_CODE_NAME :: "wren_js.code" // the machine code of wren_js.wasm, which the program ships (src/js/image/code)
+JS_CODE\ _NAME :: "wren_js.code" // the machine code of wren_js.wasm, which the program ships (src/js/image/code)
 THIS_FILE :: "src/tools/tooling/js_engine.fm"
 BYTES_PER_KIB :: 1024
 
@@ -57,7 +59,7 @@ collect_inputs :: proc(dir: string, recursive: bool, suffixes: []string, out: ^c
 // The packages the glue compiles, followed through their imports (relative, wb: and toolkit:, which holds the engine; not the compiler's own) from GLUE_PACKAGE: their sources, tests
 // aside, and what they #load. Not the folders beside them that nothing imports (the ABI's benches and checks, the toolkit's judges and generators): a change there builds nothing again.
 GLUE_PACKAGE :: "native/js/odin"
-WB_COLLECTION :: "native/js/odin_deps"
+WB\    _COLLECTION :: "native/js/odin_deps"
 TOOLKIT_COLLECTION :: "native/js/odin_deps"
 
 @(private = "file")
@@ -137,8 +139,21 @@ js_stamp :: proc(o: Js_Options) -> string {
 		_, _     = strings.builder_write_bytes(&all, data)
 	}
 
-	_, _ = fmt.write(&all, "{}|{}|{}|{}", o.test262, o.odin_opt, fmt.temp("[len={}]", len(o.odin_flags)), o.names)
+	_, _ = fmt.write(&all, "{}|{}|{}|{}", JS_GUEST_TARGET, o.test262, o.odin_opt, o.names)
+
+	for flag in o.odin_flags { _, _ = fmt.write(&all, "|{}:{}", len(flag), flag) }
+
+	if formula_build_target("") == "darwin" {
+		// The compiled code depends on the ARM64 host and the exact Wasmtime build.
+		native_stamp, _ := os.read_entire_file(darwin_js_native_stamp_path(), context.temp_allocator)
+		_, _ = fmt.write(&all, "|darwin-{}|{}|{}", toolbox.DARWIN_ARM64_ARCH, toolbox.DARWIN_MINIMUM_VERSION, string(native_stamp))
+	}
 	return toolbox.sha256_hex(transmute([]u8) strings.to_string(&all))
+}
+
+@(private = "file")
+darwin_js_native_stamp_path :: proc() -> string {
+	return fmt.temp("{}/STAMP", filepath.parent(DARWIN_NATIVE_LIBRARY))
 }
 
 // src/tools/jsengine, in <out>: the host tool (Formula) that pre-initializes the image and compiles it.
@@ -148,7 +163,7 @@ build_jsengine_tool :: proc(o: Js_Options) -> (exe: string, ok: bool) {
 	if !formula_build_exe({
 			pkg         = "src/tools/jsengine",
 			out         = exe,
-			release     = true,
+			release     = formula_build_target("") != "darwin",
 			link_native = true,
 			stack_bytes = JS_THREAD_STACK_BYTES,
 			log         = o.log,
@@ -159,7 +174,7 @@ build_jsengine_tool :: proc(o: Js_Options) -> (exe: string, ok: bool) {
 	return exe, true
 }
 
-// The image's machine code and compressed fallback for this system, from an image built elsewhere: only Windows builds the image, and code is made for the system it runs on (Linux: build.sh).
+// Rebuild the host machine code and compressed fallback from an existing image.
 build_js_code :: proc(options: Js_Options) -> bool {
 	o := options
 	if o.out == "" { o.out = JS_OUT_DEFAULT }
@@ -177,6 +192,46 @@ build_js_code :: proc(options: Js_Options) -> bool {
 	return run({command = {exe, "precompile", final, code, "-packed", packed}, log = o.log}) == 0
 }
 
+// Both commands target the guest. The host tool is built only after linking the guest.
+@(private)
+js_guest_plan :: proc(o: Js_Options, odin, wasm_ld, raw: string) -> (compile, link: []string) {
+	object := fmt.temp("{}/odin_glue.o", o.out)
+	cmd    := collections.array_make(string, 0, context.temp_allocator)
+	// Wasmtime enables SIMD128. Keep Odin's SIMD operations in the guest.
+	_ = collections.append_slice(&cmd, []string {odin, "build", GLUE_PACKAGE, "-build-mode:obj", "-target:" + JS_GUEST_TARGET,
+			"-no-entry-point", "-default-to-nil-allocator", "-vet", "-target-features:simd128", fmt.temp("-o:{}", o.odin_opt)})
+	_ = collections.append_slice(&cmd, o.odin_flags)
+	_ = collections.append_slice(&cmd, []string {"-collection:wb=" + WB_COLLECTION, "-collection:toolkit=" + TOOLKIT_COLLECTION, "-define:JSCAPI_EXPORT=true"})
+	if o.test262 { _ = collections.append(&cmd, "-define:WREN_TEST262=true") }
+	_ = collections.append(&cmd, fmt.temp("-out:{}", object))
+
+	link_args := collections.array_make(string, 0, context.temp_allocator)
+	_ = collections.append_slice(&link_args, []string {wasm_ld, "--no-entry", "--gc-sections", "--stack-first", "--export=__stack_pointer",
+			"--extra-features=mutable-globals", "-z", fmt.temp("stack-size={}", WASM_STACK_BYTES)})
+	if !o.names { _ = collections.append(&link_args, "--strip-debug") }
+	_ = collections.append_slice(&link_args, []string {object, "-o", raw})
+	return collections.to_slice(&cmd), collections.to_slice(&link_args)
+}
+
+find_wasm_linker :: proc(odin: string) -> (linker, reason: string) {
+	root, code := capture({odin, "root"}, allocator = context.temp_allocator)
+	if code != 0 do return "", fmt.temp("{} root failed with exit status {}: {}", odin, code, strings.trim_space(root))
+	return wasm_linker_from_root(root)
+}
+
+@(private)
+wasm_linker_from_root :: proc(root: string, query := capture) -> (linker, reason: string) {
+	command :: "wasm-ld" + EXE_SUFFIX
+	bundled := filepath.join(strings.trim_space(root), "bin", command, allocator = context.temp_allocator)
+	if os.is_file(bundled) do return bundled, ""
+
+	// Odin 2026-11a on macOS ARM64 leaves LLVM lld to the toolchain.
+	output, code := query({command, "--version"}, "", context.temp_allocator, CAPTURE_LIMIT)
+	if code == 0 do return command, ""
+	return "", fmt.temp("{} is not a regular file; {} --version on PATH failed with exit status {}: {}",
+		bundled, command, code, strings.trim_space(output))
+}
+
 // Builds it unless it is up to date. False: said in the log.
 build_js_engine :: proc(options: Js_Options) -> bool {
 	o := options
@@ -187,42 +242,34 @@ build_js_engine :: proc(options: Js_Options) -> bool {
 	packed     := fmt.temp("{}/{}", o.out, JS_PACKED_NAME)
 	code       := fmt.temp("{}/{}", o.out, JS_CODE_NAME)
 	stamp_file := fmt.temp("{}/STAMP", o.out)
-	stamp      := js_stamp(o)
-	if !o.force && os.exists(final) && (o.test262 || (os.exists(packed) && os.exists(code))) {
+	if !o.no_snapshot && formula_build_target("") == "darwin" &&
+	(!os.exists(DARWIN_NATIVE_LIBRARY) || !os.exists(darwin_js_native_stamp_path())) {
+		say(o.log, "the Darwin Wasmtime archive or its stamp is missing; run wrentool build native\n")
+		return false
+	}
+	stamp := js_stamp(o)
+	if !o.force && !o.no_snapshot && os.exists(raw) && os.exists(final) && (o.test262 || (os.exists(packed) && os.exists(code))) {
 		known, err := os.read_entire_file(stamp_file, context.temp_allocator)
 		if err == .None && strings.trim_space(string(known)) == stamp {
 			say(o.log, fmt.temp("wren_js up to date in {}\n", o.out))
 			return true
 		}
 	}
-	root_text, root_code := capture({odin_program(), "root"})
-	if root_code != 0 { say(o.log, "`odin root` failed\n"); return false }
-	wasm_ld, _ := strings.join([]string {strings.trim_space(root_text), "bin", (strings.concatenate([]string {"wasm-ld", EXE_SUFFIX}, context.allocator) or_else "")}, "/", context.temp_allocator)
-	// (Odin's Windows release ships it; its Linux release does not, and the system's lld does: wasm-ld from the PATH)
-	if !os.exists(wasm_ld) {
-		_, found := capture({"wasm-ld", "--version"})
-		if found != 0 { say(o.log, fmt.temp("{} not found, nor wasm-ld on the PATH (Odin's Windows release ships it; on Linux, lld)\n", wasm_ld)); return false }
-		wasm_ld = "wasm-ld"
+	odin := odin_program()
+	wasm_ld, reason := find_wasm_linker(odin)
+	if reason != "" { say(o.log, fmt.temp("{}\n", reason)); return false }
+	if os.make_directory_all(o.out) != .None {
+		say(o.log, fmt.temp("cannot create {}\n", o.out))
+		return false
 	}
-	_ = os.make_directory_all(o.out)
-
-	// The glue and engine to one freestanding wasm32 object, no Odin runtime start-up (wj_preinit runs it). -o:speed: the natives gain more than the interpreter loses on a page (round 34 of docs/performance.md).
-	object := fmt.temp("{}/odin_glue.o", o.out)
-	cmd    := collections.array_make(string, 0, context.temp_allocator)
-	// -target-features:simd128: core:simd's #simd[16]u8 becomes Wasm SIMD128 (the engine's scans of strings, jsrt string_scan.odin), not
-	// the scalar code LLVM makes of it without the feature. Wasmtime always has SIMD on (wasm/settings.odin).
-	_ = collections.append_slice(&cmd, []string {odin_program(), "build", "native/js/odin", "-build-mode:obj", "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-vet", "-target-features:simd128", fmt.temp("-o:{}", o.odin_opt)})
-	_ = collections.append_slice(&cmd, o.odin_flags)
-	_ = collections.append_slice(&cmd, []string {"-collection:wb=native/js/odin_deps", "-collection:toolkit=native/js/odin_deps", "-define:JSCAPI_EXPORT=true"})
-	if o.test262 { _ = collections.append(&cmd, "-define:WREN_TEST262=true") }
-	_ = collections.append(&cmd, fmt.temp("-out:{}", object))
-	if run({ command = collections.to_slice(&cmd), log = o.log }) != 0 { say(o.log, "the odin build of native/js/odin failed\n"); return false }
-
-	link := collections.array_make(string, 0, context.temp_allocator)
-	_     = collections.append_slice(&link, []string {wasm_ld, "--no-entry", "--gc-sections", "--stack-first", "--export=__stack_pointer", "--extra-features=mutable-globals", "-z", fmt.temp("stack-size={}", WASM_STACK_BYTES)})
-	if !o.names { _ = collections.append(&link, "--strip-debug") }
-	_ = collections.append_slice(&link, []string {object, "-o", raw})
-	if run({ command = collections.to_slice(&link), log = o.log }) != 0 { say(o.log, "wasm-ld failed\n"); return false }
+	// A partial rebuild must not validate the previous outputs.
+	if os.exists(stamp_file) && os.remove(stamp_file) != .None {
+		say(o.log, fmt.temp("cannot remove {}\n", stamp_file))
+		return false
+	}
+	compile, link := js_guest_plan(o, odin, wasm_ld, raw)
+	if run({ command = compile, log = o.log }) != 0 { say(o.log, "the Odin build of native/js/odin failed\n"); return false }
+	if run({ command = link, log = o.log }) != 0 { say(o.log, "wasm-ld failed\n"); return false }
 	if o.no_snapshot do return true
 
 	// Pre-initialize (src/tools/jsengine: runs wj_preinit under Wasmtime and writes the snapshot). Wasm calls run on the main thread: room for wasm.wasmtime.max_stack_bytes.
@@ -231,7 +278,10 @@ build_js_engine :: proc(options: Js_Options) -> bool {
 	snap := collections.array_make(string, 0, context.temp_allocator)
 	_     = collections.append_slice(&snap, []string {exe, "snapshot", raw, final})
 	if !o.names && !o.test262 { _ = collections.append(&snap, "-strip-names") }
-	if run({ command = collections.to_slice(&snap), log = o.log }) != 0 { say(o.log, "the pre-initialization of the engine failed\n"); return false }
+	if status := run({ command = collections.to_slice(&snap), log = o.log }); status != 0 {
+		say(o.log, fmt.temp("{} snapshot of {} failed with exit status {}\n", exe, raw, status))
+		return false
+	}
 	if !o.test262 {
 		pack_cmd := collections.array_make(string, 0, context.temp_allocator)
 		_         = collections.append_slice(&pack_cmd, []string {exe, "pack", final, packed})
@@ -239,7 +289,10 @@ build_js_engine :: proc(options: Js_Options) -> bool {
 		if run({ command = collections.to_slice(&pack_cmd), log = o.log }) != 0 { say(o.log, "compressing the engine image failed\n"); return false }
 		if run({ command = { exe, "precompile", final, code, "-packed", packed }, log = o.log }) != 0 { say(o.log, "the engine's machine code could not be made\n"); return false }
 	}
-	if os.write_entire_file(stamp_file, transmute([]u8)(stamp)) != .None { return false }
+	if error := os.write_entire_file(stamp_file, transmute([]u8)(stamp)); error != .None {
+		say(o.log, fmt.temp("cannot write {}: {}\n", stamp_file, error))
+		return false
+	}
 	if fi, err := os.stat(final, context.temp_allocator); err == .None {
 		say(o.log, fmt.temp("built {} ({} KiB)\n", final, fi.size / BYTES_PER_KIB))
 	}

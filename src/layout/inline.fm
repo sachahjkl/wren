@@ -368,8 +368,8 @@ Line_Builder :: struct {
 	pen:         f32, // from `left`
 	empty:       bool, // nothing placed on the line yet
 	content:     bool, // the line is not a phantom line
-	at_break:    bool, // the line being finished ends with a <br> (text, for the line height quirk)
-	can_break:   bool, // a wrap opportunity precedes the next unit
+	at\  _break: bool, // the line being finished ends with a <br> (text, for the line height quirk)
+	can\ _break: bool, // a wrap opportunity precedes the next unit
 	spaces:      i32,
 	trail_w:     f32,
 	trail_n:     i32,
@@ -1095,8 +1095,8 @@ layout_ifc :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx, ch: f32 = -1) -> (f
 	b := &c.l.boxes.data[bi]
 	// a re-layout replaces the previous result; when it was the last one made, its storage is reused
 	if b.lines[1] > b.lines[0] {
-		first_frag := c.l.lines.data[b.lines[0]].frags[0]
-		last_frag  := c.l.lines.data[b.lines[1] - 1].frags[1]
+		first\ _frag := c.l.lines.data[b.lines[0]].frags[0]
+		last\  _frag := c.l.lines.data[b.lines[1] - 1].frags[1]
 		if int(b.lines[1]) == c.l.lines.count {
 			if int(last_frag) == c.l.frags.count { _ = collections.resize(&c.l.frags, int(first_frag)) } else { c.l.inc.dead_frags += int(last_frag - first_frag) }
 			_ = collections.resize(&c.l.lines, int(b.lines[0]))
@@ -1217,16 +1217,14 @@ ifc_build_at :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx, ch: f32, trim: f3
 
 	for {
 		s: Seg
-		ok: bool
 		if !measuring {
 			if ci >= cached[1] do break
-			s, ok = src^.data[ci], true
-			ci   += 1
+			s   = src^.data[ci]
+			ci += 1
 			// edges of inline boxes resolve against the width: as next_seg does
 			seg_edge(c, &s, cw)
 		} else {
-			s, ok = next_seg(&it)
-			if !ok do break
+			s = next_seg(&it) or_break
 			if recording || storing { _ = collections.append(&bufs.segs, s) }
 		}
 		switch s.kind {

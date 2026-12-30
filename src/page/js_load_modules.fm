@@ -204,8 +204,8 @@ module_arrived :: proc(p: ^Page, e: ^Module_Entry, source: []byte, failure: stri
 // Option bits of a worker's relayed request: a module script (destination script, a JavaScript MIME type required),
 // a JSON module, a CSS module.
 FETCH_OPTION_MODULE_SCRIPT :: u32(1) << 15
-FETCH_OPTION_JSON_MODULE :: u32(1) << 16
-FETCH_OPTION_CSS_MODULE :: u32(1) << 17
+FETCH_OPTION_JSON\ _MODULE :: u32(1) << 16
+FETCH_OPTION_CSS\  _MODULE :: u32(1) << 17
 
 // What the request of a module of each type fetches (its MIME check).
 @(private)

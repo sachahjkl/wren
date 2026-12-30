@@ -344,10 +344,10 @@ add_shifted :: proc(r: []Limb, v: []Limb, offset: int) {
 // a << n (n >= 0): multiply magnitude by 2^n, sign preserved.
 shl :: proc(a: Int, n: uint) -> Int {
 	if is_zero(a) || n == 0 do return clone(a)
-	limb_shift := int(n / LIMB_BITS)
-	bit_shift  := uint(n % LIMB_BITS)
-	src        := a.mag
-	out        := (memory.make_slice(Limb, int(len(src) + limb_shift + 1), context.allocator) or_else nil)
+	limb\ _shift := int(n / LIMB_BITS)
+	bit\  _shift := uint(n % LIMB_BITS)
+	src := a.mag
+	out := (memory.make_slice(Limb, int(len(src) + limb_shift + 1), context.allocator) or_else nil)
 	if bit_shift == 0 {
 		for i in 0..<len(src) {
 			out[i + limb_shift] = src[i]
@@ -386,8 +386,8 @@ shr :: proc(a: Int, n: uint) -> Int {
 
 @(private)
 mag_shr :: proc(neg: bool, src: []Limb, n: uint) -> Int {
-	limb_shift := int(n / LIMB_BITS)
-	bit_shift  := uint(n % LIMB_BITS)
+	limb\ _shift := int(n / LIMB_BITS)
+	bit\  _shift := uint(n % LIMB_BITS)
 	if limb_shift >= len(src) do return Int {}
 	out_len := len(src) - limb_shift
 	out     := (memory.make_slice(Limb, out_len, context.allocator) or_else nil)

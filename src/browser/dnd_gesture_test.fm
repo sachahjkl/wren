@@ -1,0 +1,186 @@
+#+build linux, darwin
+#module browser
+
+#import "std:collections"
+#import "std:strings"
+#import "std:testing"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:page"
+
+// The move exceeds the drag threshold and remains within the page. Chrome is inside the window but outside the page.
+@(private = "file") PAGE_DRAG_WINDOW :: [128, 128]
+@(private = "file") PAGE_DRAG_POINT :: [2]f32 {24, 24}
+@(private = "file") PAGE_DRAG_CHROME :: [2]f32 {96, 24}
+// A one-pixel highlight lets the test detect cleanup without a rendered drag image.
+@(private = "file") PAGE_DRAG_HIGHLIGHT :: [4]f32 {0, 0, 1, 1}
+
+@(private = "file")
+Page_Drag_Case :: enum { Over, Chrome_Leave, Hand_Off_Leave, Native_Over, Drop, Escape, Lost_Press, Lost_Release }
+
+@(private = "file")
+Page_Drag_Probe :: struct {
+	test:        ^testing.T,
+	app:         ^App,
+	tab:         ^Tab,
+	replace_on:  string,
+	new_gesture: bool,
+	replacement: u64,
+	ends, drops: int,
+}
+
+@(private = "file")
+start_test_page_drag :: proc(app: ^App, tab: ^Tab) -> bool {
+	p     := tab.page
+	press := platform.Event {kind = .Mouse_Press, button = .Left}
+	gesture_press(app, tab, p, .Drag_Candidate, press)
+	// Seed a selection candidate so native hand-off has text without a layout or a real selection.
+	text := strings.clone("dragged text", context.allocator) or_else ""
+	gesture_of(app).candidate = {source = p.body, kind = .Selection, .text}
+	dnd_candidate_event(app, tab, {kind = .Mouse_Move, pos = PAGE_DRAG_POINT, buttons = {.Left}})
+	return gesture_of(app).owner == .Page_Drag && page.drag_session(p) != nil
+}
+
+@(private = "file")
+replace_test_page_drag :: proc(probe: ^Page_Drag_Probe) {
+	p := probe.tab.page
+	probe.replace_on = ""
+	if probe.new_gesture {
+		if !testing.expect(probe.test, start_test_page_drag(probe.app, probe.tab)) do return
+		dnd_image_target(PAGE_DRAG_HIGHLIGHT)
+	} else {
+		if !testing.expect(probe.test, page.drag_start(p, p.body, .Selection, 0, 0, 0, "replacement")) do return
+	}
+	session := page.drag_session(p)
+	probe.replacement = session.store
+	// Mark the text default so the shell exposes this caret without a layout.
+	session.default_kind = .Text_Field
+	// Use a nonzero offset to distinguish the replacement caret from a cleared caret.
+	page.drag_set_caret(p, page.Drop_Caret {node = p.body, field = true, offset = 1})
+}
+
+@(private = "file")
+page_drag_probe_event :: proc(data: rawptr, _: dom.Listener, event: base.Handle) -> bool {
+	probe := (^Page_Drag_Probe)(data)
+	p     := probe.tab.page
+	ev    := base.pool_get(&p.dp.events, event)
+	if ev.type == "dragover" || ev.type == "drop" { ev.default_prevented = true }
+	if ev.type == "dragend" { probe.ends += 1 }
+	if ev.type == "drop" { probe.drops += 1 }
+	if ev.type == probe.replace_on { replace_test_page_drag(probe) }
+	return true
+}
+
+@(private = "file")
+page_drag_listener_fixture :: proc(t: ^testing.T, scenario: Page_Drag_Case) {
+	app := test_app(t)
+	win := platform.open_window_offscreen("page drag fixture", PAGE_DRAG_WINDOW)
+	if !testing.expect(t, win != nil) do return
+	defer platform.destroy_window(win)
+	if !testing.expect(t, dnd_target_enable(win)) do return
+	app.bare.win = win
+	defer app.bare.win = nil
+	// Half the window is page content; the other half tests a move onto browser chrome.
+	app.bare.page_rect = {{0, 0}, {f32(PAGE_DRAG_WINDOW.x) / 2, f32(PAGE_DRAG_WINDOW.y)}}
+	tab      := tab_new_bare(app, &app.bare)
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("page drag fixture")
+	defer base.scope_close(scope)
+	app.loader.loop = &app.loop
+	p       := page.page_create(&app.loop, &app.loader, &settings, scope, "about:blank")
+	tab.page = p
+	defer {
+		gesture_destroy(app, window_own(app))
+		tab.page = nil
+		page.page_close(p)
+	}
+	page.load_html(p, transmute([]u8) string("<body>Page drag fixture</body>"))
+	probe := Page_Drag_Probe {test = t, .app, .tab}
+	p.dp.invoke, p.dp.user = page_drag_probe_event, &probe
+
+	for name, index in ([]string { "dragover", "dragleave", "drop", "dragend" }) {
+		// The dispatcher uses a distinct nonzero identifier for each registered listener.
+		_, _ = dom.add_listener(p.doc, p.body, name, u32(index + 1), 0, false, false, false)
+	}
+
+	if !testing.expect(t, start_test_page_drag(app, tab)) do return
+	original := page.drag_session(p).store
+	script: Remote_Op
+	if scenario == .Hand_Off_Leave || scenario == .Native_Over {
+		// Two remaining remote steps re-enter the offscreen window and release on the page.
+		script = {kind = .Drag, stage = 1, count = 2, button = .Left, to = PAGE_DRAG_POINT}
+		_      = collections.append(&app.remote.ops, &script)
+	}
+	defer collections.clear(&app.remote.ops)
+	expected_drops := 0
+	switch scenario {
+	case .Over:
+		probe.replace_on = "dragover"
+		dnd_drag_event(app, tab, {kind = .Mouse_Move, pos = PAGE_DRAG_POINT, buttons = {.Left}})
+	case .Chrome_Leave:
+		probe.replace_on = "dragleave"
+		dnd_drag_event(app, tab, {kind = .Mouse_Move, pos = PAGE_DRAG_CHROME, buttons = {.Left}})
+	case .Hand_Off_Leave:
+		probe.replace_on = "dragleave"
+		dnd_drag_event(app, tab, {kind = .Mouse_Leave})
+		testing.expect_value(t, script.stage, 1)
+	case .Native_Over:
+		probe.replace_on, probe.new_gesture = "dragover", true
+		dnd_drag_event(app, tab, {kind = .Mouse_Leave})
+		testing.expect_value(t, script.stage, 3)
+	case .Drop:
+		probe.replace_on, probe.new_gesture = "drop", true
+		dnd_drag_event(app, tab, {kind = .Mouse_Release, button = .Left, pos = PAGE_DRAG_POINT})
+		expected_drops = 1
+	case .Escape:
+		replace_test_page_drag(&probe)
+		dnd_drag_event(app, tab, {kind = .Key_Press, key = .Escape})
+	case .Lost_Press:
+		probe.replace_on, probe.new_gesture = "dragleave", true
+		// A move with no button held cancels the gesture before page event routing.
+		gesture_note(app, {kind = .Mouse_Move, pos = PAGE_DRAG_POINT}, true)
+	case .Lost_Release:
+		probe.replace_on, probe.new_gesture = "dragleave", true
+		route_page_input(app, []platform.Event {{kind = .Mouse_Release, button = .Left, pos = PAGE_DRAG_POINT, lost = true}})
+	}
+
+	testing.expect_value(t, probe.ends, 0)
+	testing.expect_value(t, probe.drops, expected_drops)
+	testing.expect(t, probe.replacement != 0 && probe.replacement != original)
+	testing.expect_value(t, gesture_of(app).owner == .Page_Drag, probe.new_gesture)
+	testing.expect_value(t, window_own(app).dimg.target != {}, probe.new_gesture)
+	if session := page.drag_session(p); testing.expect(t, session != nil) {
+		testing.expect_value(t, session.store, probe.replacement)
+		caret, has_caret := page.drag_caret(p)
+		testing.expect(t, has_caret)
+		testing.expect_value(t, caret.node, p.body)
+		testing.expect_value(t, caret.offset, 1)
+	}
+}
+
+@(test)
+page_drag_listener_over_keeps_replacement_store :: proc(t: ^testing.T) { page_drag_listener_fixture(t, .Over) }
+
+@(test)
+page_drag_listener_chrome_leave_keeps_replacement_caret :: proc(t: ^testing.T) { page_drag_listener_fixture(t, .Chrome_Leave) }
+
+@(test)
+page_drag_listener_handoff_leave_does_not_send_replacement :: proc(t: ^testing.T) { page_drag_listener_fixture(t, .Hand_Off_Leave) }
+
+@(test)
+page_drag_listener_native_over_keeps_replacement_gesture :: proc(t: ^testing.T) { page_drag_listener_fixture(t, .Native_Over) }
+
+@(test)
+page_drag_listener_drop_keeps_replacement_gesture :: proc(t: ^testing.T) { page_drag_listener_fixture(t, .Drop) }
+
+@(test)
+page_drag_listener_escape_cancels_only_original_store :: proc(t: ^testing.T) { page_drag_listener_fixture(t, .Escape) }
+
+@(test)
+page_drag_listener_lost_press_keeps_replacement_gesture :: proc(t: ^testing.T) { page_drag_listener_fixture(t, .Lost_Press) }
+
+@(test)
+page_drag_listener_lost_release_keeps_replacement_gesture :: proc(t: ^testing.T) { page_drag_listener_fixture(t, .Lost_Release) }

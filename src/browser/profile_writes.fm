@@ -105,7 +105,7 @@ profile_prefs_sync :: proc(app: ^App) {
 Stores_Job :: struct {
 	app:         ^App,
 	cookie_path: string, // owned
-	hsts_path:   string, // owned
+	hsts\ _path: string, // owned
 	now_ms:      i64,
 	jar:         []cookies.Cookie, // a copy (cookies.copy_all)
 	has_cookies: bool,
@@ -123,7 +123,7 @@ profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bo
 	if force {
 		for _ in 0..<host.FILE_FLUSH_ROUNDS {
 			if !w.stores_busy do break
-			host.blocking_settle(&app.blocking)
+			browser_shutdown_settle(app, "previous cookie and HSTS writes")
 		}
 
 		jar.dirty, hs.dirty = true, true
@@ -144,7 +144,8 @@ profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bo
 		hs.dirty = false
 	}
 	if !profile_pool_ready(app) {
-		stores_work(job)
+		if force { browser_shutdown_work("final cookie and HSTS writes", stores_work, job, app.cfg.shutdown_force_ms) }
+		else { stores_work(job) }
 		stores_done(job)
 		return
 	}

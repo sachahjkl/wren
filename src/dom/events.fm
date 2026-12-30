@@ -74,7 +74,7 @@ Path_Entry :: struct {
 	window:        bool,
 	root_of_closed_tree: bool,
 	slot_in_closed_tree: bool,
-	in_shadow_tree:      bool, // the node's root was a shadow root when the path was built (no window.event there)
+	in_shadow\    _tree: bool, // the node's root was a shadow root when the path was built (no window.event there)
 }
 
 // Event.mods bits

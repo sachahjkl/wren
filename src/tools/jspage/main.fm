@@ -28,6 +28,7 @@ win :: #import "std:sys/windows"
 #import "wb:base"
 config :: #import "trame:config"
 #import "wb:cookies"
+#import "wb:host"
 #import "wb:js"
 lay :: #import "wb:layout"
 #import "wb:page"
@@ -75,11 +76,12 @@ usage :: proc() -> ! {
 }
 
 main :: proc() {
+	host.main_stack_ensure()
 	wait_ms     := 10_000
 	stats       := false
 	pages       := 20
 	url         := ""
-	pref_args   := collections.array_make(string, 0, context.allocator)
+	pref\ _args := collections.array_make(string, 0, context.allocator)
 	cookie_args := collections.array_make(string, 0, context.allocator)
 	args        := os.args[1:]
 

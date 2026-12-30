@@ -24,9 +24,9 @@ licence :: #import "trame:licence"
 // the menu and the palette). The updates and the installation are the settings' (about:settings: the System page's
 // Updates line, the Installation page): this page links to them and says nothing of their state.
 
-WREN_URL :: "about:wren"
-LICENSES_URL :: "about:licenses"
-FROMENT_URL :: "https://froment.software"
+WREN\     _URL :: "about:wren"
+LICENSES\ _URL :: "about:licenses"
+FROMENT\  _URL :: "https://froment.software"
 
 FROMENT_LOGO_PNG :: #load("../../assets/brand/froment-software-128.png")
 

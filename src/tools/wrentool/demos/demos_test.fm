@@ -1,0 +1,82 @@
+#module demos
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:path"
+#import "std:testing"
+#import "wb:tools/tooling"
+
+@(test)
+demos_stage_copies_all_indexed_site_paths_only :: proc(test: ^testing.T) {
+	root, error := os.make_directory_temp("", "wren-demo-source-*", context.temp_allocator)
+	if !testing.expect_value(test, error, os.Error.None) do return
+	defer _ = os.remove_all(root)
+
+	checkout := path.join(root, "checkout", allocator = context.temp_allocator)
+	staged   := path.join(root, "staged", allocator = context.temp_allocator)
+	site     := path.join(checkout, SITE_PREFIX, allocator = context.temp_allocator)
+	tracked :: "nested/demo page.html"
+	ignored :: "local.wasm"
+	if !testing.expect_value(test, os.make_directory_all(path.join(site, "nested", allocator = context.temp_allocator)), os.Error.None) do return
+	index := path.join(site, "index.html", allocator = context.temp_allocator)
+	page  := path.join(site, tracked, allocator = context.temp_allocator)
+	local := path.join(site, ignored, allocator = context.temp_allocator)
+	html :: "<p>Staged demo</p>"
+	if !testing.expect_value(test, os.write_entire_file(index, transmute([]u8) INDEX_MARK), os.Error.None) do return
+	if !testing.expect_value(test, os.write_entire_file(page, transmute([]u8) html), os.Error.None) do return
+	if !testing.expect_value(test, os.write_entire_file(local, nil), os.Error.None) do return
+
+	config := path.join(root, "unused.gitconfig", allocator = context.temp_allocator)
+	env    := []string {"GIT_CONFIG_NOSYSTEM=1", fmt.temp("GIT_CONFIG_GLOBAL={}", config)}
+	if !testing.expect_value(test, tooling.run({ command = { "git", "init", "--quiet", "--template=" }, dir = checkout, .env }), 0) do return
+	if !testing.expect_value(test, tooling.run({ command = { "git", "add", "--", SITE_PREFIX + "index.html", SITE_PREFIX + tracked }, dir = checkout, .env }), 0) do return
+	if !testing.expect(test, copy_site(staged, checkout)) do return
+
+	copied, read_error := os.read_entire_file(path.join(staged, tracked, allocator = context.temp_allocator), context.temp_allocator)
+	testing.expect_value(test, read_error, os.Error.None)
+	testing.expect_value(test, string(copied), html)
+	testing.expect(test, !os.exists(path.join(staged, ignored, allocator = context.temp_allocator)))
+}
+
+@(test)
+demos_stage_refuses_missing_guest :: proc(test: ^testing.T) {
+	root, error := os.make_directory_temp("", "wren-demo-guest-*", context.temp_allocator)
+	if !testing.expect_value(test, error, os.Error.None) do return
+	defer _ = os.remove_all(root)
+
+	folder := path.join(root, "nested", allocator = context.temp_allocator)
+	if !testing.expect_value(test, os.make_directory(folder), os.Error.None) do return
+	page := path.join(folder, "demo.html", allocator = context.temp_allocator)
+	html :: `<script type="application/wasm" src="example.wasm"></script>`
+	if !testing.expect_value(test, os.write_entire_file(page, transmute([]u8) html), os.Error.None) do return
+	testing.expect_value(test, guests_built(root), false)
+
+	module := path.join(folder, "example.wasm", allocator = context.temp_allocator)
+	// The linker supplies the module body. This fixture tests the resolved path.
+	if !testing.expect_value(test, os.write_entire_file(module, nil), os.Error.None) do return
+	testing.expect_value(test, guests_built(root), true)
+}
+
+@(test)
+demos_stage_replaces_only_the_demos_folder :: proc(test: ^testing.T) {
+	root, error := os.make_directory_temp("", "wren-demo-replace-*", context.temp_allocator)
+	if !testing.expect_value(test, error, os.Error.None) do return
+	defer _ = os.remove_all(root)
+
+	destination := path.join(root, "demos", allocator = context.temp_allocator)
+	incoming    := path.join(root, "incoming", allocator = context.temp_allocator)
+	if !testing.expect_value(test, os.make_directory(destination), os.Error.None) do return
+	if !testing.expect_value(test, os.make_directory(incoming), os.Error.None) do return
+	stale   := path.join(destination, "old.wasm", allocator = context.temp_allocator)
+	sibling := path.join(root, "other-resource", allocator = context.temp_allocator)
+	index   := path.join(incoming, "index.html", allocator = context.temp_allocator)
+
+	for file in ([]string { stale, sibling, index }) {
+		if !testing.expect_value(test, os.write_entire_file(file, nil), os.Error.None) do return
+	}
+
+	testing.expect_value(test, replace(incoming, destination), true)
+	testing.expect_value(test, os.is_file(path.join(destination, "index.html", allocator = context.temp_allocator)), true)
+	testing.expect_value(test, os.exists(stale), false)
+	testing.expect_value(test, os.is_file(sibling), true)
+}

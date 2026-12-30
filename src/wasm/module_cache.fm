@@ -35,14 +35,14 @@ time :: #import "std:temporal"
 @(private) CACHE_KEY_POLLED :: 1
 
 Cache_Stats :: struct {
-	memory_hits:      int,
-	shipped_hits:     int, // taken from the code shipped with the program (shipped.odin)
+	memory\  _hits:   int,
+	shipped\ _hits:   int, // taken from the code shipped with the program (shipped.odin)
 	shipped_refused:  int, // shipped code that did not fit (another configuration, Wasmtime, or the CPU)
 	disk_hits:        int,
 	compiles:         int,
 	disk_rejects:     int, // files refused (MAC, format, or Wasmtime) and deleted
 	disk_writes:      int,
-	disk_evictions:   int,
+	disk\ _evictions: int,
 	memory_evictions: int,
 	entries:    int, // compiled modules in memory now
 	code_bytes: int, // their machine code
@@ -56,14 +56,14 @@ Cached :: struct {
 	pre_gen:    u64,
 	imports:    []Cached_Import,
 	link_error: string, // an import the browser cannot provide and that cannot be stubbed (not a function)
-	memory_export: string,
-	table_export:  string,
-	memory64:      bool, // memory 0 is 64-bit
-	polled:        bool, // compiled for the engine without epoch checks (poll.odin)
-	code_bytes:    int,
-	users:         int,
-	last_use:      u64,
-	in_map:        bool,
+	memory\ _export: string,
+	table\  _export: string,
+	memory64:        bool, // memory 0 is 64-bit
+	polled:     bool, // compiled for the engine without epoch checks (poll.odin)
+	code_bytes: int,
+	users:      int,
+	last_use:   u64,
+	in_map:     bool,
 }
 
 @(private)

@@ -53,9 +53,9 @@ Meta :: struct {
 	status:  int,
 	headers: string, // the stored response's fields, "Name: value\r\n" each
 	vary:    string, // the request's values of the fields the response varies on, same form (absent = not listed)
-	request_time:  i64, // unix s
-	response_time: i64, // unix s
-	stored_ms:     i64, // when this response was stored (unix ms; about:cache)
+	request\  _time: i64, // unix s
+	response\ _time: i64, // unix s
+	stored_ms:       i64, // when this response was stored (unix ms; about:cache)
 }
 
 meta_destroy :: proc(m: ^Meta) {
@@ -135,7 +135,7 @@ Cache :: struct {
 	head, tail:     ^Entry,
 	rhead, rtail:   ^Entry,
 	resident_bytes: i64,
-	disk_bytes:     i64,
+	disk\   _bytes: i64,
 	stats:       Stats,
 	ready:       bool, // disk startup finished or no disk was requested
 	waiters:     collections.Array(Waiter),

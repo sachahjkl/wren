@@ -4,7 +4,7 @@
 #import "std:collections"
 #import "std:memory"
 
-@(private = "file")
+@(private)
 parse_webm :: proc(data: []u8, step: int, c: ^Collected) -> Parse_Error {
 	d: Webm_Demuxer
 	webm_init(&d, collector(c))
@@ -38,8 +38,14 @@ webm_av1_opus :: proc(t: ^testing.T) {
 	testing.expect_value(t, a.sample_rate, 48000)
 	testing.expect(t, len(a.config) >= 19 && string(a.config[:8]) == "OpusHead", "OpusHead")
 	testing.expect(t, a.codec_delay > 0, "pre-skip")
+	testing.expect_value(t, a.packet_time_offset, a.codec_delay)
 	testing.expect_value(t, c.samples.data[0].count, 96)
 	testing.expect(t, c.samples.data[1].count > 150, "opus packets")
+
+	for sample, index in collections.to_slice(&c.samples.data[1]) {
+		testing.expect_value(t, .Stream_Start in sample.flags, index == 0)
+	}
+
 	testing.expect(t, .Keyframe in c.samples.data[0].data[0].flags, "first frame is a keyframe")
 
 	for i in 1..<c.samples.data[0].count {

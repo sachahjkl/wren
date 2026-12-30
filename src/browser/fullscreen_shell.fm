@@ -14,8 +14,8 @@ lay :: #import "wb:layout"
 #import "std:collections"
 
 Fullscreen_Shell :: struct {
-	page_id:    u64, // the document of the tab in element full screen (0: none)
-	tab_id:     u64,
+	page\ _id:  u64, // the document of the tab in element full screen (0: none)
+	tab\  _id:  u64,
 	window_was: bool, // the window was in full screen (F11) when the page asked
 	scroll:     f32, // the tab's scroll offset then
 	scroll_x:   f32,
@@ -25,27 +25,27 @@ Fullscreen_Shell :: struct {
 // document; Blink gives the offset back on exit, and so does this: once the window has its old size again (the first
 // frame after leaving still has the full screen's).
 Scroll_Back :: struct {
-	active:   bool,
-	tab_id:   u64,
-	page_id:  u64,
-	scroll:   f32,
-	scroll_x: f32,
-	w, h:     int, // the window's size when leaving
-	resized:  bool, // the window changes size (it was not in full screen before)
-	laid_out: bool, // the frame after the window got its size has been laid out
-	frames:   int,
+	active:    bool,
+	tab\  _id: u64,
+	page\ _id: u64,
+	scroll:    f32,
+	scroll_x:  f32,
+	w, h:      int, // the window's size when leaving
+	resized:   bool, // the window changes size (it was not in full screen before)
+	laid_out:  bool, // the frame after the window got its size has been laid out
+	frames:    int,
 }
 
 // The events of a change of full screen wait for the page to have been laid out at the window's new size (the page's
 // handlers read it, and a player resizes its video from them): the page area changes when the window does, else a
 // couple of frames (the interface going or coming), at the latest a second.
 Settle :: struct {
-	armed:   bool,
-	page_id: u64,
-	tab_id:  u64,
-	area:    draw.Vec2, // the page area when the change began
-	changes: bool, // the window changes size
-	frames:  int,
+	armed:     bool,
+	page\ _id: u64,
+	tab\  _id: u64,
+	area:      draw.Vec2, // the page area when the change began
+	changes:   bool, // the window changes size
+	frames:    int,
 }
 
 // A window's page full screen.

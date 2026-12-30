@@ -1,0 +1,42 @@
+#+build darwin
+#module browser
+
+#import "std:testing"
+#import "trame:platform"
+#import "trame:render"
+
+@(test)
+installed_window_requires_its_visible_native_surface :: proc(test: ^testing.T) {
+	window_object, layer_object, other_window_object: byte
+	native        := platform.Window {}
+	native.window  = &window_object
+	native.layer   = &layer_object
+	native.size    = {640, 480}
+	native.visible = true
+	window        := Browser_Window {win = &native}
+	renderer      := render.Renderer {}
+	renderer.surface_handles = platform.native_surface_handles(&native)
+	renderer.size = native.size
+	testing.expect(test, installed_window_owns_surface(&window, &renderer))
+
+	native.minimized = true
+	testing.expect(test, !installed_window_owns_surface(&window, &renderer))
+	native.minimized = false
+	native.visible   = false
+	testing.expect(test, !installed_window_owns_surface(&window, &renderer))
+	native.visible = true
+	window.closing = true
+	testing.expect(test, !installed_window_owns_surface(&window, &renderer))
+	window.closing = false
+	native.closed  = true
+	testing.expect(test, !installed_window_owns_surface(&window, &renderer))
+	native.closed    = false
+	renderer.size.x -= 1
+	testing.expect(test, !installed_window_owns_surface(&window, &renderer))
+	renderer.size = native.size
+	renderer.surface_handles.hwnd = &other_window_object
+	testing.expect(test, !installed_window_owns_surface(&window, &renderer))
+	renderer.surface_handles = platform.native_surface_handles(&native)
+	native.layer = nil
+	testing.expect(test, !installed_window_owns_surface(&window, &renderer))
+}

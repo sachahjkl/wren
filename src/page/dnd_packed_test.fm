@@ -1,0 +1,120 @@
+#+build linux, darwin
+#module page
+
+#import "std:memory"
+#import "std:os"
+#import "std:path"
+#import "std:strings"
+#import "std:testing"
+#import "wb:forms"
+
+@(test)
+packed_drop_keeps_order_metadata_and_store_reference :: proc(t: ^testing.T) {
+	root, root_error := os.make_directory_temp("", "wren-packed-drop-*", context.temp_allocator)
+	if !testing.expect_value(t, root_error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(root), os.Error.None)
+
+	// Use a reverse alphabetical order to catch sorting. The folder suffix matches the accept filter.
+	first\   _name :: "zeta.TXT"
+	folder\  _name :: "folder.txt"
+	second\  _name :: "alpha.payload"
+	missing\ _name :: "missing.txt"
+	first\  _body :: "known MIME"
+	second\ _body :: "unknown MIME"
+	first\   _path := path.join(root, first_name, allocator = context.temp_allocator)
+	second\  _path := path.join(root, second_name, allocator = context.temp_allocator)
+	missing\ _path := path.join(root, missing_name, allocator = context.temp_allocator)
+	folder\  _path := path.join(root, folder_name, allocator = context.temp_allocator)
+	if !testing.expect_value(t, os.make_directory(folder_path), os.Error.None) do return
+	if !testing.expect_value(t, os.write_entire_file(first_path, transmute([]byte) string(first_body)), os.Error.None) do return
+	if !testing.expect_value(t, os.write_entire_file(second_path, transmute([]byte) string(second_body)), os.Error.None) do return
+
+	// A terminal payload can include a trailing slash. The directory's name omits it.
+	folder_payload := strings.concatenate([]string {folder_path, "/"}, context.temp_allocator) or_else ""
+	source_path    := memory.make_slice(byte, len(first_path), context.temp_allocator) or_else nil
+	if !testing.expect(t, source_path != nil) do return
+	copy(source_path, transmute([]byte) first_path)
+	paths := []string {transmute(string) source_path, missing_path, folder_payload, second_path}
+
+	cancelled: Atomic(bool)
+	files := dropped_files_prepare(paths, &cancelled)
+	if !testing.expect(t, files != nil) do return
+	store := Drag_Store {dropped_files = dropped_files_retain(files), mode = .Read_Only}
+	defer store_clear(&store)
+	dropped_files_destroy(files)
+
+	// Overwrite the payload bytes after the worker releases its reference.
+	for &value in source_path { value = 0 }
+
+	expected := []struct { path, name, mime: string, size: i64, directory: bool } {
+		{first_path, first_name, "text/plain", i64(len(first_body)), false},
+		{folder_payload, folder_name, "", 0, true},
+		{second_path, second_name, "", i64(len(second_body)), false},
+	}
+	items := dropped_items(&store)
+	if !testing.expect_value(t, len(items), len(expected)) do return
+	dt := Api_DataTransfer {data = &store}
+	testing.expect_value(t, api_host_data_transfer_file_count(nil, dt), i32(len(expected)))
+
+	for item, index in items {
+		want := expected[index]
+		testing.expect(t, item.is_file && item.is_dir == want.directory && item.file.data == nil)
+		testing.expect_value(t, item.file.path, want.path)
+		testing.expect_value(t, item.file.name, want.name)
+		testing.expect_value(t, item.file.mime, want.mime)
+		testing.expect_value(t, item.type, want.mime)
+		testing.expect_value(t, item.file.size, want.size)
+		if want.directory {
+			testing.expect_value(t, item.file.modified_ms, f64(0))
+		} else {
+			testing.expect(t, item.file.modified_ms > 0, "regular files have an epoch timestamp")
+		}
+	}
+
+	store.mode = .Protected
+	testing.expect_value(t, api_host_data_transfer_file_count(nil, dt), 0)
+	accept :: ".txt,.payload"
+	// The folder also matches accept; only the two regular files belong in the selection.
+	regular_file_count :: 2
+	selection := prepare_drop_file_selection(store.dropped_files, accept, regular_file_count, &cancelled)
+	defer forms.file_selection_release(selection)
+	expected_selection := forms.file_selection_copy([]forms.File {
+			{path = first_path, name = first_name}, {path = second_path, name = second_name},
+		})
+	defer forms.file_selection_release(expected_selection)
+	if !testing.expect(t, selection != nil && expected_selection != nil) do return
+	store_clear(&store)
+	testing.expect(t, forms.file_selection_equal(selection, expected_selection))
+}
+
+@(test)
+packed_drop_completes_empty_and_skips_missing :: proc(t: ^testing.T) {
+	root, root_error := os.make_directory_temp("", "wren-empty-drop-*", context.temp_allocator)
+	if !testing.expect_value(t, root_error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(root), os.Error.None)
+
+	missing := path.join(root, "missing.txt", allocator = context.temp_allocator)
+	cancelled: Atomic(bool)
+
+	for paths in ([][]string { nil, []string { missing } }) {
+		files := dropped_files_prepare(paths, &cancelled)
+		defer dropped_files_destroy(files)
+		if !testing.expect(t, files != nil, "empty and missing-only releases still complete") do continue
+		store := Drag_Store {dropped_files = files}
+		testing.expect_value(t, len(dropped_items(&store)), 0)
+	}
+}
+
+@(test)
+packed_drop_cancelled_returns_no_batch :: proc(t: ^testing.T) {
+	cancelled: Atomic(bool)
+	cancelled.store(true, .Release)
+	// The current directory exists and would otherwise produce a directory entry.
+	files := dropped_files_prepare([]string {"."}, &cancelled)
+	defer dropped_files_destroy(files)
+	testing.expect(t, files == nil)
+
+	empty := dropped_files_prepare(nil, &cancelled)
+	defer dropped_files_destroy(empty)
+	testing.expect(t, empty == nil)
+}

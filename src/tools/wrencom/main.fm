@@ -27,13 +27,13 @@ JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE :: 0x2000
 
 Job_Basic_Limits :: struct {
 	per_process_user_time: i64,
-	per_job_user_time:     i64,
+	per_job_user\   _time: i64,
 	limit_flags:         win.DWORD,
 	minimum_working_set: uint,
 	maximum_working_set: uint,
 	active_process_limit: win.DWORD,
 	affinity:         uintptr,
-	priority_class:   win.DWORD,
+	priority\ _class: win.DWORD,
 	scheduling_class: win.DWORD,
 }
 
@@ -41,9 +41,9 @@ Job_Extended_Limits :: struct {
 	basic:       Job_Basic_Limits,
 	io_counters: [6]u64,
 	process_memory_limit: uint,
-	job_memory_limit:     uint,
+	job_memory\   _limit: uint,
 	peak_process_memory:  uint,
-	peak_job_memory:      uint,
+	peak_job\   _memory:  uint,
 }
 #assert(size_of(Job_Extended_Limits) == 144)
 

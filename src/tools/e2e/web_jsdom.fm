@@ -14,12 +14,14 @@ fmt :: #import "std:format"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:dom"
+#import "wb:e2e"
 #import "wb:forms"
 #import "wb:host"
 #import "wb:js"
 lay :: #import "wb:layout"
 #import "wb:page"
 #import "wb:style"
+#import "wb:testenv/fixture"
 #import "wb:tools/testhost"
 #import "std:collections"
 #import "std:memory"
@@ -42,9 +44,6 @@ lay :: #import "wb:layout"
 @(private = "file") FRAME_MS :: 16
 @(private = "file") DND_CHECKS :: 98
 @(private = "file") TOUCH_CHECKS :: 6
-@(private = "file") DND_DIR :: "build/tmp"
-@(private = "file") DND_FILE :: DND_DIR + "/dnd_drop.txt"
-@(private = "file") DND_FOLDER :: DND_DIR + "/dnd_dir"
 @(private = "file") EVENTS_PREFIX :: "EVENTS "
 @(private = "file") VALUE_PREFIX :: "VALUE "
 
@@ -309,6 +308,86 @@ el :: proc(p: ^page.Page, sel: string) -> base.Handle {
 }
 
 @(private = "file")
+Dnd_Fixture_File :: struct { path, text: string; error: os.Error }
+
+@(private = "file")
+dnd_write_fixture :: proc(t: ^testing.T, path, text: string) {
+	job := Dnd_Fixture_File {.path, .text}
+	fixture.run(proc(data: rawptr) {
+			job      := (^Dnd_Fixture_File)(data)
+			job.error = os.write_entire_file(job.path, transmute([]byte) job.text)
+		}, &job)
+	testing.expect_value(t, job.error, os.Error.None)
+}
+
+@(private = "file")
+Dnd_Release :: struct {
+	paths:     []string,
+	cancelled: Atomic(bool),
+	ready:     bool,
+	files:     ^page.Dropped_Files,
+	accept:    string,
+	limit:     int,
+	previous, selection: ^forms.File_Selection,
+	same: bool,
+}
+
+@(private = "file")
+dnd_release_ready :: proc(data: rawptr) { ((^Dnd_Release)(data)).ready = true }
+
+// The probe supplies the native offer and release. Only the loop uses the page.
+@(private = "file")
+dnd_file_release :: proc(pr: ^Probe, hit: base.Handle, x, y: f64, paths: []string, payload: page.Drag_Payload = {}, allowed: page.Drag_Ops = { .Copy }) -> (page.Drag_Op, page.Drop_Result) {
+	p := pr.p
+	page.drag_external_begin(p, payload, allowed, len(paths), true)
+	session := page.drag_session(p)
+	if !testing.expect(pr.t, session != nil) do return .None, {}
+	store := session.store
+	defer {
+		if current := page.drag_session(p); current != nil && current.store == store { page.drag_finish(p, .None) }
+	}
+	op, ok := page.drag_update(p, hit, x, y, 0)
+	if !testing.expect(pr.t, ok) do return .None, {}
+	job := Dnd_Release {.paths}
+	if op == .None { return op, page.drag_external_deliver(p, store, &job.files) }
+
+	// The deadline ends the test process if the worker has not returned the job.
+	host.run_blocking(&world.blocking, proc(data: rawptr) {
+			job      := (^Dnd_Release)(data)
+			job.files = page.dropped_files_prepare(job.paths, &job.cancelled)
+		}, dnd_release_ready, &job, dnd_release_ready)
+	wait_until(pr.t, "file drop metadata", &job, proc(job: ^Dnd_Release) -> bool { return job.ready })
+	if !testing.expect(pr.t, job.files != nil) do return op, {}
+	defer page.dropped_files_destroy(job.files)
+	delivery := page.dropped_files_retain(job.files)
+	result   := page.drag_external_deliver(p, store, &delivery)
+	page.dropped_files_destroy(delivery)
+
+	input := result.file_input
+	f     := page.drag_file_input(p, store, input)
+	if f == nil do return op, result
+	accept, _ := dom.get_attribute(p.doc, input, "accept")
+	job.accept = strings.clone(accept, context.allocator) or { testing.fail(pr.t); return op, result }
+	defer memory.free(job.accept, context.allocator)
+	job.limit = f.settings.upload_max_files
+	if _, multiple := dom.get_attribute(p.doc, input, "multiple"); !multiple { job.limit = min(job.limit, 1) }
+	job.previous = forms.file_selection_retain(forms.file_selection(f, input))
+	defer forms.file_selection_release(job.previous)
+	defer forms.file_selection_release(job.selection)
+	job.ready = false
+	host.run_blocking(&world.blocking, proc(data: rawptr) {
+			job := (^Dnd_Release)(data)
+			job.selection = page.prepare_drop_file_selection(job.files, job.accept, job.limit, &job.cancelled)
+			job.same      = forms.file_selection_equal(job.previous, job.selection)
+		}, dnd_release_ready, &job, dnd_release_ready)
+	wait_until(pr.t, "file input selection", &job, proc(job: ^Dnd_Release) -> bool { return job.ready })
+	if f = page.drag_file_input(p, store, input); f != nil && job.selection != nil {
+		testing.expect(pr.t, forms.commit_file_selection(f, input, job.previous, &job.selection, job.same))
+	}
+	return op, result
+}
+
+@(private = "file")
 dnd_checks :: proc(pr: ^Probe) {
 	p := pr.p
 	src, zone, plain, link := el(p, "#src"), el(p, "#zone"), el(p, "#plain"), el(p, "#link")
@@ -343,24 +422,18 @@ dnd_checks :: proc(pr: ^Probe) {
 	check(pr, !strings.contains(ev, "drag@") || strings.index_string(ev, "drag@src") > strings.index_string(ev, "dragstart@src"), "drag at the source after dragstart")
 
 	// another application's drag with a file of this computer
-	_       = os.make_directory_all(DND_DIR)
-	_       = os.write_entire_file(DND_FILE, transmute([]byte) string("hello file"))
-	abs, _ := os.absolute_path(DND_FILE, context.temp_allocator)
-	page.drag_external_begin(p, page.Drag_Payload {files = []string {abs}, text = "outside"}, {.Copy, .Link})
-	op, ok = page.drag_update(p, zone, 50, 120, 0)
-	check(pr, ok && op == .Copy, "an outside drag over the zone: copy")
-	res = page.drag_drop(p, zone, 50, 120, 0)
-	page.drag_finish(p, res.op)
+	folder := e2e.temp_folder(pr.t, "jsdom-drop")
+	file   := fmt.temp("{}/dnd_drop.txt", folder)
+	dnd_write_fixture(pr.t, file, "hello file")
+	op, res = dnd_file_release(pr, zone, 50, 120, {file}, {text = "outside"}, {.Copy, .Link})
+	check(pr, op == .Copy, "an outside drag over the zone: copy")
 	check(pr, res.handled, "the zone took the outside drop: the browser does not open the file")
 	check(pr, wait_value(pr, "window.dropped") == "hello file|ell|dnd_drop.txt|text/plain|10", "the dropped File: its text, a slice read alone, name, type, size")
 	ev = events_of(pr)
 	check(pr, strings.contains(ev, "dragenter@zone types=text/plain|Files data= files=0"), "outside drag: protected mode, Files in types, no file yet")
 	check(pr, strings.contains(ev, "drop@zone types=text/plain|Files data=outside files=1"), "outside drop: the text and the file")
 
-	page.drag_external_begin(p, page.Drag_Payload {files = []string {abs}}, {.Copy})
-	op, _ = page.drag_update(p, plain, 50, 60, 0)
-	res   = page.drag_drop(p, plain, 50, 60, 0)
-	page.drag_finish(p, res.op)
+	op, res = dnd_file_release(pr, plain, 50, 60, {file})
 	check(pr, op == .None && !res.handled, "dropped where nothing takes it: not handled (the browser opens the file)")
 	events_of(pr)
 
@@ -396,8 +469,8 @@ dnd_checks :: proc(pr: ^Probe) {
 	check(pr, strings.contains(ev, "touchmove@zone touches=1 changed=1 id=9 x=40"), "touchmove at the element the touch began on")
 	check(pr, strings.contains(ev, "touchend@zone touches=0 changed=1 id=9"), "touchend: the finger only in changedTouches")
 
-	dnd_default_checks(pr, abs)
-	dnd_entries_checks(pr)
+	dnd_default_checks(pr, folder, file)
+	dnd_entries_checks(pr, folder)
 	dnd_image_checks(pr)
 }
 
@@ -408,7 +481,7 @@ field_value :: proc(p: ^page.Page, h: base.Handle) -> string { return forms.edit
 // caret is), copied with Ctrl, refused by a cancelled beforeinput, inserted into contenteditable; files into a file input
 // (its accept, not multiple), a disabled one refusing them.
 @(private = "file")
-dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
+dnd_default_checks :: proc(pr: ^Probe, folder, file_path: string) {
 	p := pr.p
 	text, area, ce, file2, filedis := el(p, "#text"), el(p, "#area"), el(p, "#ce"), el(p, "#file2"), el(p, "#filedis")
 	f := page.page_forms(p)
@@ -458,7 +531,7 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 
 	// a cancelled beforeinput: nothing inserted
 	page.js_run(p, transmute([]byte) string("blockInsert = true"), "probe.js")
-	page.drag_external_begin(p, page.Drag_Payload {text = "zz"}, {.Copy})
+	page.drag_external_begin(p, page.Drag_Payload {text = "zz"}, {.Copy}, 0, false)
 	page.drag_update(p, area, 20, 20, 0)
 	res = page.drag_drop(p, area, 20, 20, 0)
 	page.drag_finish(p, res.op)
@@ -468,7 +541,7 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 
 	// contenteditable: the text spliced in where the caret is
 	tn := dom.get(p.doc, ce).first_child
-	page.drag_external_begin(p, page.Drag_Payload {text = "XY"}, {.Copy, .Move})
+	page.drag_external_begin(p, page.Drag_Payload {text = "XY"}, {.Copy, .Move}, 0, false)
 	op, _ = page.drag_update(p, ce, 20, 20, 0)
 	check(pr, op == .Copy, "text from another application over contenteditable: a copy")
 	page.drag_set_caret(p, page.Drop_Caret {node = ce, pos = {tn, 2}})
@@ -479,37 +552,27 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 	check(pr, strings.contains(ev, "beforeinput@ce insertFromDrop data=XY") && strings.contains(ev, "input@ce insertFromDrop"), "beforeinput / input insertFromDrop at the editing host")
 
 	// files: a .txt and a .bin onto an input that takes .txt and images, one file
-	bin := (strings.concatenate([]string {file_path[:len(file_path) - 4], ".bin"}, context.temp_allocator) or_else "")
-	_    = os.write_entire_file(bin, transmute([]byte) string("01"))
-	page.drag_external_begin(p, page.Drag_Payload {files = []string {bin, file_path}}, {.Copy})
-	op, _ = page.drag_update(p, file2, 20, 20, 0)
+	bin := fmt.temp("{}/dnd_drop.bin", folder)
+	dnd_write_fixture(pr.t, bin, "01")
+	op, res = dnd_file_release(pr, file2, 20, 20, {bin, file_path})
 	check(pr, op == .Copy, "files over a file input: copy (the copy cursor)")
-	res = page.drag_drop(p, file2, 20, 20, 0)
-	page.drag_finish(p, res.op)
 	list := forms.files(f, file2)
 	check(pr, res.handled && len(list) == 1 && list[0].name == "dnd_drop.txt", "the input took the file its accept allows")
 	ev = events_of(pr)
 	check(pr, strings.contains(ev, "input@file2") && strings.contains(ev, "change@file2"), "input and change at the file input")
-	page.drag_external_begin(p, page.Drag_Payload {files = []string {file_path}}, {.Copy})
-	op, _ = page.drag_update(p, filedis, 20, 20, 0)
-	res   = page.drag_drop(p, filedis, 20, 20, 0)
-	page.drag_finish(p, res.op)
+	op, _ = dnd_file_release(pr, filedis, 20, 20, {file_path})
 	check(pr, op == .None && len(forms.files(f, filedis)) == 0, "a disabled file input refuses the drop")
 	events_of(pr)
 }
 
 // webkitGetAsEntry: a dropped folder walked from JavaScript (listed and read on the background pool).
 @(private = "file")
-dnd_entries_checks :: proc(pr: ^Probe) {
-	p      := pr.p
-	_       = os.make_directory_all(DND_FOLDER + "/sub")
-	_       = os.write_entire_file(DND_FOLDER + "/a.txt", transmute([]byte) string("A"))
-	_       = os.write_entire_file(DND_FOLDER + "/sub/b.txt", transmute([]byte) string("B"))
-	dir, _ := os.absolute_path(DND_FOLDER, context.temp_allocator)
-	page.drag_external_begin(p, page.Drag_Payload {files = []string {dir}}, {.Copy})
-	page.drag_update(p, el(p, "#zone"), 50, 120, 0)
-	res := page.drag_drop(p, el(p, "#zone"), 50, 120, 0)
-	page.drag_finish(p, res.op)
+dnd_entries_checks :: proc(pr: ^Probe, folder: string) {
+	dir := fmt.temp("{}/dnd_dir", folder)
+	fixture.folder(fmt.temp("{}/sub", dir))
+	dnd_write_fixture(pr.t, fmt.temp("{}/a.txt", dir), "A")
+	dnd_write_fixture(pr.t, fmt.temp("{}/sub/b.txt", dir), "B")
+	_, _  = dnd_file_release(pr, el(pr.p, "#zone"), 50, 120, {dir})
 	got  := wait_value(pr, "window.entries")
 	want := "D /dnd_dir true | D /dnd_dir/sub true | F /dnd_dir/a.txt a.txt A | F /dnd_dir/sub/b.txt b.txt B"
 	check(pr, got == want, fmt.temp("a dropped folder: entries, full paths, readEntries, file() ({})", got))

@@ -56,7 +56,7 @@ Gpu :: struct {
 	flush_now:   bool, // a draw of a video: the list is submitted before its texture can change
 	read_score:  int, // reads that followed drawing, decaying
 	draws_since_read: int,
-	last_read:        [4]int, // the block of the cached read
+	last\      _read: [4]int, // the block of the cached read
 	read_cache:       []u8,
 	read_cache_version: u64,
 	stats:     Gpu_Stats,

@@ -1,0 +1,62 @@
+#module wasm
+
+#import "base:target"
+#import "std:memory"
+#import "std:strings"
+#import "std:testing"
+#import "wb:host"
+
+@(test)
+shipped_baseline_target_roundtrip :: proc(t: ^testing.T) {
+	// The identity function proves that the loaded machine code can return a Wasm value.
+	IDENTITY_MODULE :: `(module (func (export "identity") (param $value i32) (result i32) local.get $value))`
+	PROBE_VALUE :: 42
+
+	host.main_stack_ensure()
+	settings := runtime_settings_default()
+	// A leaf call fits in the same budget as the default host reserve on an ordinary test stack.
+	settings.max_stack_bytes      = settings.host_stack_reserve
+	settings.parallel_compilation = false
+	settings.test_shared_cache    = false
+	configure(settings)
+	defer runtime_destroy()
+	if !testing.expect(t, runtime_init(), "start the native Wasmtime runtime") do return
+
+	image, image_error := wat_to_wasm(IDENTITY_MODULE, context.temp_allocator)
+	if !testing.expectf(t, image_error == "", "encode the fixture: {}", image_error) do return
+
+	#if target.OS == .Darwin || (target.OS == .Linux && target.ARCH == .amd64) {
+		// Change only the operating system, as in the old Darwin target selection.
+		#if target.OS == .Darwin {
+			WRONG_OS_TARGET :: "aarch64-unknown-linux-gnu"
+		} else {
+			WRONG_OS_TARGET :: "x86_64-apple-darwin"
+		}
+		wrong_engine := wt_engine_new(wt.rs, true, WRONG_OS_TARGET)
+		if !testing.expect(t, wrong_engine != nil, "Cranelift accepts the triple for the other operating system") do return
+		defer wasm_engine_delete(wrong_engine)
+		wrong_module: wt_module
+		target_error := wasmtime_module_new(wrong_engine, raw_data(image), uint(len(image)), &wrong_module)
+		if wrong_module != nil { wasmtime_module_delete(wrong_module) }
+		if testing.expect(t, target_error != nil, "Wasmtime refuses a non-host target for Module::new") {
+			defer wasmtime_error_delete(target_error)
+			message := wt_error_text(target_error, context.temp_allocator)
+			testing.expect(t, strings.contains(message, "does not match the host"), message)
+		}
+	}
+
+	blob, blob_error := shipped_make(image, false, allocator = context.temp_allocator)
+	if !testing.expectf(t, blob_error == "", "serialize baseline code for the host: {}", blob_error) do return
+	shipped_set(blob)
+	defer shipped_set(nil)
+
+	instance, instance_error := instance_create(image, nil, nil, options_default())
+	defer memory.free(instance_error, context.allocator)
+	if !testing.expectf(t, instance != nil, "instantiate the shipped code: {}", instance_error) do return
+	defer destroy(instance)
+	value, result := call_i32(instance, "identity", PROBE_VALUE)
+	testing.expect(t, result == .Ok && value == PROBE_VALUE, "execute the loaded baseline code")
+	stats := cache_stats()
+	testing.expect(t, stats.shipped_hits == 1 && stats.shipped_refused == 0 && stats.compiles == 0,
+		"load one module from shipped code without recompiling it")
+}

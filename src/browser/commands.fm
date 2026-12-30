@@ -8,6 +8,7 @@
 // reused for something else. Its first key is the one shown in menus and in the palette (ui.command_shortcut); the others
 // are aliases.
 
+fm_target :: #import "base:target"
 fmt :: #import "std:format"
 #import "std:strings"
 #import "trame:platform"
@@ -373,14 +374,22 @@ commands_build :: proc(r: ^Command_Registry) {
 	add(r, {id = "nav.forward", label = "Forward", group = "Navigation", tags = command_words(r, "history next page"), keys = command_keys(r, {key = .Right, mods = alt}),
 			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && t.hist + 1 < t.history.count },
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { go_history(app, t, +1) } })
-	add(r, {id = "nav.reload", label = "Reload", group = "Navigation", tags = command_words(r, "refresh"), keys = command_keys(r, {key = .F5}, {key = .R, mods = ctrl}),
+	reload_key       := ui.Chord {key = .R, mods = ctrl}
+	reload_alternate := ui.Chord {key = .F5}
+	hard_reload_key  := ui.Chord {key = .R, mods = cs}
+	hard_reload_alternate := ui.Chord {key = .F5, mods = ctrl}
+	#if fm_target.OS != .Darwin {
+		reload_key, reload_alternate = reload_alternate, reload_key
+		hard_reload_key, hard_reload_alternate = hard_reload_alternate, hard_reload_key
+	}
+	add(r, {id = "nav.reload", label = "Reload", group = "Navigation", tags = command_words(r, "refresh"), keys = command_keys(r, reload_key, reload_alternate),
 			enabled = has_tab, run = proc(app: ^App, t: ^Tab, c: ^Command) {
 				if t.page != nil && page.navigation_user_reload(t.page) do return // the page's navigate listener took it
 				reload(app, t)
 			}})
 	// the document and everything it loads from the network (cache mode reload); F5 only revalidates the document
 	add(r, {id = "nav.reload_bypass_cache", label = "Reload without the cache", group = "Navigation", tags = command_words(r, "hard refresh force"),
-			keys = command_keys(r, {key = .F5, mods = ctrl}, {key = .R, mods = cs}),
+			keys = command_keys(r, hard_reload_key, hard_reload_alternate),
 			enabled = has_tab, run = proc(app: ^App, t: ^Tab, c: ^Command) {
 				if t.page != nil && page.navigation_user_reload(t.page) do return
 				reload(app, t, bypass_cache = true)
@@ -583,7 +592,14 @@ commands_build :: proc(r: ^Command_Registry) {
 
 	// --- browser
 	add(r, {id = "browser.main_menu", label = "Open the main menu", group = "Browser", keys = command_keys(r, {key = .F, mods = alt}, {key = .E, mods = alt}),
-			hidden = true, run = proc(app: ^App, t: ^Tab, c: ^Command) { window_ask(app, .Main_Menu) } })
+			hidden = true, guarded = true,
+			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return !browser_menu_installed(active_window(app)) },
+			run = proc(app: ^App, t: ^Tab, c: ^Command) { window_ask(app, .Main_Menu) } })
+	#if fm_target.OS == .Darwin {
+		// Trame owns the palette shortcuts, including when its recorder is open.
+		add(r, {id = "browser.command_palette", label = ui.palette_command().label, group = "View", hidden = true,
+				run = proc(app: ^App, t: ^Tab, c: ^Command) { palette_toggle(app) } })
+	}
 	add(r, {id = "browser.history", label = "History", group = "Browser", tags = command_words(r, "about:history visited pages past"), url = HISTORY_URL, keys = command_keys(r, {key = .H, mods = ctrl}),
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { open_history(app, t, false) } })
 	add(r, {id = "browser.bookmarks", label = i18n.later("Bookmarks"), group = "Browser", tags = command_words(r, "about:bookmarks favorites saved pages folders"), url = BOOKMARKS_URL, keys = command_keys(r, {key = .O, mods = cs}),
@@ -604,8 +620,10 @@ commands_build :: proc(r: ^Command_Registry) {
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { open_downloads(app) } })
 	add(r, {id = "browser.history_tree", label = "Tab history tree", group = "Browser", tags = command_words(r, "branches back forward graph session"),
 			enabled = has_tab, run = proc(app: ^App, t: ^Tab, c: ^Command) { open_history(app, t, true) } })
+	settings_keys: []ui.Chord
+	#if fm_target.OS == .Darwin { settings_keys = command_keys(r, { key = .Comma, mods = ctrl }) }
 	add(r, {id = "browser.settings", label = "Settings", group = "Browser", tags = command_words(r, "about:settings preferences options"), url = SETTINGS_URL,
-			enabled = has_tab, run = proc(app: ^App, t: ^Tab, c: ^Command) { navigate(app, t, SETTINGS_URL, origin = .User) } })
+			keys = settings_keys, enabled = has_tab, run = proc(app: ^App, t: ^Tab, c: ^Command) { navigate(app, t, SETTINGS_URL, origin = .User) } })
 	add(r, {id = "browser.setup", label = "Setup\u2026", group = "Browser", tags = command_words(r, "install uninstall installer shortcut start menu path update repair standalone portable manage this installation"),
 			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return desktop_available() },
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { setup_open(app) } })

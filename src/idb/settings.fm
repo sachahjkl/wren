@@ -12,19 +12,19 @@ Durability :: enum u8 {
 
 Settings :: struct {
 	enabled:         bool,
-	quota_bytes:     i64, // per origin: keys, values and index keys
+	quota\   _bytes: i64, // per origin: keys, values and index keys
 	max_value_bytes: int, // one serialized value
-	max_key_bytes:   int, // one encoded key
+	max_key\ _bytes: int, // one encoded key
 	max_databases:   int, // per origin
 	max_objects:     int, // object stores and indexes per database
 	durability:      Durability,
 	compact_min_bytes:     i64, // a journal smaller than this is never rewritten
 	compact_ratio:         f64, // the journal is rewritten when it is this many times the live data (plus compact_min_bytes)
 	idle_unload_ms:        f64, // an origin nobody uses is dropped from memory after this long (its file stays)
-	write_batch_bytes:     int, // queued commits written together up to about this many bytes
-	value_cache_bytes:     i64, // values of records kept in memory after they are on the disk (the most recently used)
+	write_batch\   _bytes: int, // queued commits written together up to about this many bytes
+	value_cache\   _bytes: i64, // values of records kept in memory after they are on the disk (the most recently used)
 	checkpoint_tail_bytes: i64, // a checkpoint is written when the journal has grown this much past the last one
-	sync_write_bytes:      int, // a batch of commits up to this size is written on the thread that commits (a write to the system's cache is faster than a hand-over); a larger one on the pool
+	sync_write\    _bytes: int, // a batch of commits up to this size is written on the thread that commits (a write to the system's cache is faster than a hand-over); a larger one on the pool
 	sync_interval_ms:      f64, // relaxed durability: what the system holds is flushed to the disk this often (0: never, but at exit)
 	resident_bytes:        i64, // the stores that are in memory are dropped (the idle ones first) when their keys take more than this
 }

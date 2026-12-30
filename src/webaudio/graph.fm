@@ -18,7 +18,7 @@ Kind :: enum i32 {
 
 // The ids of the two nodes every graph has from the start.
 DESTINATION_ID :: 0
-LISTENER_ID :: 1
+LISTENER\  _ID :: 1
 
 // Numbers of the fields of node_set / node_get (native/js/odin/web_audio.js has the same table).
 Field :: enum i32 {

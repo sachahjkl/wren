@@ -79,9 +79,9 @@ probe :: proc(args: []string) -> int {
 		_    = os.process_close(&process)
 	}
 
-	id_url  := fmt.temp("{}/identity", server)
-	api_url := fmt.temp("{}/api", server)
-	a, a_ok := ask_json(&p, fmt.temp(`{{"id":1,"op":"hello","protocol":3,"state_dir":"","identity_url":{},"api_url":{},"persist":false,"device_name":"wrentool","client_version":"probe"}}`, base.json_quote(id_url), base.json_quote(api_url)))
+	id\  _url := fmt.temp("{}/identity", server)
+	api\ _url := fmt.temp("{}/api", server)
+	a, a_ok   := ask_json(&p, fmt.temp(`{{"id":1,"op":"hello","protocol":3,"state_dir":"","identity_url":{},"api_url":{},"persist":false,"device_name":"wrentool","client_version":"probe"}}`, base.json_quote(id_url), base.json_quote(api_url)))
 	if !answered(a, a_ok, "hello") do return 1
 	_ = os.write_standard_output(fmt.to_string("hello: helper {}, protocol {}\n", text(a, "helper_version"), "<json.Value>"))
 

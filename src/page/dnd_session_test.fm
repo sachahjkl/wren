@@ -1,0 +1,123 @@
+#module page
+
+#import "std:testing"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:html"
+
+@(private = "file")
+Drag_Listener_Probe :: struct {
+	page:         ^Page,
+	replacement:  base.Handle,
+	trigger:      string,
+	reject:       bool,
+	end_on_leave: bool,
+	calls:        int,
+	unexpected_ends: int,
+	original_store, replacement_store: u64,
+}
+
+@(private = "file")
+drag_listener_run :: proc(t: ^testing.T, trigger: string, reject: bool = false, end_on_leave: bool = false) {
+	settings: Settings
+	p := Page {settings = &settings, scope = base.scope_make("drag listener test"), doc = dom.document_create(nil)}
+	defer base.scope_close(p.scope)
+	defer dom.document_destroy(p.doc)
+	defer dom.dispatcher_destroy(&p.dp)
+	defer objects_destroy(&p)
+	defer drag_session_free(&p)
+	markup :: `<body><div id="source"></div><div id="target"></div><div id="replacement"></div></body>`
+	html.parse_into(p.doc, p.doc.root, transmute([]byte) string(markup), len(markup))
+	source      := dom.find_by_id(p.doc, "source")
+	target      := dom.find_by_id(p.doc, "target")
+	replacement := dom.find_by_id(p.doc, "replacement")
+	probe       := Drag_Listener_Probe {page = &p, .replacement, .trigger, .reject, .end_on_leave}
+	p.dp.user    = &probe
+	p.dp.invoke = proc(user: rawptr, _: dom.Listener, event: base.Handle) -> bool {
+		probe := (^Drag_Listener_Probe)(user)
+		p     := probe.page
+		ev    := base.pool_get(&p.dp.events, event)
+		if ev.type != probe.trigger || ev.current_target == probe.replacement {
+			probe.unexpected_ends += 1
+			return true
+		}
+		probe.calls         += 1
+		probe.original_store = ev.object
+		if probe.reject { ev.default_prevented = true }
+		if probe.end_on_leave {
+			drag_session_free(p)
+		} else if drag_start(p, probe.replacement, .Element, 0, 0, 0) {
+			probe.replacement_store = drag_session(p).store
+		}
+		return true
+	}
+	listen_at := target
+	if trigger == "dragstart" || trigger == "dragend" { listen_at = source }
+	_, listener_error := dom.add_listener(p.doc, listen_at, trigger, 0, 0, false, false, false)
+	if !testing.expect_value(t, listener_error, dom.Error.None) do return
+	_, replacement_error := dom.add_listener(p.doc, replacement, "dragend", 0, 0, false, false, false)
+	if !testing.expect_value(t, replacement_error, dom.Error.None) do return
+	if trigger != "dragend" {
+		_, end_error := dom.add_listener(p.doc, source, "dragend", 0, 0, false, false, false)
+		if !testing.expect_value(t, end_error, dom.Error.None) do return
+	}
+
+	started := drag_start(&p, source, .Element, 0, 0, 0)
+	if trigger == "dragstart" {
+		testing.expect(t, !started, "the original dragstart cannot return the replacement")
+	} else {
+		if !testing.expect(t, started) do return
+		switch trigger {
+		case "dragend":
+			drag_finish(&p, .Copy)
+		case "dragleave":
+			if _, ok := drag_update(&p, target, 0, 0, 0); !testing.expect(t, ok) do return
+			drag_cancel(&p)
+		case "dragover":
+			_, ok := drag_update(&p, target, 0, 0, 0)
+			testing.expect(t, !ok, "the original update cannot return the replacement")
+		}
+	}
+	testing.expect_value(t, probe.calls, 1)
+	testing.expect_value(t, probe.unexpected_ends, 0)
+	if end_on_leave {
+		testing.expect(t, drag_session(&p) == nil)
+		return
+	}
+	if !testing.expect(t, probe.replacement_store != 0 && probe.replacement_store != probe.original_store) do return
+	session := drag_session(&p)
+	if !testing.expect(t, session != nil, "the replacement session is still active") do return
+	testing.expect_value(t, session.store, probe.replacement_store)
+	testing.expect_value(t, session.source, replacement)
+	testing.expect(t, store_get(&p, probe.replacement_store) != nil)
+}
+
+@(test)
+drag_listener_start_rejected_keeps_replacement :: proc(t: ^testing.T) {
+	drag_listener_run(t, "dragstart", reject = true)
+}
+
+@(test)
+drag_listener_start_accepted_does_not_claim_replacement :: proc(t: ^testing.T) {
+	drag_listener_run(t, "dragstart")
+}
+
+@(test)
+drag_listener_end_keeps_replacement :: proc(t: ^testing.T) {
+	drag_listener_run(t, "dragend")
+}
+
+@(test)
+drag_listener_leave_on_cancel_keeps_replacement :: proc(t: ^testing.T) {
+	drag_listener_run(t, "dragleave")
+}
+
+@(test)
+drag_listener_leave_on_cancel_can_end_session :: proc(t: ^testing.T) {
+	drag_listener_run(t, "dragleave", end_on_leave = true)
+}
+
+@(test)
+drag_listener_over_stops_update_after_replacement :: proc(t: ^testing.T) {
+	drag_listener_run(t, "dragover")
+}

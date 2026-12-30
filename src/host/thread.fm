@@ -1,10 +1,10 @@
 #module host
 
-// Native threads with an explicit stack size (core:thread always takes the default one). Used for threads that run guest
+// Native threads with an explicit stack size. Used for threads that run guest
 // code: Wasmtime runs it on the thread's own stack (wasm.wasmtime.max_stack_bytes must fit in it), so the size is a setting.
 //
 // The thread starts with the caller's context (its allocator must be thread-safe: the process heap or a locking tracker)
-// and a temporary allocator of its own, destroyed when the procedure returns. The system's side is in thread_<os>.odin.
+// and a temporary allocator of its own, destroyed when the procedure returns.
 
 #import "std:strings"
 #import "std:sync"
@@ -64,9 +64,10 @@ thread_statuses :: proc(allocator: Allocator) -> []Thread_Status {
 // tests would wait; each looked like a hang of its own. Lowest: behind other programs, when asked for by name (workers.thread_priority).
 Thread_Priority :: enum i32 { Lowest = -2, Below_Normal = -1, Normal = 0 }
 
-// Starts `fn(data)` on a new thread with `stack_bytes` of reserved stack (0 = the executable's default). Nil on failure.
+// Starts `fn(data)` on a new thread with `stack_bytes` of reserved stack (0 = the platform adapter's default). Nil on failure.
 thread_start :: proc(fn: Task_Proc, data: rawptr, stack_bytes: int = 0, priority: Thread_Priority = Thread_Priority.Normal, name: string = "") -> ^Thread {
 	t := (memory.new(Thread, context.allocator) or_else nil)
+	if t == nil do return nil
 	t.fn, t.data = fn, data
 	t.ctx        = context
 	t.priority   = priority
@@ -98,11 +99,10 @@ thread_call :: proc(work: Task_Proc, data: rawptr, name: string) -> bool {
 thread_run :: proc(t: ^Thread) {
 	// the creator's temporary allocator is thread-local state of the creator: never share it
 	temp_arena := memory.growing_arena_make(os.page_allocator())
-	defer memory.destroy(&temp_arena)
-	_ctx_0 := context
-	_ctx_0.temp_allocator = memory.allocator(&temp_arena)
-	context = _ctx_0
-	t.fn(t.data)
+	push_context (temp_allocator = memory.allocator(&temp_arena)) {
+		t.fn(t.data)
+	}
+	memory.destroy(&temp_arena)
 	t.done.store(true, .Release)
 }
 
@@ -132,16 +132,11 @@ processor_count :: proc() -> int { return max(native_processor_count(), 1) }
 // True once the thread's procedure has returned (joining it will not block for long).
 thread_finished :: proc(t: ^Thread) -> bool { return t == nil || t.done.load(.Acquire) }
 
-// Waits for the thread to end and frees it.
+// Waits for the thread to end and frees it. One owner joins the thread, outside the event loop.
 thread_join :: proc(t: ^Thread, by := #caller_location) {
 	if t == nil do return
 	shutdown_joining(t, by)
-	// What the caller waits for runs at least as urgently as the caller: a background thread (below normal) starves while every
-	// core is busy (Windows lifts a starved thread for two time slices every few seconds), so joining the disk cache's writer
-	// took ten seconds on a loaded machine. The caller sleeps meanwhile: the boost takes nothing from it.
-	if !thread_finished(t) && t.priority != .Normal { native_thread_boost(t) }
-	native_thread_wait(t)
+	native_thread_join(t)
 	forget_thread(t)
-	native_thread_close(t)
-	memory.free(t, context.allocator)
+	memory.free(t, t.ctx.allocator)
 }

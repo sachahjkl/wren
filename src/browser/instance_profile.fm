@@ -1,0 +1,159 @@
+#module browser
+
+#import "std:bytes"
+#import "std:memory"
+#import "trame:instance"
+#import "trame:platform"
+
+// Limit admission to eight launches and bound the tabs left to open when the loop stops.
+// An extra slot distinguishes a full queue from an empty queue and can retain an old packet.
+@(private) INSTANCE_QUEUE_LIMIT :: 8
+@(private) INSTANCE_QUEUE_SLOTS :: INSTANCE_QUEUE_LIMIT + 1
+
+@(private = "file")
+Profile_Launch :: struct {
+	storage:       []byte,
+	message:       Instance_Message,
+	address_index: int,
+	window_id:     int,
+}
+
+@(private)
+Profile_Instance_Phase :: enum u8 { Idle, Serving, Closing, Closed, Stopping, Stopped }
+
+@(private)
+Profile_Instance :: struct {
+	server:    ^instance.Server,
+	stop:      instance.Stop,
+	phase:     Profile_Instance_Phase,
+	allocator: Allocator,
+	closing:   Atomic(bool),
+	quit:      Atomic(bool),
+	wake:      proc(rawptr),
+	wake_user: rawptr,
+	launches:  [INSTANCE_QUEUE_SLOTS]Profile_Launch,
+	head:      Atomic(int),
+	tail:      Atomic(int),
+}
+
+@(private)
+profile_instance_init :: proc(state: ^Profile_Instance, allocator: Allocator, wake: proc(rawptr) = nil, wake_user: rawptr = nil) {
+	state^ = {.allocator, .wake, .wake_user}
+}
+
+@(private)
+profile_instance_serve :: proc(state: ^Profile_Instance, owner: instance.Owner) -> bool {
+	state.server = instance.serve_start_checked(owner, profile_instance_receive, state, allocator = state.allocator)
+	if state.server == nil do return false
+	state.phase = .Serving
+	return true
+}
+
+// Trame's server thread is the only producer. Closing waits for a handler already in flight.
+@(private)
+profile_instance_receive :: proc(user: rawptr, message: []byte) -> bool {
+	state := (^Profile_Instance)(user)
+	if state.closing.load(.Acquire) do return false
+	switch string(message) {
+	case instance.MESSAGE_PING: return true
+	case instance.MESSAGE_QUIT:
+		state.quit.store(true, .Release)
+	case:
+		tail := state.tail.load(.Relaxed)
+		next := (tail + 1) % INSTANCE_QUEUE_SLOTS
+		if next == state.head.load(.Acquire) || len(message) > instance.ENVELOPE_MAX do return false
+
+		slot := &state.launches[tail]
+		profile_launch_free(slot, state.allocator)
+		storage        := bytes.clone(message, state.allocator) or { return false }
+		decoded, valid := decode_message(storage, state.allocator)
+		if !valid {
+			memory.free(storage, state.allocator)
+			return false
+		}
+		slot^ = {.storage, message = decoded}
+		state.tail.store(next, .Release)
+	}
+	if state.wake != nil { state.wake(state.wake_user) }
+	return true
+}
+
+@(private)
+profile_instance_pending :: proc(state: ^Profile_Instance) -> bool {
+	return state.head.load(.Relaxed) != state.tail.load(.Acquire)
+}
+
+@(private = "file")
+profile_launch_free :: proc(launch: ^Profile_Launch, allocator: Allocator) {
+	memory.free(launch.message.addresses, allocator)
+	memory.free(launch.storage, allocator)
+	launch^ = {}
+}
+
+// Open one address per turn. Leave the launch at the head until all its addresses have been applied.
+@(private)
+profile_launch_step :: proc(state: ^Profile_Instance, app: ^App, closing: bool) -> bool {
+	if !profile_instance_pending(state) do return false
+	head   := state.head.load(.Relaxed)
+	launch := &state.launches[head]
+	front  := window_front(app)
+	window := front
+	first  := launch.address_index == 0
+	if !first {
+		if target := window_by_id(app, launch.window_id); target != nil && !platform.is_closed(target.win) { window = target }
+	}
+	if window != nil { window_activate(app, window) }
+	else { window = active_window(app) }
+	defer if front != nil { window_activate(app, front) }
+
+	launch.window_id = window.id
+	if launch.address_index < len(launch.message.addresses) {
+		selected := window.current
+		tab_open(app, launch.message.addresses[launch.address_index], origin = .User)
+		if !first && selected >= 0 && selected < window.tabs.count { window.current = selected }
+		launch.address_index += 1
+		window_invalidate(window, .Chrome)
+	}
+	if first && !closing && !app.quitting && !state.quit.load(.Acquire) && window.win != nil && !platform.is_closed(window.win) {
+		instance_finish_launch(app, launch.message.setup, launch.message.token)
+	}
+
+	// The listener can reclaim the slot without making the loop free a large packet.
+	if launch.address_index == len(launch.message.addresses) {
+		state.head.store((head + 1) % INSTANCE_QUEUE_SLOTS, .Release)
+	}
+	return true
+}
+
+@(private)
+profile_instance_close_begin :: proc(state: ^Profile_Instance) {
+	if state == nil || state.phase != .Serving do return
+	state.closing.store(true, .Release)
+	state.phase = .Closing
+}
+
+@(private)
+profile_instance_close_done :: proc(state: ^Profile_Instance) -> bool {
+	return instance.serve_closing_done(state.server)
+}
+
+@(private)
+profile_instance_stop_begin :: proc(state: ^Profile_Instance) {
+	assert(state.phase == .Closed)
+	state.phase = .Stopping
+	instance.serve_stop_begin(state.server, &state.stop)
+	state.server = nil
+}
+
+@(private)
+profile_instance_destroy :: proc(state: ^Profile_Instance) {
+	if state.phase == .Stopping {
+		assert(instance.serve_stop_done(&state.stop))
+		state.phase = .Stopped
+	}
+	assert(state.phase == .Idle || state.phase == .Stopped)
+
+	for &launch in state.launches { profile_launch_free(&launch, state.allocator) }
+
+	state^ = {}
+}

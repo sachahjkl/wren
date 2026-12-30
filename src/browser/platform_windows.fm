@@ -97,13 +97,10 @@ cmd_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM
 }
 
 // ======== appearance_windows section ========
-// Windows: the apps theme, accent color and selection colors read from the registry and GetSysColor (the same sources
-// Windows' own settings write), and a thread that waits on registry change notifications (what WM_SETTINGCHANGE
-// "ImmersiveColorSet" and WM_SYSCOLORCHANGE announce) and posts to the UI thread. The neutral callers are in
-// appearance.odin; appearance_other.odin is the Linux counterpart.
+// The registry watcher publishes accent and selection colors. Trame owns the app mode cache.
 
 advapi32_look :: #foreign "system:Advapi32.lib"
-user32_look :: #foreign "system:User32.lib"
+user32\ _look :: #foreign "system:User32.lib"
 
 @(default_calling_convention = "system", private = "file")
 #foreign advapi32_look {
@@ -122,11 +119,12 @@ user32_look :: #foreign "system:User32.lib"
 	`Control Panel\Colors`, // the system colors (Hilight, HilightText)
 ]
 
-// The thread that watches the system's colours for the App (App.look_watch).
 Look_Watch :: struct {
-	thread: ^thread.Thread,
-	stop:   windows.HANDLE,
-	app:    ^App,
+	thread:     ^host.Thread,
+	stop:       windows.HANDLE,
+	app:        ^App,
+	appearance: Appearance_Serial,
+	snapshots:  Appearance_Snapshots,
 }
 
 @(private = "file")
@@ -141,14 +139,16 @@ reg_dword :: proc(key, value: string) -> (u32, bool) {
 @(private = "file") COLOR_HIGHLIGHT :: windows.INT(13)
 @(private = "file") COLOR_HIGHLIGHTTEXT :: windows.INT(14)
 
-// The platform's appearance, now.
-read_os_appearance :: proc() -> style.Os_Appearance {
+@(private = "file")
+read_windows_appearance_colors :: proc() -> style.Os_Appearance {
+	// The watcher can serve many notifications. Release conversion buffers after each sample.
+	temporary := memory.growing_arena_make(base.process_allocator())
+	defer memory.destroy(&temporary)
+	sampling_context := context
+	sampling_context.temp_allocator = memory.allocator(&temporary)
+	context = sampling_context
+
 	a := style.Os_Appearance {known = true}
-	// platform.dark_mode_preferred calls 1-arg utf8_to_wstring (context.allocator in Formula), so run it on temp_allocator.
-	{
-		_ctx := context; _ctx.allocator = context.temp_allocator; context = _ctx
-		a.dark = platform.dark_mode_preferred() // (the toolkit reads the app mode, AppsUseLightTheme)
-	}
 	// accent: 0xAABBGGRR
 	abgr, ok := reg_dword(LOOK_KEYS[1], "AccentColor")
 	if !ok { abgr, ok = reg_dword(LOOK_KEYS[2], "AccentColorMenu") }
@@ -159,12 +159,21 @@ read_os_appearance :: proc() -> style.Os_Appearance {
 	}
 	// the shades Windows derives from it (UISettings: AccentLight3..AccentDark3, as RGBA): controls use Dark1 on light
 	// surfaces and Light2 on dark ones
-	palette: [32]u8
+	PALETTE_BYTES :: 32
+	SHADE\ _BYTES :: 4
+	LIGHT_SURFACE\ _SHADE :: 4
+	DARK_SURFACE\  _SHADE :: 1
+	// The registry stores seven RGBA shades and one extra word.
+	ACCENT_SHADE_COUNT :: 7
+	palette: [PALETTE_BYTES]u8
 	size := windows.DWORD(len(palette))
-	if windows.RegGetValueW(windows.HKEY_CURRENT_USER, tkbase.utf8_to_wstring(LOOK_KEYS[2], context.temp_allocator), tkbase.utf8_to_wstring("AccentPalette", context.temp_allocator), RRF_RT_REG_BINARY, nil, &palette, &size) == 0 && size >= 28 {
-		shade       := proc(p: [32]u8, i: int) -> css.Color { return { f32(p[i * 4]) / 255, f32(p[i * 4 + 1]) / 255, f32(p[i * 4 + 2]) / 255, 1 } }
+	if windows.RegGetValueW(windows.HKEY_CURRENT_USER, tkbase.utf8_to_wstring(LOOK_KEYS[2], context.temp_allocator), tkbase.utf8_to_wstring("AccentPalette", context.temp_allocator), RRF_RT_REG_BINARY, nil, &palette, &size) == 0 && size >= ACCENT_SHADE_COUNT * SHADE_BYTES {
+		shade := proc(bytes: []u8, index: int) -> css.Color {
+			offset := index * SHADE_BYTES
+			return {f32(bytes[offset]) / 255, f32(bytes[offset + 1]) / 255, f32(bytes[offset + 2]) / 255, 1}
+		}
 		a.has_accent = true
-		a.accent     = {.Light = shade(palette, 4), .Dark = shade(palette, 1)}
+		a.accent     = {.Light = shade(palette, LIGHT_SURFACE_SHADE), .Dark = shade(palette, DARK_SURFACE_SHADE)}
 	}
 	bgr := proc(c: windows.DWORD) -> css.Color { return { f32(c & 0xff) / 255, f32((c >> 8) & 0xff) / 255, f32((c >> 16) & 0xff) / 255, 1 } }
 	a.has_highlight  = true
@@ -173,53 +182,97 @@ read_os_appearance :: proc() -> style.Os_Appearance {
 	return a
 }
 
+appearance_prepare_windows :: proc(app: ^App) -> bool {
+	app.look_watch.appearance.serial = platform.color_scheme_serial_cached()
+	appearance: style.Os_Appearance
+	if !host.thread_call(proc(data: rawptr) {
+			appearance     := (^style.Os_Appearance)(data)
+			appearance^     = read_windows_appearance_colors()
+			appearance.dark = platform.dark_mode_preferred()
+		}, &appearance, "wren-startup-appearance") do return false
+	style.set_os_appearance(appearance)
+	return true
+}
+
 appearance_watch_start :: proc(app: ^App) {
-	app.look_watch.app  = app
-	app.look_watch.stop = windows.CreateEventW(nil, true, false, nil)
-	if app.look_watch.stop == nil do return
-	app.look_watch.thread = thread.create_and_start_with_data(rawptr(&app.look_watch), look_watch_run)
+	watch := &app.look_watch
+	watch.appearance.active = true
+	appearance_snapshots_init(&watch.snapshots)
+	watch.app  = app
+	watch.stop = windows.CreateEventW(nil, true, false, nil)
+	if watch.stop == nil do return
+	watch.thread = host.thread_start(look_watch_run, watch, name = "wren-appearance")
+	if watch.thread != nil do return
+	windows.CloseHandle(watch.stop)
+	watch.stop = nil
 }
 
 appearance_watch_stop :: proc(app: ^App) {
 	if app.look_watch.stop == nil do return
 	windows.SetEvent(app.look_watch.stop)
-	if app.look_watch.thread != nil { thread.join(app.look_watch.thread); thread.destroy(app.look_watch.thread) }
+	host.thread_join(app.look_watch.thread)
 	windows.CloseHandle(app.look_watch.stop)
 	app.look_watch = {}
+}
+
+appearance_after_windows :: proc(app: ^App) {
+	if app.quitting || app.chrome_frames.nested do return
+	watch  := &app.look_watch
+	serial := platform.color_scheme_serial_cached()
+	appearance, fresh := appearance_snapshot_take(&watch.snapshots)
+	if !fresh && serial == watch.appearance.serial do return
+	if !fresh { appearance = style.os_appearance() }
+	appearance.dark = platform.dark_mode_cached()
+	appearance_serial_refresh(app, &watch.appearance, serial, appearance, fresh_colors = fresh)
 }
 
 @(private = "file")
 look_watch_run :: proc(data: rawptr) {
 	w := (^Look_Watch)(data)
-	keys: [4]windows.HKEY
-	events: [len(LOOK_KEYS) + 1]windows.HANDLE
-	events[0] = w.stop
-	defer for k, i in keys {
-		if k != nil { windows.RegCloseKey(k) }
-		if events[i + 1] != nil { windows.CloseHandle(events[i + 1]) }
+	keys: [len(LOOK_KEYS)]windows.HKEY
+	handles: [len(LOOK_KEYS) + 1]windows.HANDLE
+	key_for_handle: [len(handles)]windows.HKEY
+	STOP_SLOT :: 0
+	handles[STOP_SLOT] = w.stop
+	handle_count      := STOP_SLOT + 1
+	defer {
+		for key in keys { if key != nil { windows.RegCloseKey(key) } }
+
+		for handle in handles[STOP_SLOT + 1:handle_count] { windows.CloseHandle(handle) }
 	}
 	FILTER :: windows.REG_NOTIFY_CHANGE_LAST_SET | windows.REG_NOTIFY_CHANGE_NAME
-	arm :: proc(k: windows.HKEY, ev: windows.HANDLE) { RegNotifyChangeKeyValue(k, false, FILTER, ev, true) }
-
-	for path, i in LOOK_KEYS {
-		if windows.RegOpenKeyExW(windows.HKEY_CURRENT_USER, tkbase.utf8_to_wstring(path, context.temp_allocator), 0, windows.KEY_NOTIFY, &keys[i]) != 0 { keys[i] = nil; continue }
-		events[i + 1] = windows.CreateEventW(nil, false, false, nil)
-		arm(keys[i], events[i + 1])
+	arm :: proc(key: windows.HKEY, event: windows.HANDLE) -> bool {
+		return RegNotifyChangeKeyValue(key, false, FILTER, event, true) == 0
 	}
 
-	handles := collections.array_make(windows.HANDLE, len(events), context.temp_allocator)
-	slot    := collections.array_make(int, len(events), context.temp_allocator)
-	_ = collections.append(&handles, events[0]); _ = collections.append(&slot, -1)
+	for path, i in LOOK_KEYS {
+		if windows.RegOpenKeyExW(windows.HKEY_CURRENT_USER, tkbase.utf8_to_wstring(path, context.temp_allocator), 0, windows.KEY_NOTIFY, &keys[i]) != 0 {
+			keys[i] = nil
+			continue
+		}
+		event := windows.CreateEventW(nil, false, false, nil)
+		if event == nil do continue
+		if !arm(keys[i], event) {
+			windows.CloseHandle(event)
+			continue
+		}
+		handles[handle_count], key_for_handle[handle_count] = event, keys[i]
+		handle_count += 1
+	}
 
-	for i in 0..<len(keys) { if keys[i] != nil && events[i + 1] != nil { _ = collections.append(&handles, events[i + 1]); _ = collections.append(&slot, i) } }
-
+	// Sample after arming so a change during startup still reaches the loop.
 	for {
-		r   := windows.WaitForMultipleObjects(windows.DWORD(handles.count), handles.data, false, windows.INFINITE)
-		idx := int(r - windows.WAIT_OBJECT_0)
-		if idx <= 0 || idx >= handles.count do return // stop, or a failure
-		k := slot.data[idx]
-		arm(keys[k], events[k + 1]) // notifications are one-shot
-		appearance_post(w.app)
+		appearance_snapshot_publish(&w.snapshots, read_windows_appearance_colors())
+		wake_window(w.app)
+		result := windows.WaitForMultipleObjects(windows.DWORD(handle_count), &handles[0], false, windows.INFINITE)
+		index  := int(result - windows.WAIT_OBJECT_0)
+		if index <= STOP_SLOT || index >= handle_count do return
+		// Notifications are one-shot. Remove a handle if Windows refuses to arm it again.
+		if !arm(key_for_handle[index], handles[index]) {
+			windows.CloseHandle(handles[index])
+			handle_count -= 1
+			handles[index], key_for_handle[index] = handles[handle_count], key_for_handle[handle_count]
+		}
 	}
 }
 
@@ -508,17 +561,17 @@ local_path_url :: proc(input: string, allocator: Allocator = context.temp_alloca
 
 // The address given on the command line: a relative path that names an existing file or folder (`wren.exe demos`,
 // `wren.exe page.html`) is taken from the current folder, as other browsers do; anything else is an address.
-command_line_address :: proc(arg: string) -> string {
+command_line_address :: proc(arg: string, allocator: Allocator = context.temp_allocator) -> string {
 	s := strings.trim_space(arg)
-	if s == "" || strings.contains(s, ":") do return s // a URL, about:, a drive path (local_path_url takes those)
+	if s == "" || strings.contains_rune(s, 0) do return ""
+	if address, is_path := local_path_url(s, allocator); is_path do return address
+	if strings.contains(s, ":") { return strings.clone(s, allocator) or_else "" }
 	ws := tkbase.utf8_to_wstring(s, context.temp_allocator)
-	if win.GetFileAttributesW(ws) == win.INVALID_FILE_ATTRIBUTES do return s
-	buf: [1024]u16
-	n := win.GetFullPathNameW(ws, u32(len(buf)), win.LPWSTR(raw_data(buf[:])), nil)
-	if n == 0 || int(n) >= len(buf) do return s
-	full, err := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
-	if err != nil do return s
-	return fetch.file_url_from_path(full, false, context.temp_allocator)
+	if ws == nil do return ""
+	if win.GetFileAttributesW(ws) == win.INVALID_FILE_ATTRIBUTES { return strings.clone(s, allocator) or_else "" }
+	full, error := os.absolute_path(s, context.temp_allocator)
+	if error != .None do return ""
+	return fetch.file_url_from_path(full, false, allocator)
 }
 
 // %USERPROFILE%, without a final separator ("" when unknown).
@@ -891,7 +944,7 @@ pacer_timer_fire :: proc(timer: rawptr) {
 
 dbghelp :: #foreign "system:dbghelp.lib"
 kernel32_prof :: #foreign "system:Kernel32.lib"
-ntdll_prof :: #foreign "system:ntdll.lib"
+ntdll\  _prof :: #foreign "system:ntdll.lib"
 
 @(default_calling_convention = "system")
 #foreign ntdll_prof {
@@ -905,7 +958,7 @@ ntdll_prof :: #foreign "system:ntdll.lib"
 }
 
 CONTEXT_CONTROL_AMD64 :: 0x100001
-CONTEXT_FULL_AMD64 :: 0x10000B
+CONTEXT_FULL\  _AMD64 :: 0x10000B
 
 // QueryPerformanceCounter: its ticks are converted with qpc_frequency.
 qpc :: proc "contextless" () -> i64 {
@@ -1573,29 +1626,26 @@ window_native_minimize_no_activate :: proc(w: ^platform.Window) {
 // right it was given).
 window_native_raise_handed :: proc(w: ^platform.Window, _: string) { instance.raise_window(rawptr(w.hwnd)) }
 
-// The state a headless window says it is in (window_apply, remote_methods.odin): the Win32 window keeps it in off_state.
-window_emulated_state :: proc(w: ^platform.Window, state: string) {
-	switch state {
-	case "normal": w.off_state = .Normal
-	case "minimized": w.off_state = .Minimized
-	case "maximized": w.off_state = .Maximized
-	case "fullscreen": w.off_state = .Fullscreen
-	}
-}
-
 // ======== selection_colors_windows section ========
-// The default text-selection colors on Windows: the system highlight (COLOR_HIGHLIGHT / COLOR_HIGHLIGHTTEXT), used when
-// the preference is not a colour. selection_colors_other.odin has the Linux defaults.
-
-@(private = "file")
-sys_color :: proc(index: i32) -> draw.Color {
-	c := GetSysColor(index)
-	return draw.srgb(f32(c & 0xff) / 255, f32((c >> 8) & 0xff) / 255, f32((c >> 16) & 0xff) / 255, 1)
+// Keep selection paint on the same appearance value as CSS.
+system_selection_bg :: proc() -> draw.Color {
+	appearance := style.os_appearance()
+	if !appearance.has_highlight {
+		// The default used before a worker can publish a system color.
+		FALLBACK_HIGHLIGHT :: 0x1967d2
+		color := css.color_from_u32(FALLBACK_HIGHLIGHT)
+		return draw.srgb(color.r, color.g, color.b, color.a)
+	}
+	color := appearance.highlight
+	return draw.srgb(color.r, color.g, color.b, color.a)
 }
 
-system_selection_bg :: proc() -> draw.Color { return sys_color(COLOR_HIGHLIGHT) }
-
-system_selection_fg :: proc() -> draw.Color { return sys_color(COLOR_HIGHLIGHTTEXT) }
+system_selection_fg :: proc() -> draw.Color {
+	appearance := style.os_appearance()
+	if !appearance.has_highlight do return draw.srgb(1, 1, 1, 1)
+	color := appearance.highlight_text
+	return draw.srgb(color.r, color.g, color.b, color.a)
+}
 
 // ======== shell_frames_windows section ========
 // Reading the thread's message queue to pace the chrome frames inside the system's modal loops (live resize, a menu,
@@ -1650,8 +1700,8 @@ shell_user_input_pending :: proc() -> bool {
 
 // The windows the shell subclassed, kept so that it can undo it (App.native).
 Native_Hooks :: struct {
-	cmd_hwnd:  win.HWND, // app_commands_windows.odin: the window the system's app commands reach
-	drop_hwnd: win.HWND, // local_paths_windows.odin: the window files are dropped on
+	cmd\  _hwnd: win.HWND, // app_commands_windows.odin: the window the system's app commands reach
+	drop\ _hwnd: win.HWND, // local_paths_windows.odin: the window files are dropped on
 }
 
 // Every window of the App off the screen at once (app_stop): the compositor removes a window only once it is destroyed,

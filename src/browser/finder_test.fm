@@ -1,0 +1,139 @@
+#+build linux, darwin
+#module browser
+
+#import "std:collections"
+#import "std:testing"
+#import "trame:platform"
+#import "wb:fetch"
+#import "wb:host"
+#import "wb:url"
+
+// No drawable is needed to exercise a post-poll step.
+@(private) FINDER_TEST_SIZE :: [1, 1]
+@(private) FINDER_TEST_PATHS :: ["/tmp/Finder # % cafe\xCC\x81.html", "/tmp/literal%20.html"]
+@(private) FINDER_TEST_URLS :: ["file:///tmp/Finder%20%23%20%25%20cafe%CC%81.html", "file:///tmp/literal%2520.html"]
+
+@(private)
+finder_test_app :: proc() -> ^App {
+	app         := app_make()
+	app.headless = true
+	app.r.size   = FINDER_TEST_SIZE
+	app_loop_init(app)
+	app_fonts_init(app)
+	fetch.loader_init(&app.loader, &app.loop, nil, nil, &app.profile)
+	return app
+}
+
+@(private)
+finder_test_end :: proc(app: ^App) {
+	for w in collections.to_slice(&app.windows) {
+		window_activate(app, w)
+
+		for w.tabs.count > 0 { tab_discard(app, collections.pop(&w.tabs) or_else nil) }
+
+		window_own_destroy(app, &w.own)
+	}
+
+	window_deactivate(app)
+
+	for app.bare.tabs.count > 0 { tab_discard(app, collections.pop(&app.bare.tabs) or_else nil) }
+
+	finder_batch_release(&app.bare)
+	// Run only cancelled fetch starts. The assertions concern delivery before any file access.
+	host.loop_drain(&app.loop)
+	fetch.loader_destroy(&app.loader)
+	windows_destroy_ui(app)
+	windows_destroy(app)
+	app_free(app)
+}
+
+@(private)
+finder_test_poll :: proc(t: ^testing.T, app: ^App, w: ^Browser_Window, kind: platform.Frame_Kind = .Full) {
+	gate := platform.frame_gate()
+	token, admitted := platform.frame_gate_begin(gate, kind)
+	if !testing.expect(t, admitted) do return
+	defer platform.frame_gate_end(gate, token)
+	platform.poll_events(w.win, false)
+	if kind == .Full { platform.frame_gate_stage(gate, .Work) }
+	finder_after_poll(app, w)
+}
+
+@(test)
+finder_batch_preserves_paths_tabs_and_selection :: proc(t: ^testing.T) {
+	app := finder_test_app()
+	defer finder_test_end(app)
+	w := window_open(app, FINDER_TEST_SIZE)
+	if !testing.expect(t, w != nil) do return
+	window_activate(app, w)
+	existing    := tab_new(app)
+	original    := "data:text/plain,existing"
+	replacement := "data:text/plain,replacement"
+	navigate(app, existing, original)
+	paths := FINDER_TEST_PATHS
+	w.finder.batch.paths = paths[:]
+	initial_tabs        := w.tabs.count
+
+	finder_test_poll(t, app, w)
+	if !testing.expect_value(t, w.tabs.count, initial_tabs + 1) do return
+	first := current_tab(app)
+	testing.expect_value(t, first.url, FINDER_TEST_URLS[0])
+	testing.expect(t, first != existing && w.tabs.data[0] == existing && existing.url == original)
+	testing.expect(t, finder_batch_pending(w))
+
+	navigate(app, first, replacement)
+	tab_select(app, 0)
+	finder_test_poll(t, app, w)
+	if !testing.expect_value(t, w.tabs.count, initial_tabs + len(paths)) do return
+	testing.expect(t, current_tab(app) == existing && existing.url == original)
+	testing.expect_value(t, first.url, replacement)
+	testing.expect_value(t, w.tabs.data[w.tabs.count - 1].url, FINDER_TEST_URLS[1])
+	testing.expect(t, !finder_batch_pending(w))
+
+	for address, index in FINDER_TEST_URLS {
+		parsed, ok := url.parse(address, allocator = context.temp_allocator)
+		if !testing.expect(t, ok) do return
+		decoded, local := fetch.file_path_from_url(parsed, context.temp_allocator)
+		testing.expect(t, local)
+		testing.expect_value(t, decoded, paths[index])
+	}
+}
+
+@(test)
+finder_batch_finishes_on_the_remaining_browser_window :: proc(t: ^testing.T) {
+	app := finder_test_app()
+	defer finder_test_end(app)
+	first, second := window_open(app, FINDER_TEST_SIZE), window_open(app, FINDER_TEST_SIZE)
+	if !testing.expect(t, first != nil && second != nil) do return
+
+	paths := FINDER_TEST_PATHS
+	first.finder.batch.paths = paths[:]
+	window_activate(app, first)
+	finder_test_poll(t, app, first)
+	if !testing.expect(t, first.tabs.count == 1 && app.finder_target == first) do return
+
+	window_close(app, first)
+	if !testing.expect(t, app.finder_target == second && second.finder.next == 1) do return
+	window_activate(app, second)
+	finder_test_poll(t, app, second)
+	if !testing.expect_value(t, second.tabs.count, 1) do return
+	testing.expect_value(t, second.tabs.data[0].url, FINDER_TEST_URLS[1])
+	testing.expect(t, app.finder_target == nil)
+}
+
+@(test)
+finder_batch_clears_invalid_path_without_opening_tabs :: proc(t: ^testing.T) {
+	app := finder_test_app()
+	defer finder_test_end(app)
+	w := window_open(app, FINDER_TEST_SIZE)
+	if !testing.expect(t, w != nil) do return
+	window_activate(app, w)
+	tab_count := w.tabs.count
+
+	for invalid in ([]string { "relative.html", "/tmp/before\x00after.html" }) {
+		paths := [invalid, FINDER_TEST_PATHS[0]]
+		w.finder.batch.paths = paths[:]
+		finder_test_poll(t, app, w)
+		testing.expect_value(t, w.tabs.count, tab_count)
+		testing.expect(t, !finder_batch_pending(w))
+	}
+}

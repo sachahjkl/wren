@@ -7,12 +7,12 @@ config :: #import "trame:config"
 Sw_Settings :: struct {
 	enabled: bool,
 	fetch_timeout_ms: int,
-	idle_ms:         int, // an idle service worker stops after this (0: never)
-	update_hours:    int, // a navigation checks the worker's script when the last check is older
-	cache_max_bytes: i64,
-	opfs_max_bytes:  i64,
-	shared_enabled:  bool,
-	shared_linger_ms:     int, // extendedLifetime: how long a shared worker outlives its last document
+	idle_ms:      int, // an idle service worker stops after this (0: never)
+	update_hours: int, // a navigation checks the worker's script when the last check is older
+	cache_max\ _bytes: i64,
+	opfs_max\  _bytes: i64,
+	shared_enabled:    bool,
+	shared_linger\   _ms: int, // extendedLifetime: how long a shared worker outlives its last document
 	window_activation_ms: int, // clients.openWindow / WindowClient.focus: how recent a gesture in a window must be
 	fs_pickers:       bool, // showOpenFilePicker & co.
 	fs_activation_ms: int, // how recent a user gesture must be for a picker or a permission prompt

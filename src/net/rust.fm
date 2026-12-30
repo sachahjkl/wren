@@ -38,6 +38,8 @@ NET_HIGH_WATER_MIN_BYTES :: 4096
 		"system:libucrt.lib",
 		"system:libvcruntime.lib",
 	}
+} else #if target.OS == .Darwin {
+	wren_native_net :: #foreign "../../build/native/darwin-arm64/libwren_native.a"
 } else {
 	// wrentool build native (cargo for this system)
 	wren_native_net :: #foreign { "../../build/native-linux/libwren_native.a", "system:fontconfig", "system:opus", "system:asound", "system:dl", "system:pthread", "system:m" }
@@ -51,14 +53,14 @@ Wn_Config :: struct {
 	extra_ca_pem_len:   uint,
 	timeout_resolve_ms: u32,
 	timeout_connect_ms: u32,
-	timeout_send_ms:    u32,
+	timeout_send\  _ms: u32,
 	timeout_receive_ms: u32,
 	read_chunk:         u64,
 	high_water:         u64,
 	low_water:         u64,
 	idle_timeout_ms:   u32,
 	max_idle_per_host: u32,
-	h3_race_ms:        u32,
+	h3_race\ _ms:      u32,
 	h3_broken_ms:      u32,
 	threads:       u32,
 	http2:         u8,
@@ -91,8 +93,8 @@ Wn_Ws_Open :: struct {
 	headers:     [^]u8,
 	headers_len: uint,
 	max_message: u64,
-	high_water:  u64,
-	low_water:   u64,
+	high\ _water: u64,
+	low\  _water: u64,
 	keepalive_ms: u32,
 	_pad:         u32,
 }

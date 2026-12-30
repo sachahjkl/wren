@@ -206,8 +206,8 @@ js_parse_destructuring_element :: proc(s: ^Parse_State, tok: int, is_arg: bool, 
 		if next_token(s) do return -1
 	} else if s.token.val == '[' {
 		block_env: Block_Env
-		source_line_num := s.token.line_num
-		source_col_num  := s.token.col_num
+		source_line\ _num := s.token.line_num
+		source_col\  _num := s.token.col_num
 		if next_token(s) do return -1
 		push_break_entry(s.cur_func, &block_env, JS_ATOM_NULL, -1, -1, 2)
 		block_env.has_iterator = true
@@ -427,16 +427,16 @@ js_parse_postfix_expr :: proc(s: ^Parse_State, parse_flags: int) -> bool {
 		if next_token(s) do return true
 		emit_op(s, opcode_number(.push_true))
 	case TOK_IDENT:
-		identifier_line_num := s.token.line_num
-		identifier_col_num  := s.token.ptr - s.line_start + 1
+		identifier_line\ _num := s.token.line_num
+		identifier_col\  _num := s.token.ptr - s.line_start + 1
 		if s.token.is_reserved {
 			return js_parse_error_reserved_identifier(s)
 		}
 		name: Atom
 		if token_is_pseudo_keyword(s, A_async) && peek_token(s, true) != '\n' {
-			source_ptr      := s.token.ptr
-			source_line_num := s.token.line_num
-			source_col_num  := s.token.col_num
+			source_ptr        := s.token.ptr
+			source_line\ _num := s.token.line_num
+			source_col\  _num := s.token.col_num
 			if next_token(s) do return true
 			if s.token.val == TOK_FUNCTION {
 				if js_parse_function_decl(s, .expr, .async, JS_ATOM_NULL, source_ptr, source_line_num, source_col_num) { return true }
@@ -1242,9 +1242,9 @@ js_parse_assign_expr2 :: proc(s: ^Parse_State, parse_flags: int) -> bool {
 	} else if token_is_pseudo_keyword(s, A_async) {
 		tok := peek_token(s, true)
 		if tok != TOK_FUNCTION && tok != '\n' {
-			source_ptr      := s.token.ptr
-			source_line_num := s.token.line_num
-			source_col_num  := s.token.col_num
+			source_ptr        := s.token.ptr
+			source_line\ _num := s.token.line_num
+			source_col\  _num := s.token.col_num
 			pos := js_parse_get_pos(s)
 			if next_token(s) do return true
 			if (s.token.val == '(' && js_parse_skip_parens_token(s, nil, true) == TOK_ARROW) ||

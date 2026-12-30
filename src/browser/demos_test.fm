@@ -1,0 +1,137 @@
+#+build linux, darwin
+#module browser
+
+#import "base:target"
+#import "std:os"
+#import "std:path"
+#import "std:strings"
+#import "std:testing"
+#import "wb:fetch"
+#import "wb:testenv/fixture"
+#import "wb:url"
+
+#if target.OS == .Darwin {
+	@(test)
+	darwin_installed_demos_prefer_bundle_resources :: proc(t: ^testing.T) {
+		fixture.run(check_installed_demo_files, t)
+	}
+} else {
+	@(test)
+	linux_installed_demos_prefer_executable_folder :: proc(t: ^testing.T) {
+		fixture.run(check_installed_demo_files, t)
+	}
+}
+
+@(private = "file")
+check_installed_demo_files :: proc(data: rawptr) {
+	t := (^testing.T)(data)
+	folder, create_error := os.make_directory_temp("", "wren-demos-*", context.temp_allocator)
+	if !testing.expect_value(t, create_error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	root, resolve_error := os.canonical_path(folder, context.temp_allocator)
+	if !testing.expect_value(t, resolve_error, os.Error.None) do return
+
+	repository_demos := path.join(root, "examples", "site", allocator = context.temp_allocator)
+	executable_folder, bundle_demos: string
+	#if target.OS == .Darwin {
+		contents         := path.join(root, "Wren #.app", "Contents", allocator = context.temp_allocator)
+		executable_folder = path.join(contents, "MacOS", allocator = context.temp_allocator)
+		bundle_demos      = path.join(contents, "Resources", "demos", allocator = context.temp_allocator)
+	} else {
+		executable_folder = path.join(root, "bin", allocator = context.temp_allocator)
+	}
+	beside\  _demos := path.join(executable_folder, "demos", allocator = context.temp_allocator)
+	installed_demos := bundle_demos if bundle_demos != "" else beside_demos
+
+	INDEX :: "index.html"
+	STYLE_PAGE :: "style.html"
+	STYLESHEET :: "theme.css"
+	IMPORTED_SHEET :: "theme-extra.css"
+	INDEX_HTML :: string(#load("../../examples/site/index.html"))
+	STYLE_HTML :: string(#load("../../examples/site/style.html"))
+	STYLE\  _CSS :: string(#load("../../examples/site/theme.css"))
+	IMPORTED_CSS :: string(#load("../../examples/site/theme-extra.css"))
+
+	for demo_folder in ([]string { repository_demos, beside_demos, bundle_demos }) {
+		if demo_folder == "" do continue
+		if !testing.expect_value(t, os.make_directory_all(demo_folder), os.Error.None) do return
+		index := path.join(demo_folder, INDEX, allocator = context.temp_allocator)
+		if !testing.expect_value(t, os.write_entire_file(index, transmute([]u8) INDEX_HTML), os.Error.None) do return
+	}
+
+	for resource in ([]struct { name, content: string } {
+			{STYLE_PAGE, STYLE_HTML}, {STYLESHEET, STYLE_CSS}, {IMPORTED_SHEET, IMPORTED_CSS},
+		}) {
+		file := path.join(installed_demos, resource.name, allocator = context.temp_allocator)
+		if !testing.expect_value(t, os.write_entire_file(file, transmute([]u8) resource.content), os.Error.None) do return
+	}
+
+	executable := path.join(executable_folder, "wren", allocator = context.temp_allocator)
+	if !testing.expect_value(t, os.write_entire_file(executable, []u8 {}), os.Error.None) do return
+	launcher: string
+	#if target.OS == .Darwin {
+		launcher = path.join(root, "wren-link", allocator = context.temp_allocator)
+		if !testing.expect_value(t, os.symlink(executable, launcher), os.Error.None) do return
+	} else {
+		launcher = executable
+	}
+
+	app := app_make()
+	defer app_free(app)
+	defer demos_release(app)
+	demos_prepare_at(app, launcher)
+	base_url, source := demos_base(app)
+	if !testing.expect_value(t, source, Demos_Source.Package) do return
+	testing.expect_value(t, base_url, file_url_of_dir(installed_demos))
+	#if target.OS == .Darwin {
+		testing.expect(t, strings.contains(base_url, "/Wren%20%23.app/Contents/Resources/demos/"))
+	}
+
+	// Check the URLs exposed by about:demos and follow the real fixture's local dependencies.
+	demo_page  := demos_html(app)
+	style_href := (strings.concatenate([]string {base_url, STYLE_PAGE}, context.temp_allocator) or_else "")
+	testing.expect(t, strings.contains(demo_page, style_href))
+	testing.expect(t, !strings.contains(demo_page, DEMOS_INDEX_SERVER + "site/" + STYLE_PAGE))
+	testing.expect(t, strings.contains(demo_page, DEMOS_INDEX_SERVER + "site/firstpaint.html"))
+
+	base, base_ok := url.parse_absolute(base_url, context.temp_allocator)
+	if !testing.expect(t, base_ok) do return
+	index, index_ok := url.parse(INDEX, &base, context.temp_allocator)
+	if !testing.expect(t, index_ok) do return
+	testing.expect(t, strings.contains(read_installed_demo_file(t, index), `href="style.html"`))
+	style, style_ok := url.parse(STYLE_PAGE, &index, context.temp_allocator)
+	if !testing.expect(t, style_ok) do return
+	testing.expect_value(t, style.href, style_href)
+	testing.expect(t, strings.contains(read_installed_demo_file(t, style), `href="theme.css"`))
+	sheet, sheet_ok := url.parse(STYLESHEET, &style, context.temp_allocator)
+	if !testing.expect(t, sheet_ok) do return
+	testing.expect(t, strings.contains(read_installed_demo_file(t, sheet), `@import url("theme-extra.css")`))
+	imported, imported_ok := url.parse(IMPORTED_SHEET, &sheet, context.temp_allocator)
+	if !testing.expect(t, imported_ok) do return
+	testing.expect_value(t, read_installed_demo_file(t, imported), IMPORTED_CSS)
+
+	#if target.OS == .Darwin {
+		bundle_index := path.join(bundle_demos, INDEX, allocator = context.temp_allocator)
+		if !testing.expect_value(t, os.remove(bundle_index), os.Error.None) do return
+		if !testing.expect_value(t, os.make_directory(bundle_index), os.Error.None) do return
+		demos_prepare_at(app, executable)
+		base_url, source = demos_base(app)
+		testing.expect_value(t, source, Demos_Source.Package)
+		testing.expect_value(t, base_url, file_url_of_dir(beside_demos))
+	}
+
+	if !testing.expect_value(t, os.remove(path.join(beside_demos, INDEX, allocator = context.temp_allocator)), os.Error.None) do return
+	demos_prepare_at(app, executable)
+	base_url, source = demos_base(app)
+	testing.expect_value(t, source, Demos_Source.Repository)
+	testing.expect_value(t, base_url, file_url_of_dir(repository_demos))
+}
+
+@(private = "file")
+read_installed_demo_file :: proc(t: ^testing.T, address: url.URL) -> string {
+	filename, ok := fetch.file_path_from_url(address, context.temp_allocator)
+	if !testing.expect(t, ok) do return ""
+	content, read_error := os.read_entire_file(filename, context.temp_allocator)
+	if !testing.expect_value(t, read_error, os.Error.None) do return ""
+	return string(content)
+}

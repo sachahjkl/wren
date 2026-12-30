@@ -584,7 +584,7 @@ clone_background_image_property :: proc(t: ^testing.T) {
 	testing.expect(t, prop_equal(&cloned, source, .Background_Image), "both fields keep their values")
 
 	original_gradient := source.background_image.grad
-	cloned_gradient   := cloned.background_image.grad
+	cloned\ _gradient := cloned.background_image.grad
 	if cloned_gradient == nil || cloned_gradient == original_gradient {
 		testing.fail_now(t, "the gradient must have its own storage")
 	}

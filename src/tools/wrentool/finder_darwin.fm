@@ -1,0 +1,98 @@
+#module wrentool
+
+fmt :: #import "std:format"
+#import "std:memory"
+net_address :: #import "std:net/address"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+time :: #import "std:temporal"
+cdp :: #import "trame:cdp"
+
+@(private = "file")
+Finder_Page :: struct {
+	name, escaped_name, title, colour: string,
+	pixel: [4]u8,
+}
+
+// The accent is decomposed as on the volume. Primary colours expose a red/blue swap on readback.
+@(private = "file") FIRST_PAGE :: Finder_Page {"Café #1.html", "Cafe%CC%81%20%231.html", "First document", "red", {255, 0, 0, 255}}
+@(private = "file") SECOND_PAGE :: Finder_Page {"100% ready.html", "100%25%20ready.html", "Second document", "blue", {0, 0, 255, 255}}
+
+@(private)
+prepare_finder :: proc(directory: string) -> (cold, warm, why: string) {
+	for page in [FIRST_PAGE, SECOND_PAGE] {
+		file := fmt.temp("{}/{}", directory, page.name)
+		// The expected title appears only after the script runs.
+		html := fmt.temp(`<!doctype html><meta charset="utf-8"><title>Loading</title><body style="margin:0;background:{}"><script>document.title='{}'</script>`, page.colour, page.title)
+		if error := os.write_entire_file(file, transmute([]u8) html); error != .None {
+			return "", "", fmt.temp("cannot write {}: {}", page.name, error)
+		}
+		if page.name == FIRST_PAGE.name { cold = file } else { warm = file }
+	}
+
+	return
+}
+
+@(private)
+finder_directory_url :: proc(directory: string) -> string {
+	FILE_URL_PREFIX :: "file://"
+	// Each byte can expand to one percent triplet. The input is a native fixture path.
+	buffer  := memory.make_slice(u8, len(FILE_URL_PREFIX) + len(directory) * len("%00"), context.temp_allocator) or { return "" }
+	written := copy(buffer, FILE_URL_PREFIX)
+	first   := 0
+
+	for index in 0..=len(directory) {
+		at_end := index == len(directory)
+		if !at_end && directory[index] != '/' && directory[index] != ':' do continue
+		part, error := net_address.percent_encode(buffer[written:], directory[first:index])
+		if error != .None do return ""
+		written += len(part)
+		if !at_end {
+			buffer[written] = directory[index]
+			written        += 1
+		}
+		first = index + 1
+	}
+
+	return string(buffer[:written])
+}
+
+@(private)
+validate_finder :: proc(client: ^cdp.Client, path: string, warm: bool) -> string {
+	// Allow the first navigation and script startup on the shared runner.
+	PAGE_LIMIT :: 15 * time.Second
+	quiet       := client.quiet
+	client.quiet = true
+	defer client.quiet = quiet
+
+	page      := SECOND_PAGE if warm else FIRST_PAGE
+	directory := strings.trim_suffix(path, page.name)
+	if len(directory) == len(path) || !strings.has_suffix(directory, "/") do return "invalid Finder fixture path"
+	prefix := finder_directory_url(directory)
+	if prefix == "" do return "cannot encode the Finder fixture directory"
+	address := fmt.temp("{}{}", prefix, page.escaped_name)
+	watches := []cdp.Watch {
+		{ "Wren/Page/document tabs", "2" if warm else "1" },
+		{"Wren/Page/Finder pending", "false"},
+		{"Wren/Page/address", address},
+		{"Wren/Page/title", page.title},
+		{"Wren/Page/bundled demos", "true"},
+		{"Wren/Page/previous address", fmt.temp("{}{}", prefix, FIRST_PAGE.escaped_name)},
+		{"Wren/Page/previous title", FIRST_PAGE.title},
+	}
+	if !warm { watches = watches[:len(watches) - 2] }
+	// Trame includes the observed URLs and titles in mismatch text.
+	if cdp.wait_watches(client, watches, PAGE_LIMIT) != "" {
+		return "Finder tab count, document URL, title, demo source or open queue did not match"
+	}
+
+	data  := cdp.screenshot(client, allocator = context.temp_allocator) or { return "cannot capture the Finder document" }
+	frame := cdp.png_decode(data, context.temp_allocator) or { return "Wren returned an invalid screenshot" }
+	if frame.width <= 0 || frame.height <= 0 do return "Wren returned an empty screenshot"
+	pixels := slice.from_bytes([4]u8, frame.pixels)
+	centre := pixels[(frame.height / 2) * frame.width + frame.width / 2]
+	if centre != page.pixel do return fmt.temp("expected {} at the centre of {}, got {}", page.pixel, page.name, centre)
+	if cdp.wait_watches(client, watches, PAGE_LIMIT) != "" do return "Finder tab state did not match after capture"
+	return ""
+}

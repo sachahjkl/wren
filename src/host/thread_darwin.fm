@@ -1,0 +1,55 @@
+#+build darwin
+#module host
+
+#import "base:intrinsics"
+#import "std:os"
+#import "std:sys/darwin"
+#import "std:threads"
+
+Native_Thread :: threads.Thread
+
+// A zero offset requests the maximum priority within the class.
+@(private)
+QOS_PRIORITY_OFFSET :: i32(0)
+
+// Keep the interface above Wren's workers. The OS can refuse a QoS change.
+thread_raise_interface :: proc() {
+	_ = darwin.pthread_set_qos_class_self_np(darwin.QOS_CLASS_USER_INTERACTIVE, QOS_PRIORITY_OFFSET)
+}
+
+thread_name_self :: proc(name: string) { threads.set_current_thread_name(name) }
+
+@(private)
+native_thread_start :: proc(t: ^Thread, stack_bytes: int) -> (started: bool) {
+	stack_size := stack_bytes > 0 ?stack_bytes: threads.THREAD_STACK_SIZE
+	t.native    = threads.thread_spawn(thread_entry, t, stack_size) or_return
+	return true
+}
+
+@(private = "file")
+thread_entry :: proc "contextless" (argument: rawptr) {
+	t := (^Thread)(argument)
+	// A normal worker must not inherit the interface class.
+	quality := darwin.QOS_CLASS_DEFAULT
+	switch t.priority {
+	case .Normal: quality = darwin.QOS_CLASS_DEFAULT
+	case .Below_Normal: quality = darwin.QOS_CLASS_UTILITY
+	case .Lowest: quality = darwin.QOS_CLASS_BACKGROUND
+	}
+	_ = darwin.pthread_set_qos_class_self_np(quality, QOS_PRIORITY_OFFSET)
+	push_context t.ctx {
+		thread_name_self(thread_name(t))
+		thread_stack_sample()
+		thread_run(t)
+	}
+}
+
+@(private)
+native_thread_join :: proc(t: ^Thread) {
+	// pthread_join donates the caller's priority while it waits.
+	// If it fails, Wren cannot release the callback's borrowed data safely.
+	if !threads.thread_join(&t.native) do intrinsics.trap()
+}
+
+@(private)
+native_processor_count :: proc() -> int { return os.processor_count() }

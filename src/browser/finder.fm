@@ -1,0 +1,58 @@
+#module browser
+
+#import "std:strings"
+#import "trame:platform"
+#import "wb:fetch"
+
+@(private)
+Finder_Batch :: struct {
+	batch: platform.Open_Batch,
+	next:  int,
+}
+
+@(private)
+finder_batch_pending :: proc(w: ^Browser_Window) -> bool {
+	return w.win != nil && !w.closing && !platform.is_closed(w.win) &&
+	(len(w.finder.batch.paths) > 0 || platform.open_batch_pending(w.win))
+}
+
+@(private)
+finder_batch_release :: proc(w: ^Browser_Window) {
+	platform.open_batch_destroy(&w.finder.batch)
+	w.finder.next = 0
+}
+
+// Do not overtake a batch whose remaining paths are already in Wren.
+@(private)
+finder_ready :: proc(app: ^App, w: ^Browser_Window) -> bool {
+	return (app.finder_target == nil || app.finder_target == w) && finder_batch_pending(w)
+}
+
+@(private)
+finder_after_poll :: proc(app: ^App, w: ^Browser_Window) {
+	if app.quitting || !finder_ready(app, w) do return
+	gate := platform.frame_gate()
+	// A chrome-only poll can consume the wake, but only a full frame can add tabs.
+	full := gate.kind == .Full && gate.stage == .Work && gate.depth == 1
+	if !full && gate.stage != .Idle do return
+	if finder_restore_minimized(app, w) || !full do return
+	if len(w.finder.batch.paths) == 0 { w.finder.batch = platform.take_open_batch(w.win) }
+	if len(w.finder.batch.paths) == 0 do return
+	app.finder_target = w
+
+	path    := w.finder.batch.paths[w.finder.next]
+	address := ""
+	if strings.has_prefix(path, "/") { address = fetch.file_url_from_path(path, allocator = context.temp_allocator) }
+	first         := w.finder.next == 0
+	w.finder.next += 1
+	if address == "" || w.finder.next == len(w.finder.batch.paths) {
+		finder_batch_release(w)
+		app.finder_target = nil
+	}
+	if address == "" do return
+
+	tab := tab_new(app)
+	if first { tab_select(app, w.tabs.count - 1) }
+	navigate(app, tab, address, origin = .User)
+	window_invalidate(w, .Chrome)
+}

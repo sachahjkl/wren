@@ -1,0 +1,194 @@
+#module page
+
+#import "std:memory"
+#import "std:os"
+#import "std:testing"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:fetch"
+#import "wb:host"
+#import "wb:media"
+
+@(private = "file")
+Rvfc_Test :: struct {
+	loop:     host.Loop,
+	loader:   fetch.Loader,
+	settings: Settings,
+	scope:    ^base.Scope,
+	page:     ^Page,
+	image:    []byte,
+	previous_image: []byte,
+}
+
+@(private = "file")
+rvfc_test_open :: proc(t: ^testing.T, fixture: ^Rvfc_Test) -> bool {
+	test_pages(t)
+	fixture.previous_image = js_image_override
+	if path := os.get_env("WREN_JS_IMAGE", context.temp_allocator); path != "" {
+		image, error := os.read_entire_file(path, context.allocator)
+		if !testing.expect_value(t, error, os.Error.None) do return false
+		fixture.image     = image
+		js_image_override = image
+	}
+	host.loop_init(&fixture.loop)
+	fixture.loader.loop = &fixture.loop
+	fixture.settings    = settings_default()
+	fixture.settings.threads.parse_html = false
+	fixture.settings.media.enabled      = true
+	fixture.scope = base.scope_make("video frame callbacks")
+	if !testing.expect(t, register_imports(), "register Wasm host imports") do return false
+	fixture.page = page_create(&fixture.loop, &fixture.loader, &fixture.settings, fixture.scope, "https://example.test/video",
+		proc(user: rawptr, level: Log_Level, message: string) {
+			if level == .Error { testing.expect((^testing.T)(user), false, message) }
+		}, t)
+	return true
+}
+
+@(private = "file")
+rvfc_test_close :: proc(fixture: ^Rvfc_Test) {
+	base.scope_close(fixture.scope)
+	if fixture.scope != nil { settings_destroy(&fixture.settings); host.loop_destroy(&fixture.loop) }
+	js_image_override = fixture.previous_image
+	memory.free_slice(fixture.image, context.allocator)
+}
+
+@(private = "file")
+rvfc_test_run :: proc(t: ^testing.T, p: ^Page, script: string) -> bool {
+	return testing.expect_value(t, js_run(p, transmute([]byte) script, "video-frame-callbacks.js"), .Ok)
+}
+
+@(private = "file")
+rvfc_test_video :: proc(p: ^Page, id: string) -> ^Media_Element {
+	return media_element(p, dom.find_by_id(p.doc, id))
+}
+
+@(private = "file")
+rvfc_test_present :: proc(el: ^Media_Element, width: int) {
+	// Inject the decoded frame at the presentation boundary. No decoder or display is needed.
+	// Use a non-square frame so callback metadata identifies this fixture.
+	frame := media.Video_Frame {.width, height = 1}
+	media_rvfc_present(el, &frame, media.Player_Stats {presented = 1}, 0)
+}
+
+@(test)
+media_rvfc_element_handles :: proc(t: ^testing.T) {
+	_ctx := context; _ctx.allocator = os.heap_allocator(); context = _ctx
+	fixture: Rvfc_Test
+	defer rvfc_test_close(&fixture)
+	if !rvfc_test_open(t, &fixture) do return
+	p := fixture.page
+	load_html(p, transmute([]byte) string("<video id=first></video><video id=second></video>"))
+	first, second := rvfc_test_video(p, "first"), rvfc_test_video(p, "second")
+	if !testing.expect(t, first != nil && second != nil && first != second, "two distinct videos") do return
+
+	if !rvfc_test_run(t, p, `var seen = [];
+	    var first = document.querySelector("#first");
+	    var second = document.querySelector("#second");
+	    var a = first.requestVideoFrameCallback((now, frame) => seen.push("first:" + frame.width));
+	    var b = second.requestVideoFrameCallback(() => seen.push("cancelled"));
+	    if (a !== b || a === 0) throw Error("expected overlapping nonzero handles");
+	    second.cancelVideoFrameCallback(b);
+	    var c = second.requestVideoFrameCallback((now, frame) => seen.push("second:" + frame.width));
+	    if (c === b) throw Error("reused a public handle");
+	    second.cancelVideoFrameCallback(b);`) do return
+
+	// Distinct widths tell whether the guest read each callback's matching host metadata.
+	rvfc_test_present(first, 16)
+	_ = rvfc_test_run(t, p, `if (seen.join() !== "first:16") throw Error(seen.join());`)
+	rvfc_test_present(second, 32)
+	rvfc_test_present(first, 16)
+	rvfc_test_present(second, 32)
+	_ = rvfc_test_run(t, p, `if (seen.join() !== "first:16,second:32") throw Error(seen.join());`)
+}
+
+@(test)
+media_rvfc_cancel_in_frame :: proc(t: ^testing.T) {
+	_ctx := context; _ctx.allocator = os.heap_allocator(); context = _ctx
+	fixture: Rvfc_Test
+	defer rvfc_test_close(&fixture)
+	if !rvfc_test_open(t, &fixture) do return
+	p := fixture.page
+	// Two pending entries let the first cancel the second and force a quota failure before presentation.
+	fixture.settings.media.max_video_frame_callbacks = 2
+	load_html(p, transmute([]byte) string("<video id=video></video><video id=probe></video>"))
+	video := rvfc_test_video(p, "video")
+	if !testing.expect(t, video != nil, "video exists") do return
+
+	if !rvfc_test_run(t, p, `var seen = [];
+	    var video = document.querySelector("video");
+	    video.requestVideoFrameCallback(() => {
+	        seen.push("first");
+	        video.cancelVideoFrameCallback(cancelled);
+	        video.requestVideoFrameCallback(() => seen.push("next"));
+	        video.requestVideoFrameCallback(() => seen.push("last"));
+	    });
+	    var cancelled = video.requestVideoFrameCallback(() => seen.push("cancelled"));
+	    var failure;
+	    try { video.requestVideoFrameCallback(() => seen.push("refused")); }
+	    catch (error) { failure = error.name; }
+	    if (failure !== "QuotaExceededError") throw Error(failure);
+	    document.querySelector("#probe").requestVideoFrameCallback(() => {});`) do return
+	if !testing.expect_value(t, video.rvfc.count, 2) do return
+	first_slot, cancelled_slot := video.rvfc.data[0].user, video.rvfc.data[1].user
+	probe := rvfc_test_video(p, "probe")
+	if !testing.expect(t, probe != nil && probe.rvfc.count == 1, "quota applies per video") do return
+	// With the first two slots busy, the next request must reuse the slot reserved for the refused request.
+	testing.expect_value(t, probe.rvfc.data[0].user, max(first_slot, cancelled_slot) + 1)
+
+	rvfc_test_present(video, 16)
+	_ = rvfc_test_run(t, p, `if (seen.join() !== "first") throw Error(seen.join());`)
+	if !testing.expect_value(t, video.rvfc.count, 2) do return
+	testing.expect_value(t, video.rvfc.data[0].user, cancelled_slot)
+	testing.expect_value(t, video.rvfc.data[1].user, first_slot)
+	rvfc_test_present(video, 16)
+	_ = rvfc_test_run(t, p, `if (seen.join() !== "first,next,last") throw Error(seen.join());`)
+}
+
+@(test)
+media_rvfc_foreign_document_lifetime :: proc(t: ^testing.T) {
+	_ctx := context; _ctx.allocator = os.heap_allocator(); context = _ctx
+	fixture: Rvfc_Test
+	defer rvfc_test_close(&fixture)
+	if !rvfc_test_open(t, &fixture) do return
+	p := fixture.page
+	load_html(p, transmute([]byte) string("<video id=local></video>"))
+	scripts_start(p)
+	if !rvfc_test_run(t, p, `var seen = [];
+	    var frame = document.createElement("iframe");
+	    frame.id = "frame";
+	    document.body.appendChild(frame);
+	    var doc = frame.contentDocument;
+	    var video = doc.createElement("video");
+	    video.id = "foreign";
+	    doc.body.appendChild(video);
+	    var id = video.requestVideoFrameCallback(() => seen.push("cancelled"));
+	    if (id !== 1) throw Error("expected the first handle on a new element");`) do return
+	navigable := frame_of_element(p, dom.find_by_id(p.doc, "frame"))
+	if !testing.expect(t, navigable != nil && navigable.page != nil, "same-origin frame exists") do return
+	child := navigable.page
+	video := rvfc_test_video(child, "foreign")
+	if !testing.expect(t, video != nil && video.rvfc.count == 1, "foreign video has a queued callback") do return
+	slot := video.rvfc.data[0].user
+
+	// The child holds the video, but the callback slot belongs to the parent.
+	if !rvfc_test_run(t, child, `document.querySelector("video").cancelVideoFrameCallback(1);`) do return
+	testing.expect_value(t, video.rvfc.count, 0)
+	if !rvfc_test_run(t, p, `video.requestVideoFrameCallback(() => {
+	        seen.push("foreign");
+	        frame.remove();
+	        document.querySelector("#local").requestVideoFrameCallback(() => seen.push("local"));
+	    });
+	    video.requestVideoFrameCallback(() => seen.push("abandoned"));`) do return
+	if !testing.expect_value(t, video.rvfc.count, 2) do return
+	testing.expect_value(t, video.rvfc.data[0].user, slot)
+	abandoned_slot := video.rvfc.data[1].user
+
+	// The callback removes the iframe while its batch is still in use. The parent realm stays alive.
+	rvfc_test_present(video, 16)
+	testing.expect(t, frame_of_element(p, dom.find_by_id(p.doc, "frame")) == nil, "frame has left the tree")
+	local := rvfc_test_video(p, "local")
+	if !testing.expect(t, local != nil && local.rvfc.count == 1, "remaining video has its own callback") do return
+	testing.expect_value(t, local.rvfc.data[0].user, abandoned_slot)
+	rvfc_test_present(local, 16)
+	_ = rvfc_test_run(t, p, `if (seen.join() !== "foreign,local") throw Error(seen.join());`)
+}

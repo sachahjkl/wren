@@ -1,3 +1,4 @@
+#+build !darwin
 // wrentool: the project's scripts, one program. A table of subcommands; what drives a Wren does it through the typed API (src/remote/api), what needs another program calls it (cargo, magick, ffmpeg, signtool...).
 //   formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
 //   cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool

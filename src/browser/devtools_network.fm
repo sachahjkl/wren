@@ -180,9 +180,9 @@ net_layout :: proc(app: ^App, v: ^Dev_Network, avail: f32) {
 		fixed += dt_px(c.w)
 	}
 
-	extra   := avail - fixed
-	min_wf  := dt_px(120)
-	show_wf := has_wf && extra >= min_wf
+	extra     := avail - fixed
+	min\  _wf := dt_px(120)
+	show\ _wf := has_wf && extra >= min_wf
 	x: f32
 
 	for c in collections.to_slice(&v.cols) {

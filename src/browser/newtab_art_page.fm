@@ -24,9 +24,9 @@ i18n :: #import "trame:i18n"
 #import "std:memory"
 
 // about:home with this query shows the next painting without leaving the tab (the "another painting" button links here).
-ART_NEXT_URL :: "about:home?art=next"
-ART_ON_URL :: "about:home?art=on" // the start page's card: turn the art start page on
-ART_OFF_URL :: "about:home?art=off" // the art page's link: back to the plain start page
+ART_NEXT\ _URL :: "about:home?art=next"
+ART_ON\   _URL :: "about:home?art=on" // the start page's card: turn the art start page on
+ART_OFF\  _URL :: "about:home?art=off" // the art page's link: back to the plain start page
 
 // Chooses what a new tab shows: the art page when the option is on, else the plain start page. Called by show_home.
 // Returns true when it handled the tab (loaded the art page).

@@ -1,0 +1,414 @@
+#+build darwin
+#module remote
+
+#import "base:intrinsics"
+#import "std:collections"
+#import "std:memory"
+#import "std:sync"
+#import "std:sys/darwin"
+time :: #import "std:temporal"
+thread :: #import "std:threads"
+#import "wb:base"
+#import "wb:host"
+
+// A short worker poll bounds reply and stop latency without a wake syscall on the browser loop.
+@(private) POLL_SLICE_MS :: 16
+@(private) DELIVERIES_PER_TURN :: 32 // Yield to the browser loop during a burst of requests.
+@(private) LISTEN_BACKLOG :: 64 // Allow short bursts while the accept worker runs.
+@(private) READ_CHUNK_BYTES :: 64 << 10 // Bound a single receive and framing pass.
+@(private) WRITE_CHUNK_BYTES :: 1 << 20 // Observe stop between sends of a large reply.
+@(private) PEEK_FLAG :: i32(0x02) // XNU sys/socket.h: MSG_PEEK leaves received data in the socket.
+@(private) CLIENT_SLOTS :: 512 // Room for the 256 configured clients and peers awaiting retirement.
+@(private) QUEUED_LINES :: 256 // Absorb a burst without growing a queue on the loop.
+#assert(QUEUED_LINES > 0 && QUEUED_LINES & (QUEUED_LINES - 1) == 0) // Spsc_Ring requires a power of two.
+
+@(private)
+Conn_Sys :: struct {
+	sock:         i32,
+	retired_next: ^Conn,
+	admitted:     sync.Sema,
+	registered:   bool,
+	peer_closed:  Atomic(bool),
+	close_requested: Atomic(bool),
+	request_storage: [QUEUED_LINES][]byte,
+	reply\ _storage: [QUEUED_LINES][]byte,
+	requests:        sync.Spsc_Ring([]byte),
+	replies:         sync.Spsc_Ring([]byte),
+}
+
+@(private)
+Server_Sys :: struct {
+	address:     darwin.Sockaddr_Un,
+	entry:       darwin.File_Status,
+	path_length: int,
+	directory_length: int,
+	lease:         i32,
+	listen:        i32,
+	stopping:      Atomic(bool),
+	input_pending: Atomic(bool),
+	input_posted:  Atomic(bool),
+	retired:       Atomic(^Conn),
+	slots:         [CLIENT_SLOTS]Atomic(^Conn),
+	delivery_cursor: int, // Owned by the loop. Resume after the last client served.
+}
+
+start :: proc(loop: ^host.Loop, name: string, max_message, max_clients: int, handler: Handler, on_close: On_Close, user: rawptr) -> string {
+	return darwin_start_in(loop, darwin_runtime_dir(), name, max_message, max_clients, handler, on_close, user)
+}
+
+// Start in the given private directory. The caller owns the loop through stop.
+darwin_start_in :: proc(loop: ^host.Loop, directory, name: string, max_message, max_clients: int, handler: Handler, on_close: On_Close, user: rawptr) -> string {
+	if srv.running do return "the remote channel is already running"
+	if !valid_name(name) do return "invalid name: use letters, digits, '-', '_' and '.'"
+	socket_path := darwin_socket_path(directory, name)
+	address     := darwin.unix_socket_address(socket_path) or { return "the path of the socket is too long" }
+	lock        := lock_socket_directory(directory, directory == darwin_runtime_dir())
+	if lock < 0 do return "cannot lock the private socket folder"
+	defer darwin.close(lock)
+	lock_path      := lease_path(socket_path)
+	lease, created := open_lease(lock_path, true)
+	if lease < 0 do return "cannot lock the socket name"
+	defer if lease >= 0 {
+		if created do darwin.unlink(lock_path)
+		darwin.close(lease)
+	}
+	path := cstring(&address.sun_path[0])
+	if !clear_stale_socket(path, lease) do return "the socket name is taken by another process or file"
+
+	listener := darwin_open_socket()
+	if listener < 0 do return "cannot create the socket"
+	if darwin.bind(listener, &address, u32(address.sun_len)) != 0 {
+		darwin.close(listener)
+		return "cannot create the socket (bind)"
+	}
+	entry: darwin.File_Status
+	if darwin.lstat(path, &entry) != 0 || !owned_socket(entry) ||
+	darwin.chmod(path, transmute(u16) OWNER_SOCKET) != 0 || !record_socket(lease, entry) ||
+	darwin.listen(listener, LISTEN_BACKLOG) != 0 {
+		_ = remove_own_socket(path, entry)
+		darwin.close(listener)
+		return "cannot prepare the bound socket"
+	}
+	srv = {loop = (^host.Loop)(rawptr(loop)), .handler, .on_close, .user, .max_message, .max_clients}
+	srv.address, srv.entry, srv.listen = address, entry, listener
+	srv.lease, srv.path_length, srv.directory_length = lease, len(socket_path), len(directory)
+	srv.accept = thread.create_and_start(accept_main, name = "wren-remote-accept")
+	if srv.accept == nil {
+		_ = remove_own_socket(path, entry)
+		darwin.close(listener)
+		srv = {}
+		return "cannot start the socket listener"
+	}
+	lease       = INVALID_DESCRIPTOR
+	srv.running = true
+	return ""
+}
+
+@(private)
+stop_threads :: proc() { srv.stopping.store(true, .Release) }
+
+@(private)
+server_close :: proc() {
+	removed := remove_own_socket(cstring(&srv.address.sun_path[0]), srv.entry)
+	if removed {
+		directory := string(srv.address.sun_path[:srv.directory_length])
+		lock      := lock_socket_directory(directory, false)
+		if lock >= 0 {
+			path := lease_path(string(srv.address.sun_path[:srv.path_length]))
+			if path != nil do darwin.unlink(path)
+			darwin.close(lock)
+		}
+	}
+	darwin.close(srv.lease)
+}
+
+@(private)
+darwin_client_count :: proc() -> int {
+	count := 0
+
+	for &slot in srv.slots { if slot.load(.Acquire) != nil do count += 1 }
+
+	return count
+}
+
+@(private)
+darwin_client_ids :: proc(allocator: Allocator) -> []u64 {
+	identifiers := collections.array_make(u64, 0, allocator)
+
+	for &slot in srv.slots {
+		connection := slot.load(.Acquire)
+		if connection != nil && !connection.peer_closed.load(.Acquire) do _ = collections.array_append(&identifiers, connection.id)
+	}
+
+	return collections.array_to_slice(&identifiers)
+}
+
+@(private)
+darwin_find_client :: proc(identifier: u64) -> ^Conn {
+	connection := srv.slots[identifier % CLIENT_SLOTS].load(.Acquire)
+	if connection == nil || connection.id != identifier || connection.peer_closed.load(.Acquire) do return nil
+	return connection
+}
+
+@(private)
+darwin_send :: proc(identifier: u64, text: string) -> bool {
+	connection := darwin_find_client(identifier)
+	if connection == nil || connection.close_requested.load(.Acquire) do return false
+	line := memory.make_slice(byte, len(text) + 1, base.process_allocator()) or { return false }
+	copy(line, text)
+	line[len(text)] = '\n'
+	if sync.spsc_try_push(&connection.replies, line) do return true
+	memory.free_slice(line, base.process_allocator())
+	connection.close_requested.store(true, .Release)
+	return false
+}
+
+@(private)
+darwin_queue_input :: proc(connection: ^Conn, line: []byte) -> bool {
+	for !srv.stopping.load(.Acquire) {
+		if sync.spsc_try_push(&connection.requests, line) do return true
+		notify()
+		thread.sleep(POLL_SLICE_MS * time.Millisecond)
+	}
+
+	return false
+}
+
+@(private)
+darwin_deliver_input :: proc() {
+	srv.input_posted.store(false, .Release)
+	host.quiet_note(srv.loop)
+	remaining := DELIVERIES_PER_TURN
+
+	for _ in 0..<CLIENT_SLOTS {
+		index := srv.delivery_cursor
+		srv.delivery_cursor = (index + 1) % CLIENT_SLOTS
+		slot       := &srv.slots[index]
+		connection := slot.load(.Acquire)
+		if connection == nil do continue
+
+		for {
+			line := sync.spsc_try_pop(&connection.requests) or_break
+			if srv.handler != nil do srv.handler(srv.user, connection.id, line)
+			memory.free_slice(line, base.process_allocator())
+			if !srv.running do return
+			remaining -= 1
+			if remaining == 0 { srv.input_pending.store(true, .Release); return }
+		}
+
+		if connection.peer_closed.load(.Acquire) && sync.spsc_is_empty(&connection.requests) {
+			identifier := connection.id
+			slot.store(nil, .Release)
+			retire_client(connection)
+			if srv.on_close != nil do srv.on_close(srv.user, identifier)
+			if !srv.running do return
+			remaining -= 1
+			if remaining == 0 { srv.input_pending.store(true, .Release); return }
+		}
+	}
+}
+
+// The loop returns retired clients to the accept worker for joining and disposal.
+@(private)
+retire_client :: proc(connection: ^Conn) {
+	head := srv.retired.load(.Acquire)
+
+	for {
+		connection.retired_next = head
+		previous, swapped      := srv.retired.compare_exchange(head, connection, .Acq_Rel, .Acquire)
+		if swapped do return
+		head = previous
+	}
+}
+
+@(private)
+reap_clients :: proc() {
+	connection := srv.retired.exchange(nil, .Acq_Rel)
+
+	for connection != nil {
+		next := connection.retired_next
+
+		for current, index in collections.array_to_slice(&srv.conns) {
+			if current == connection {
+				collections.unordered_remove(&srv.conns, index)
+				break
+			}
+		}
+
+		conn_free(connection)
+		connection = next
+	}
+}
+
+@(private)
+poll_socket :: proc(descriptor: i32, events: i16) -> (ready: i16, ok: bool) {
+	poll   := darwin.Poll_Descriptor {.descriptor, .events}
+	result := darwin.poll(&poll, 1, POLL_SLICE_MS)
+	if result < 0 do return 0, darwin.__error()^ == darwin.EINTR
+	return poll.returned_events, poll.returned_events & darwin.POLLNVAL == 0
+}
+
+@(private)
+accept_main :: proc() {
+	context = base.process_context()
+	defer darwin.close(srv.listen)
+
+	for !srv.stopping.load(.Acquire) {
+		reap_clients()
+		if srv.input_pending.exchange(false, .Acq_Rel) do notify()
+		events, ok := poll_socket(srv.listen, darwin.POLLIN)
+		if !ok || events & (darwin.POLLERR | darwin.POLLHUP) != 0 do return
+		if events & darwin.POLLIN == 0 || srv.stopping.load(.Acquire) do continue
+
+		// Accept one peer before checking stop again, even if the listen queue stays full.
+		descriptor := darwin.accept(srv.listen, nil, nil)
+		if descriptor < 0 {
+			error := darwin.__error()^
+			if error != darwin.EINTR && error != darwin.EAGAIN do thread.sleep(POLL_SLICE_MS * time.Millisecond)
+			continue
+		}
+		if !prepare_socket(descriptor) || !darwin_socket_is_owner(descriptor) ||
+		!room_for_client() || !start_client(descriptor) {
+			darwin.close(descriptor)
+		}
+	}
+}
+
+@(private)
+start_client :: proc(descriptor: i32) -> bool {
+	slot_index := -1
+
+	for &slot, index in srv.slots {
+		if slot.load(.Acquire) == nil { slot_index = index; break }
+	}
+
+	if slot_index < 0 do return false
+	connection := memory.new(Conn, base.process_allocator()) or_else nil
+	if connection == nil do return false
+	connection.sock        = descriptor
+	connection.requests, _ = sync.spsc_make(connection.request_storage)
+	connection.replies, _  = sync.spsc_make(connection.reply_storage)
+	srv.next_id      += 1
+	connection.id     = srv.next_id * CLIENT_SLOTS + u64(slot_index)
+	connection.thread = thread.create_and_start_with_data(connection, client_main, name = "wren-remote-client")
+	if connection.thread == nil {
+		memory.free_ptr(connection, base.process_allocator())
+		return false
+	}
+
+	registered := collections.array_append(&srv.conns, connection) == .None
+	if registered {
+		connection.registered = true
+		intrinsics.atomic_add(&srv.active, 1)
+		srv.slots[slot_index].store(connection, .Release)
+	}
+	// Release the worker only after the connection can receive replies from the loop.
+	sync.sema_post(&connection.admitted)
+	if registered do return true
+	thread.destroy(connection.thread)
+	memory.free_ptr(connection, base.process_allocator())
+	return false
+}
+
+@(private)
+room_for_client :: proc() -> bool {
+	if intrinsics.atomic_load(&srv.active) < srv.max_clients do return true
+	live := 0
+
+	for connection in collections.array_to_slice(&srv.conns) {
+		if !connection.peer_closed.load(.Acquire) && client_there(connection.sock) do live += 1
+		if live >= srv.max_clients do return false
+	}
+
+	return true
+}
+
+@(private)
+client_there :: proc(descriptor: i32) -> bool {
+	peek: u8
+	count := darwin.recvfrom(descriptor, &peek, size_of(u8), PEEK_FLAG, nil, nil)
+	if count >= 0 do return count > 0
+	error := darwin.__error()^
+	return error == darwin.EAGAIN || error == darwin.EINTR
+}
+
+@(private)
+close_darwin_client :: proc(connection: ^Conn) {
+	darwin.close(connection.sock)
+
+	for {
+		line := sync.spsc_try_pop(&connection.requests) or_break
+		memory.free_slice(line, base.process_allocator())
+	}
+
+	for {
+		line := sync.spsc_try_pop(&connection.replies) or_break
+		memory.free_slice(line, base.process_allocator())
+	}
+}
+
+@(private)
+flush_darwin_replies :: proc(connection: ^Conn) -> bool {
+	for {
+		line, queued := sync.spsc_try_pop(&connection.replies)
+		if !queued do return true
+		sent := write_all(connection, line)
+		memory.free_slice(line, base.process_allocator())
+		if !sent do return false
+	}
+}
+
+@(private)
+client_main :: proc(data: rawptr) {
+	context     = base.process_context()
+	connection := (^Conn)(data)
+	sync.sema_wait(&connection.admitted)
+	if !connection.registered do return
+	defer {
+		darwin.shutdown(connection.sock, darwin.SHUT_RDWR)
+		conn_done(connection)
+	}
+	if srv.client_hold != nil do srv.client_hold()
+	buffer: [READ_CHUNK_BYTES]byte
+	pending := collections.array_make(byte, 0, base.process_allocator())
+	defer collections.array_destroy(&pending)
+
+	for !srv.stopping.load(.Acquire) {
+		if !flush_darwin_replies(connection) do return
+		if connection.close_requested.load(.Acquire) && sync.spsc_is_empty(&connection.replies) do return
+		events, ok := poll_socket(connection.sock, darwin.POLLIN)
+		if !ok do return
+		if events == 0 || srv.stopping.load(.Acquire) do continue
+		count := darwin.recvfrom(connection.sock, &buffer[0], len(buffer), darwin.MSG_DONTWAIT, nil, nil)
+		if count < 0 {
+			error := darwin.__error()^
+			if error == darwin.EINTR do continue
+			if error == darwin.EAGAIN && events & (darwin.POLLERR | darwin.POLLHUP) == 0 do continue
+		}
+		if count <= 0 do return
+		if collections.append_slice(&pending, buffer[:count]) != .None || !take_lines(connection, &pending) do return
+	}
+}
+
+@(private)
+write_all :: proc(connection: ^Conn, data: []byte) -> bool {
+	remaining := data
+
+	for len(remaining) > 0 {
+		if srv.stopping.load(.Acquire) do return false
+		count := darwin.sendto(connection.sock, raw_data(remaining), uint(min(len(remaining), WRITE_CHUNK_BYTES)), darwin.MSG_DONTWAIT, nil, 0)
+		if count < 0 {
+			error := darwin.__error()^
+			if error == darwin.EINTR do continue
+			if error == darwin.EAGAIN {
+				events, ok := poll_socket(connection.sock, darwin.POLLOUT)
+				if !ok || events & (darwin.POLLERR | darwin.POLLHUP) != 0 do return false
+				continue
+			}
+		}
+		if count <= 0 do return false
+		remaining = remaining[count:]
+	}
+
+	return true
+}

@@ -209,7 +209,7 @@ remote_notice :: proc(app: ^App) {
 remote_stop :: proc(app: ^App) {
 	r := &app.remote
 	if r.started {
-		remote.stop()
+		browser_shutdown_work("remote transport", proc(_: rawptr) { remote.stop() }, nil, app.cfg.shutdown_force_ms)
 		host.profile_remove(&app.writer, remote.info_path(app.profile_dir))
 	}
 	if r.timer != base.NIL_HANDLE { host.clear_timer(&app.loop, r.timer) }

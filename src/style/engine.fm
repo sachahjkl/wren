@@ -207,8 +207,8 @@ Engine :: struct {
 	ua:   ^Sheet,
 	user: ^Sheet,
 	anon_layers:      int,
-	next_sheet_id:    u64,
-	next_rule_id:     u32, // CSSOM rule lists: the identity of each rule (cssom.odin)
+	next_sheet\ _id:  u64,
+	next_rule\  _id:  u32, // CSSOM rule lists: the identity of each rule (cssom.odin)
 	viewport_units:   bool, // some value uses vw/vh/vmin/vmax: a viewport change restyles
 	restyle_needed:   bool, // set by `engine_set_environment`; the page clears it after restyling
 	restyle_why:      string, // who set it last, for the measures (a constant)
@@ -735,9 +735,9 @@ contains_var :: proc(vs: []css.Value) -> bool {
 // What compiling declarations finds out about the engine's rules. A style pass running on several threads collects it
 // per thread and merges it afterwards (`stats_merge`), so the engine is only read meanwhile.
 Compile_Stats :: struct {
-	viewport_units:  bool,
-	container_units: bool,
-	ignored:         int,
+	viewport\  _units: bool,
+	container\ _units: bool,
+	ignored: int,
 }
 
 stats_merge :: proc(e: ^Engine, s: Compile_Stats) {

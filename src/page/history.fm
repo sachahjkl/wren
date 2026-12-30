@@ -23,7 +23,7 @@ time :: #import "std:temporal"
 #import "std:memory"
 
 // The sizes of a session without limits of its own (session_set_limits): history.max_entries and history.tree.max_nodes.
-SESSION_WINDOW_DEFAULT :: 50
+SESSION_WINDOW\  _DEFAULT :: 50
 SESSION_MAX_NODES_DEFAULT :: 1000
 
 History_Entry :: struct {
@@ -40,7 +40,7 @@ History_Entry :: struct {
 	cut:        u64, // a frame's step dropped the entries ahead: no child visited before this seq is its active branch (history_joint.odin)
 	scroll_manual: bool, // history.scrollRestoration = "manual" for this entry
 	nav_id:        u64, // Navigation API "id": new for every entry, and again when the entry is replaced (`id` is its "key")
-	nav_state:     string, // owned; the Navigation API state (navigation.navigate({state}), updateCurrentEntry) when has_nav_state
+	nav\   _state: string, // owned; the Navigation API state (navigation.navigate({state}), updateCurrentEntry) when has_nav_state
 	has_nav_state: bool,
 	persisted:     Persisted_State, // what the document showed when it was left (history_state.odin)
 	parent:        ^History_Entry, // nil for the tree's root (no URL: the top of the tab)
@@ -53,7 +53,7 @@ Session_History :: struct {
 	index:       int, // current entry in `entries`, -1 when empty
 	current:     ^History_Entry,
 	count:       int, // nodes, the root aside
-	next_id:     u64,
+	next\   _id: u64,
 	next_nav_id: u64, // Navigation API ids (History_Entry.nav_id)
 	seq:         u64,
 	window:      int, // most entries in `entries` (0: SESSION_WINDOW_DEFAULT)

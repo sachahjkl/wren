@@ -1,0 +1,83 @@
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:testing"
+#import "trame:config"
+#import "wb:page"
+#import "wb:style"
+
+@(test)
+appearance_serial_refreshes_windows_after_nested_build :: proc(t: ^testing.T) {
+	app      := memory.new(App, context.temp_allocator) or { testing.fail_now(t, "allocate the browser"); return }
+	app.prefs = config.prefs_make()
+	page.register_prefs(&app.prefs)
+	saved_app, saved_appearance := the_app, style.os_appearance()
+	the_app = app
+	defer {
+		page.settings_destroy(&app.page_settings)
+		config.prefs_destroy(&app.prefs)
+		style.set_os_appearance(saved_appearance)
+		the_app = saved_app
+	}
+
+	front: Browser_Window
+	minimized       := Browser_Window {id = front.id + 1, minimized = true}
+	detached        := View_Window {owner = minimized.id}
+	app.windows      = collections.array_make(^Browser_Window, 0, context.temp_allocator)
+	app.view_windows = collections.array_make(^View_Window, 0, context.temp_allocator)
+	_ = collections.append(&app.windows, &front)
+	_ = collections.append(&app.windows, &minimized)
+	_ = collections.append(&app.view_windows, &detached)
+	app.active = &front
+
+	watch := Appearance_Serial {active = true}
+	light := style.Os_Appearance {known = true}
+	dark  := style.Os_Appearance {known = true, dark = true}
+	style.set_os_appearance(light)
+
+	// The first pass must see a change published after startup recorded its baseline.
+	dark_serial := watch.serial + 1
+	appearance_serial_refresh(app, &watch, dark_serial, dark)
+	testing.expect(t, style.os_appearance().dark)
+	testing.expect(t, front.frames_requested > 0, "page settings requested a frame")
+	testing.expect(t, .Chrome in front.causes && .Chrome in minimized.causes, "both windows need chrome frames")
+	testing.expect(t, minimized.minimized && detached.busy, "the detached view can draw while its owner is minimized")
+
+	front.causes, minimized.causes, detached.busy = {}, {}, false
+	front.frames_requested = 0
+	appearance_serial_refresh(app, &watch, dark_serial, dark)
+	testing.expect(t, !window_has_request(&front) && !window_has_request(&minimized) && !detached.busy)
+
+	light_serial := dark_serial + 1
+	app.chrome_frames.nested = true
+	app.look_changed         = true
+	appearance_serial_refresh(app, &watch, light_serial, light)
+	testing.expect_value(t, watch.serial, dark_serial)
+	testing.expect(t, style.os_appearance().dark)
+	testing.expect(t, !window_has_request(&front) && !window_has_request(&minimized) && !detached.busy)
+
+	app.chrome_frames.nested = false
+	appearance_serial_refresh(app, &watch, light_serial, light)
+	testing.expect(t, !style.os_appearance().dark && app.look_changed, "the full frame still owns the browser look")
+	testing.expect(t, .Chrome in front.causes && .Chrome in minimized.causes && detached.busy)
+
+	front.causes, minimized.causes, detached.busy = {}, {}, false
+	front.frames_requested = 0
+	app.quitting = true
+	appearance_serial_refresh(app, &watch, light_serial + 1, dark)
+	testing.expect_value(t, watch.serial, light_serial)
+	app.quitting = false
+	watch        = {}
+	appearance_serial_refresh(app, &watch, light_serial + 1, dark)
+	testing.expect_value(t, watch, Appearance_Serial {})
+	testing.expect(t, !style.os_appearance().dark)
+	testing.expect(t, !window_has_request(&front) && !window_has_request(&minimized) && !detached.busy)
+
+	// Windows can change system colors without changing the theme serial.
+	watch    = {active = true, serial = light_serial}
+	colored := style.Os_Appearance {known = true, has_highlight = true, highlight = {1, 0, 0, 1}}
+	appearance_serial_refresh(app, &watch, light_serial, colored, fresh_colors = true)
+	testing.expect(t, style.os_appearance() == colored)
+	testing.expect_value(t, watch.serial, light_serial)
+}

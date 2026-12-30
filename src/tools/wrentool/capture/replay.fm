@@ -33,12 +33,12 @@ REPLAY_SEED :: 51
 REPLAY_RUNS :: 7
 REPLAY_WARMUP :: 1
 // What a load may take to reach its load event, and after it to settle: past that it says it did not.
-REPLAY_LOAD_LIMIT :: 60 * time.Second
+REPLAY_LOAD\ _LIMIT :: 60 * time.Second
 REPLAY_SETTLE_LIMIT :: 20 * time.Second
 // What a recording keeps listening for once the thread has settled: what a page asks for a moment later is replayed then too.
 REPLAY_RECORD_TAIL :: 10 * time.Second
 // How often the window thread's counter is read, from outside it: the system's sleep rounds this up to its tick.
-REPLAY_SAMPLE_EVERY :: 5 * time.Millisecond
+REPLAY_SAMPLE\    _EVERY :: 5 * time.Millisecond
 REPLAY_SETTLE_LOOK_EVERY :: 100 * time.Millisecond
 // No tool holds a lock, and agents and test runs share this machine: a load starts when at most REPLAY_QUIET_SHARE of the processors are at work, and one during which others took
 // more than REPLAY_OTHERS_MOST of them is said, dropped and made again, at most REPLAY_RETRIES times. A loaded machine took a load of theverge.com from 3.5 s to 11.

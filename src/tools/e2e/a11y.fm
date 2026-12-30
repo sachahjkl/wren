@@ -149,9 +149,9 @@ a11y_of_a_page :: proc(t: ^testing.T) {
 // A page that changes: its tree follows, node by node; a frame's document is in it; a text field's caret and selection are read and set; a second window shows its own.
 @(test)
 a11y_of_a_page_that_changes :: proc(t: ^testing.T) {
-	root         := e2e.repo_root()
-	dynamic_page := e2e.file_url(fmt.temp("{}/examples/a11y/dynamic.html", root))
-	sample_page  := e2e.file_url(fmt.temp("{}/examples/a11y/page.html", root))
+	root := e2e.repo_root()
+	dynamic\ _page := e2e.file_url(fmt.temp("{}/examples/a11y/dynamic.html", root))
+	sample\  _page := e2e.file_url(fmt.temp("{}/examples/a11y/page.html", root))
 	s := e2e.start(t, {size = A11Y_SIZE, url = dynamic_page})
 	e2e.a11y_capture(s)
 	wait_node(s, .Document, "Accessibility updates")

@@ -17,6 +17,7 @@ time :: #import "std:temporal"
 #import "wb:tools/tooling"
 #import "wb:tools/wrentool/builder"
 #import "wb:tools/wrentool/changelog"
+#import "wb:tools/wrentool/demos"
 #import "wb:tools/wrentool/deps"
 #import "wb:tools/wrentool/gen"
 #import "wb:tools/wrentool/vaulttool"
@@ -29,9 +30,7 @@ EXIT_USAGE :: 2
 DIST :: "build/dist"
 REPOSITORY :: "sachahjkl/wren"
 BYTES_PER_MB :: 1024 * 1024
-RUNTIME_DLLS  := []string {"vcruntime", "msvcp", "vcomp", "concrt", "ucrtbase", "api-ms-win-crt"}
-EXTRAS_GUESTS := []string {"counter", "formstest", "mutation", "mutation_class", "workerstest_worker"}
-DEMOS_INDEX_MARK :: "Made from the DEMOS table"
+RUNTIME_DLLS := []string {"vcruntime", "msvcp", "vcomp", "concrt", "ucrtbase", "api-ms-win-crt"}
 EXTRAS_README :: `Wren {}: demos and test material ({})
 Extract this archive into the folder of wren.exe (the files here are meant to sit beside it; name the program wren.exe).
 
@@ -239,20 +238,11 @@ package_extras :: proc(dir, version: string) -> int {
 	base.remove_tree(dir)
 	_ = os.make_directory_all(fmt.temp("{}/examples/jsweb", dir))
 
-	// the Wasm modules the demo pages load, and the server for the others
-	for g in EXTRAS_GUESTS {
-		if tooling.run({ command = { tooling.odin_program(), "build", fmt.temp("examples/{}", g), "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", fmt.temp("-out:examples/site/{}.wasm", g), "-o:size" } }) != 0 { return fail("building examples/", g, "failed") }
-	}
-
-	index, _ := os.read_entire_file("examples/site/index.html", context.temp_allocator)
-	if !strings.contains(string(index), DEMOS_INDEX_MARK) { return fail("examples/site/index.html is not the demos index (src/browser/demos_index.fm)") }
-	// every module a page names must be there (a page added later with a new guest fails here, not in the user's hands)
-	if !guests_built("examples/site") do return 1
+	if !demos.stage(fmt.temp("{}/demos", dir)) do return 1
 	server  := "build/testserver.exe"
 	full, _ := os.absolute_path(server, context.temp_allocator)
 	if tooling.run({ command = { "go", "build", "-trimpath", "-o", full, "./cmd/testserver" }, dir = "tools/testserver" }) != 0 { return fail("go build of the test server failed") }
 	_ = os.copy_file(server, fmt.temp("{}/testserver.exe", dir))
-	if os.copy_directory_all("examples/site", fmt.temp("{}/demos", dir)) != .None { return fail("the demos cannot be copied") }
 	// (testserver.exe serves them from examples/ under its working folder, which demo.bat makes the folder of wren.exe)
 	if os.copy_directory_all("examples/jsload", fmt.temp("{}/examples/jsload", dir)) != .None { return fail("examples/jsload cannot be copied") }
 	_ = os.copy_file("examples/jsweb/demo.html", fmt.temp("{}/examples/jsweb/demo.html", dir))
@@ -261,32 +251,6 @@ package_extras :: proc(dir, version: string) -> int {
 	_ = os.write_entire_file(fmt.temp("{}/README-extras.txt", dir), transmute([]u8)(readme))
 	_ = os.write_entire_file(fmt.temp("{}/demo.bat", dir), transmute([]u8)(EXTRAS_DEMO_BAT))
 	return 0
-}
-
-@(private)
-guests_built :: proc(dir: string) -> bool {
-	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None do return true
-	MARK :: `src="`
-
-	for e in entries {
-		if e.type == .Directory { if !guests_built(e.fullpath) do return false; continue }
-		if !strings.has_suffix(e.name, ".html") do continue
-		html, _ := os.read_entire_file(e.fullpath, context.temp_allocator)
-		text    := string(html)
-
-		for {
-			i := strings.index_string(text, MARK)
-			if i < 0 do break
-			text = text[i + len(MARK):]
-			end := strings.index_byte(text, '"')
-			if end < 0 do break
-			name := text[:end]
-			if strings.has_suffix(name, ".wasm") && !strings.contains_any(name, "/:") && !os.exists(fmt.temp("{}/{}", dir, name)) { _ = os.write_standard_error(fmt.to_string("{} loads {}, which is not built\n", e.name, name)); return false }
-		}
-	}
-
-	return true
 }
 
 ////////////////////////////////

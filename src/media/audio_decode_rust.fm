@@ -2,14 +2,10 @@
 #module media
 
 // Audio decoding by native/media (src/audio.rs): Symphonia for AAC-LC, MP3, FLAC, Vorbis and PCM, libopus for Opus,
-// behind the Audio_Decoder interface. The decoder of a system without one of its own (Linux), the counterpart of
-// mf_audio_windows.odin. Decoded blocks (interleaved 32-bit float) live in the Rust decoder until the next pull or
-// until the decoder is destroyed, so the Odin side copies them into an Audio_Block it owns.
+// behind the Audio_Decoder interface. Rust holds the interleaved PCM until Formula copies it into an Audio_Block.
 
 #import "wb:base"
 #import "std:memory"
-
-wren_native_media :: #foreign { "../../build/native-linux/libwren_native.a", "system:fontconfig", "system:opus", "system:asound", "system:dl", "system:pthread", "system:m" }
 
 @(private)
 Rust_Audio_Block :: struct {
@@ -21,8 +17,8 @@ Rust_Audio_Block :: struct {
 }
 
 @(private, default_calling_convention = "c")
-#foreign wren_native_media {
-	wm_audio_open :: proc(codec: u32, config: [^]u8, config_len: uint, rate, channels, pre_skip: u32, out: ^rawptr) -> i32 ---
+#foreign _ {
+	wm_audio_open :: proc(codec: u32, config: [^]u8, config_len: uint, rate, channels, pre_skip, stream_start: u32, out: ^rawptr) -> i32 ---
 	wm_audio_send :: proc(d: rawptr, data: [^]u8, len: uint, pts: i64) -> i32 ---
 	wm_audio_get :: proc(d: rawptr, blk: ^Rust_Audio_Block) -> i32 ---
 	wm_audio_taken :: proc(d: rawptr) ---
@@ -43,15 +39,17 @@ rust_audio_supported :: proc(codec: Codec) -> Decoder_Support {
 	return {supported = wm_audio_supported(u32(codec)) != 0}
 }
 
-rust_audio_create :: proc(track: Track) -> ^Audio_Decoder {
+rust_audio_create :: proc(track: Track, stream_start: bool) -> ^Audio_Decoder {
 	pre_skip: u32
-	if track.codec == .Opus {
-		// codec_delay is the pre-skip as a Time (ticks at 48 kHz turned to ns by mp4.odin); back to 48 kHz samples.
-		pre_skip = u32(i64(track.codec_delay) * 48000 / NS_PER_S)
+	if track.codec == .Opus && len(track.config) == 0 {
+		// OpusHead stores pre-skip in 48 kHz samples in a 16-bit field.
+		OPUS_RATE :: 48_000
+		if track.codec_delay < 0 || track.codec_delay > time_from_ticks(i64(max(u16)), OPUS_RATE) do return nil
+		pre_skip = u32((i64(track.codec_delay) * OPUS_RATE + NS_PER_S / 2) / NS_PER_S)
 	}
 	ctx: rawptr
 	cfg := raw_data(track.config)
-	if wm_audio_open(u32(track.codec), cfg, uint(len(track.config)), u32(track.sample_rate), u32(track.channels), pre_skip, &ctx) != 0 || ctx == nil {
+	if wm_audio_open(u32(track.codec), cfg, uint(len(track.config)), u32(track.sample_rate), u32(track.channels), pre_skip, u32(stream_start), &ctx) != 0 || ctx == nil {
 		return nil
 	}
 	a        := (memory.new(Rust_Audio, base.process_allocator()) or_else nil)

@@ -1,0 +1,105 @@
+#+build darwin
+#module js
+
+#import "std:os"
+#import "std:path"
+#import "std:strings"
+#import "std:sys/posix"
+#import "wb:base"
+
+@(private = "file") SYSTEM_ZONE_LINK :: "/etc/localtime"
+@(private = "file") SYSTEM_ZONE_DIRECTORY :: "/var/db/timezone/zoneinfo"
+@(private = "file") LEGACY_ZONE_DIRECTORY :: "/usr/share/zoneinfo"
+@(private = "file") LOCALTIME_LINK_CAPACITY :: 1024 // Darwin's MAXPATHLEN, including space for a terminator.
+@(private = "file") UTC_ZONE_NAME :: "UTC"
+
+@(private = "file") local_timezone: Timezone_Rules
+@(private = "file") local_timezone_name: string = UTC_ZONE_NAME
+@(private = "file") local_timezone_prepared: bool
+
+// Capture the zone once, before starting the event loop or any thread that can read it.
+timezone_prepare :: proc() {
+	if local_timezone_prepared do return
+	local_timezone_prepared = true
+	allocator := base.process_allocator()
+
+	override := strings.trim_prefix(os.get_env("TZ", context.temp_allocator), ":")
+	if override != "" {
+		name := override
+		if override[0] == '/' do name = timezone_zone_link_name(override)
+		if timezone_valid_zone_name(name) {
+			directories := []string {SYSTEM_ZONE_DIRECTORY, LEGACY_ZONE_DIRECTORY}
+
+			for directory in directories {
+				file_name := path.join(directory, name, allocator = context.temp_allocator)
+				data      := os.read_entire_file(file_name, context.temp_allocator) or_continue
+				rules     := timezone_tzif(data, allocator) or_continue
+				local_timezone      = rules
+				local_timezone_name = strings.clone(name, allocator) or_else UTC_ZONE_NAME
+				return
+			}
+		}
+
+		continuation, parsed := timezone_posix(override)
+		if parsed {
+			local_timezone.continuation = continuation
+			return
+		}
+	}
+
+	file_name := SYSTEM_ZONE_LINK
+	name      := ""
+	buffer: [LOCALTIME_LINK_CAPACITY]u8
+	length := posix.readlink(SYSTEM_ZONE_LINK, &buffer[0], len(buffer))
+	if length > 0 && length < len(buffer) {
+		target := string(buffer[:length])
+		name    = timezone_zone_link_name(target)
+		// Follow the captured target so a concurrent zone change cannot mix its name and rules.
+		if name != "" do file_name = target
+	}
+
+	data, read_error := os.read_entire_file(file_name, context.temp_allocator)
+	if read_error != .None do return
+	rules, parsed := timezone_tzif(data, allocator)
+	if !parsed do return
+	local_timezone = rules
+
+	if name != "" do local_timezone_name = strings.clone(name, allocator) or_else UTC_ZONE_NAME
+}
+
+@(private)
+timezone_zone_link_name :: proc "contextless" (target: string) -> string {
+	// macOS also uses versioned paths under /var/db/timezone/tz/.
+	if !strings.has_prefix(target, "/var/db/timezone/") && !strings.has_prefix(target, LEGACY_ZONE_DIRECTORY + "/") {
+		return ""
+	}
+	// Take the first zoneinfo boundary: an identifier has no nested zoneinfo directory.
+	_, name, found := strings.cut(target, "/zoneinfo/")
+	if !found || !timezone_valid_zone_name(name) do return ""
+	return name
+}
+
+@(private = "file")
+timezone_valid_zone_name :: proc "contextless" (name: string) -> bool {
+	if name == "" || name[0] == '/' || name[len(name) - 1] == '/' || strings.index_string(name, "//") >= 0 {
+		return false
+	}
+
+	for character in transmute([]u8) name {
+		if !(character >= 'A' && character <= 'Z' || character >= 'a' && character <= 'z' ||
+			character >= '0' && character <= '9' || character == '/' || character == '_' ||
+			character == '-' || character == '+') do return false
+	}
+
+	return true
+}
+
+// Return the IANA identifier captured at startup.
+timezone_name :: proc() -> string {
+	return local_timezone_name
+}
+
+// Return the minutes to add to local time to get UTC at a Unix-millisecond instant.
+timezone_offset :: proc "contextless" (time_ms: f64) -> i32 {
+	return timezone_rule_offset(&local_timezone, time_ms)
+}

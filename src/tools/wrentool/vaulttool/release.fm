@@ -29,8 +29,8 @@ REPOSITORY_URL :: "https://github.com/" + vault_pin.REPOSITORY
 KEY_ENV :: "UPDATE_SIGNING_KEY"
 SUMS_FILE :: "SHA256SUMS.txt"
 PINNED_DIR :: "build/vault/pinned"
-LICENSE_NAME :: "wren-vault-LICENSE.txt"
-SOURCE_NAME :: "wren-vault-SOURCE.txt"
+LICENSE\ _NAME :: "wren-vault-LICENSE.txt"
+SOURCE\  _NAME :: "wren-vault-SOURCE.txt"
 
 ////////////////////////////////
 // prepare, check-release

@@ -79,7 +79,7 @@ Control :: struct {
 	selected_init:  bool,
 	select_settled: bool, // a select: its selectedness setting algorithm ran since what asks for it last happened (values.odin)
 	// files
-	files: collections.Array(File),
+	files: ^File_Selection,
 	// validation
 	custom_error:  string,
 	user_validity: bool, // :user-valid / :user-invalid apply
@@ -89,7 +89,7 @@ Control :: struct {
 	sel_dir:   Direction,
 	undo:      collections.Array(Undo_Step),
 	redo:      collections.Array(Undo_Step),
-	value_at_focus:      string, // change event: the value when the field got the focus
+	value_at\    _focus: string, // change event: the value when the field got the focus
 	changed_since_focus: bool,
 	// form element flags
 	firing_submission:    bool,
@@ -309,9 +309,7 @@ undo_clear :: proc(list: ^collections.Array(Undo_Step)) {
 control_free :: proc(c: ^Control) {
 	memory.free(c.value, context.allocator); memory.free(c.edit, context.allocator); memory.free(c.custom_error, context.allocator); memory.free(c.value_at_focus, context.allocator); memory.free(c.return_value, context.allocator)
 
-	for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
-
-	collections.destroy(&c.files)
+	file_selection_release(c.files)
 	undo_clear(&c.undo); collections.destroy(&c.undo)
 	undo_clear(&c.redo); collections.destroy(&c.redo)
 	entries_destroy(&c.face_value)

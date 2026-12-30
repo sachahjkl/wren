@@ -1,0 +1,14 @@
+#+build linux
+#module browser
+
+#import "std:sys/linux"
+#import "trame:instance"
+
+@(private)
+instance_lock_duplicate :: proc(owner: ^instance.Owner) -> (i32, bool) {
+	descriptor, error := linux.fcntl(owner.lock, linux.F_DUPFD_CLOEXEC, 0)
+	return descriptor, error == .NONE
+}
+
+@(private)
+instance_lock_close :: proc(descriptor: i32) { linux.close(descriptor) }

@@ -1,0 +1,168 @@
+#+build darwin
+#module remote
+
+fmt :: #import "std:format"
+#import "std:hash/blake3"
+#import "std:strings"
+#import "std:sys/darwin"
+
+// Keep the 64-byte digest within sun_path even for the largest uid.
+@(private) RUNTIME_PREFIX :: "/private/tmp/wren-"
+@(private) OWNER_DIRECTORY :: darwin.Mode {.IRUSR, .IWUSR, .IXUSR}
+@(private) OWNER_SOCKET :: darwin.Mode {.IRUSR, .IWUSR}
+@(private) OTHER_ACCESS :: darwin.Mode {.IRGRP, .IWGRP, .IXGRP, .IROTH, .IWOTH, .IXOTH}
+@(private) SOCKET_FILE_TYPE :: u16(0o140000) // XNU sys/stat.h: S_IFSOCK.
+@(private) INVALID_DESCRIPTOR :: i32(-1)
+@(private) DEFAULT_PROTOCOL :: i32(0) // AF_UNIX uses its default protocol.
+@(private) LEASE_OFFSET :: i64(0) // Store one complete file identity at the start of the lease.
+@(private) SINGLE_LINK :: u16(1) // A lease must not alias another channel through a hard link.
+
+@(private)
+Socket_Identity :: struct {
+	inode:      u64,
+	device:     i32,
+	generation: u32,
+	birth:      darwin.Timespec,
+}
+
+darwin_runtime_dir :: proc() -> string { return fmt.temp("{}{}", RUNTIME_PREFIX, darwin.geteuid()) }
+
+darwin_socket_path :: proc(directory, name: string, allocator: Allocator = context.temp_allocator) -> string {
+	if directory == "" || !valid_name(name) do return ""
+	digest := blake3.hash(transmute([]byte) name)
+	leaf   := blake3.digest_hex(digest)
+	return strings.concatenate([]string {directory, "/", string(leaf[:]), ".sock"}, allocator) or_else ""
+}
+
+pipe_path :: proc(name: string, allocator: Allocator = context.temp_allocator) -> string {
+	return darwin_socket_path(darwin_runtime_dir(), name, allocator)
+}
+
+@(private)
+private_directory :: proc(status: darwin.File_Status) -> bool {
+	return darwin.S_ISDIR(status.st_mode) && status.st_uid == darwin.geteuid() &&
+	status.st_mode & OTHER_ACCESS == {}
+}
+
+darwin_socket_directory_safe :: proc(directory: string) -> bool {
+	path := strings.clone_to_cstring(directory, context.temp_allocator) or_else nil
+	if path == nil do return false
+	status: darwin.File_Status
+	return darwin.lstat(path, &status) == 0 && private_directory(status)
+}
+
+@(private)
+lock_socket_directory :: proc(directory: string, create: bool) -> i32 {
+	path := strings.clone_to_cstring(directory, context.temp_allocator) or_else nil
+	if path == nil do return INVALID_DESCRIPTOR
+	if create do darwin.mkdir(path, transmute(u16) OWNER_DIRECTORY)
+	if !darwin_socket_directory_safe(directory) do return INVALID_DESCRIPTOR
+	descriptor := darwin.open(path, darwin.O_RDONLY | darwin.O_DIRECTORY | darwin.O_CLOEXEC | darwin.O_NOFOLLOW_ANY)
+	if descriptor < 0 do return INVALID_DESCRIPTOR
+	status: darwin.File_Status
+	if darwin.fstat(descriptor, &status) == 0 && private_directory(status) &&
+	darwin.flock(descriptor, darwin.LOCK_EX | darwin.LOCK_NB) == 0 do return descriptor
+	darwin.close(descriptor)
+	return INVALID_DESCRIPTOR
+}
+
+darwin_socket_is_owner :: proc(descriptor: i32) -> bool {
+	user, group: u32
+	return darwin.getpeereid(descriptor, &user, &group) == 0 && user == darwin.geteuid()
+}
+
+@(private)
+prepare_socket :: proc(descriptor: i32) -> bool {
+	enable: i32 = 1 // SO_NOSIGPIPE is a C integer boolean.
+	flags      := darwin.fcntl(descriptor, darwin.F_GETFL)
+	return flags >= 0 &&
+	darwin.fcntl(descriptor, darwin.F_SETFL, flags | darwin.O_NONBLOCK) == 0 &&
+	darwin.fcntl(descriptor, darwin.F_SETFD, darwin.FD_CLOEXEC) == 0 &&
+	darwin.setsockopt(descriptor, darwin.SOL_SOCKET, darwin.SO_NOSIGPIPE, &enable, size_of(i32)) == 0
+}
+
+darwin_open_socket :: proc() -> i32 {
+	descriptor := darwin.socket(darwin.AF_UNIX, darwin.SOCK_STREAM, DEFAULT_PROTOCOL)
+	if descriptor < 0 do return INVALID_DESCRIPTOR
+	if prepare_socket(descriptor) do return descriptor
+	darwin.close(descriptor)
+	return INVALID_DESCRIPTOR
+}
+
+@(private)
+owned_socket :: proc(status: darwin.File_Status) -> bool {
+	return darwin.file_type(status.st_mode) == SOCKET_FILE_TYPE && status.st_uid == darwin.geteuid()
+}
+
+@(private)
+remove_own_socket :: proc(path: cstring, original: darwin.File_Status) -> bool {
+	current: darwin.File_Status
+	return owned_socket(original) && darwin.lstat(path, &current) == 0 && owned_socket(current) &&
+	current.st_dev == original.st_dev && current.st_ino == original.st_ino &&
+	current.st_gen == original.st_gen && current.st_birthtimespec == original.st_birthtimespec &&
+	darwin.unlink(path) == 0
+}
+
+@(private)
+socket_identity :: proc(status: darwin.File_Status) -> Socket_Identity {
+	return {inode = status.st_ino, device = status.st_dev, generation = status.st_gen, birth = status.st_birthtimespec}
+}
+
+@(private)
+lease_path :: proc(path: string) -> cstring {
+	text := strings.concatenate([]string {path, ".lock"}, context.temp_allocator) or_else ""
+	if text == "" do return nil
+	return strings.clone_to_cstring(text, context.temp_allocator) or_else nil
+}
+
+// Hold the directory lock so no other process can open a lease while we remove it.
+@(private)
+open_lease :: proc(path: cstring, create: bool) -> (descriptor: i32, created: bool) {
+	if path == nil do return INVALID_DESCRIPTOR, false
+	flags     := darwin.O_RDWR | darwin.O_CLOEXEC | darwin.O_NONBLOCK | darwin.O_NOFOLLOW_ANY
+	descriptor = INVALID_DESCRIPTOR
+	if create {
+		descriptor = darwin.open(path, flags | darwin.O_CREAT | darwin.O_EXCL, i32(transmute(u16) OWNER_SOCKET))
+		created    = descriptor >= 0
+		if !created && darwin.__error()^ != darwin.EEXIST do return INVALID_DESCRIPTOR, false
+	}
+	if descriptor < 0 do descriptor = darwin.open(path, flags)
+	if descriptor < 0 do return INVALID_DESCRIPTOR, false
+	status: darwin.File_Status
+	if darwin.fstat(descriptor, &status) == 0 && darwin.S_ISREG(status.st_mode) &&
+	status.st_uid == darwin.geteuid() && status.st_mode & OTHER_ACCESS == {} && status.st_nlink == SINGLE_LINK &&
+	darwin.flock(descriptor, darwin.LOCK_EX | darwin.LOCK_NB) == 0 do return descriptor, created
+	darwin.close(descriptor)
+	if created do darwin.unlink(path)
+	return INVALID_DESCRIPTOR, false
+}
+
+@(private)
+record_socket :: proc(lease: i32, entry: darwin.File_Status) -> bool {
+	identity := socket_identity(entry)
+	return darwin.pwrite(lease, &identity, size_of(Socket_Identity), LEASE_OFFSET) == size_of(Socket_Identity)
+}
+
+// Both locks are held. Remove only a known endpoint whose owner released the lease.
+@(private)
+clear_stale_socket :: proc(path: cstring, lease: i32) -> bool {
+	status: darwin.File_Status
+	if darwin.lstat(path, &status) != 0 do return darwin.__error()^ == darwin.ENOENT
+	if !owned_socket(status) do return false
+	identity: Socket_Identity
+	return darwin.pread(lease, &identity, size_of(Socket_Identity), LEASE_OFFSET) == size_of(Socket_Identity) &&
+	identity == socket_identity(status) && remove_own_socket(path, status)
+}
+
+darwin_forget_socket :: proc(directory, name: string) {
+	path    := darwin_socket_path(directory, name)
+	address := darwin.unix_socket_address(path) or { return }
+	lock    := lock_socket_directory(directory, false)
+	if lock < 0 do return
+	defer darwin.close(lock)
+	lock_path := lease_path(path)
+	lease, _  := open_lease(lock_path, false)
+	if lease < 0 do return
+	defer darwin.close(lease)
+	if clear_stale_socket(cstring(&address.sun_path[0]), lease) do darwin.unlink(lock_path)
+}

@@ -15,9 +15,9 @@ fmt :: #import "std:format"
 tk_site :: #import "trame:site"
 #import "std:collections"
 
-DOCS_DIR :: "docs"
-OUT_DIR :: "site/docs"
-SITE_DIR :: "site"
+DOCS\ _DIR :: "docs"
+OUT\  _DIR :: "site/docs"
+SITE\ _DIR :: "site"
 REPO_URL :: "https://github.com/sachahjkl/wren"
 REPO_BRANCH :: "master"
 SITE_URL :: "https://wren.froment.software/" // where site/ is published (GitHub Pages, on the domain wren.froment.software)

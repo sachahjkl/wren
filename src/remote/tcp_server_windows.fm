@@ -107,7 +107,7 @@ Tcp_Server :: struct {
 	user:      rawptr,
 	listener:  win.SOCKET,
 	accept_ev: WSAEVENT,
-	stop_ev:   win.HANDLE, // the accept and client threads wake on it and end
+	stop\ _ev: win.HANDLE, // the accept and client threads wake on it and end
 	port:      int,
 	next_id:   u64,
 	active:    int, // clients with a thread (atomic)

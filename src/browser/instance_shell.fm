@@ -1,40 +1,23 @@
 #module browser
 
-// One Wren per profile (toolkit:instance, the single-instance mechanism): the shell side, and Wren's own message codec.
-//
-//   * At the start, before anything costly (the window, the renderer, the network): the first Wren of a profile and a channel
-//     takes the name; a second one hands its addresses (the paths it was given are turned into addresses by the command
-//     line's own rules), `--setup` and the request to come forward to the first, and ends with exit code 0.
-//   * The first one opens one tab per address, restores its window if it is minimized and takes the foreground (the second
-//     one allowed it). With nothing to open the window just comes forward.
-//   * Only the same executable takes the hand-over (the identity is the executable path): a different copy of Wren (an update
-//     just downloaded, another folder) opens its own window as it always did, so that Setup can replace the installed copy
-//     while it runs.
-//   * A first one that does not answer within three seconds (a page keeps it busy, it is hung) does not hold the second one: that
-//     one opens its own window and says so (the console of its first tab, and a notice).
-//   * `--new-window` (or `--no-single-instance`) on the command line, browser.single_instance off, WREN_SINGLE_INSTANCE=off in
-//     the environment (src/e2e sets it for every test that starts the browser), and a profile that is not kept
-//     (browser.profile.persist off: it shares its folder with the user's) all skip it. WREN_SINGLE_INSTANCE=on turns it on
-//     for a run of a script that checks it.
-//
-// The mechanism (named mutex and a message-only window on Windows, a lock file and a Unix socket on POSIX) is the toolkit's,
-// platform-neutral; the message (exe / setup / addresses) is Wren's and travels as the opaque bytes `encode_message` writes.
-//
-// Nothing runs per frame: the first one's window only wakes when a second start sends it something.
-
+#import "base:target"
 #import "wb:base"
-#import "std:os"
+#import "wb:host"
 #import "std:strings"
 #import "trame:instance"
 #import "trame:platform"
 config :: #import "trame:config"
 process :: #import "trame:process"
-#import "wb:host"
-#import "std:collections"
 #import "std:memory"
 
-// How long a starting instance waits on the one that owns the profile.
-INSTANCE_ACQUIRE_WAIT_MS :: 3000
+// Give the listener time to respond to installer queries.
+INSTANCE_QUERY_WAIT_MS :: 3000
+
+// Trame interprets a negative wait as one attempt, even before admission or during shutdown.
+@(private) INSTANCE_LAUNCH_ONCE :: -1
+
+// Bound the number of tabs one request can add, including when draining before the final save.
+@(private) INSTANCE_ADDRESS_LIMIT :: 64
 
 INSTANCE_PREFS := [1]config.Def {
 	{name = "browser.single_instance", kind = .Bool, default = {b = true},
@@ -50,61 +33,90 @@ Instance_Message :: struct {
 	token:     string, // the activation token the launcher gave the second start (Wayland; "": none)
 }
 
-// The bytes of a message: lines "v1", "setup=0|1", then "addr=<address>" for each (an address with a line break in it is
-// dropped: it cannot be one). The executable path is the identity, handled by the toolkit, not part of this.
-@(private = "file")
-encode_message :: proc(m: Instance_Message, allocator: Allocator = context.temp_allocator) -> []byte {
-	sb  := strings.builder_make(0, allocator)
-	_, _ = strings.builder_write_string(&sb, "v1\n")
-	_, _ = strings.builder_write_string(&sb, m.setup ?"setup=1\n": "setup=0\n")
-	if m.token != "" && !strings.contains_any(m.token, "\r\n\x00") { _, _ = strings.builder_write_string(&sb, "token="); _, _ = strings.builder_write_string(&sb, m.token); _, _ = strings.builder_write_string(&sb, "\n") }
+// Reject a launch that cannot fit before contacting an owner.
+@(private)
+encode_message :: proc(m: Instance_Message, identity: string, allocator: Allocator = context.temp_allocator) -> ([]byte, string) {
+	header := "v1\nsetup=1\n" if m.setup else "v1\nsetup=0\n"
+	token  := m.token
+	if strings.contains_any(token, "\r\n\x00") { token = "" }
+	length    := len(header)
+	remaining := instance.ENVELOPE_MAX - size_of(u32) - len(identity) - length
+	if token != "" { remaining -= len("token=\n") + len(token) }
+	if remaining < 0 do return nil, "The single-instance launch is too large."
+	count := 0
 
-	for a in m.addresses {
-		if a == "" || strings.contains_any(a, "\r\n\x00") do continue
-		_, _ = strings.builder_write_string(&sb, "addr="); _, _ = strings.builder_write_string(&sb, a); _, _ = strings.builder_write_string(&sb, "\n")
+	for address in m.addresses {
+		if address == "" do continue
+		count += 1
+		if count > INSTANCE_ADDRESS_LIMIT do return nil, "Too many addresses for a single-instance launch."
+		remaining -= len("addr=\n") + len(address)
+		if remaining < 0 do return nil, "The single-instance launch is too large."
+		if strings.contains_any(address, "\r\n\x00") do return nil, "An address cannot be sent to the running Wren."
 	}
 
-	return transmute([]byte) strings.to_string(&sb)
+	length  = instance.ENVELOPE_MAX - size_of(u32) - len(identity) - remaining
+	data   := memory.make_slice(byte, length, allocator) or { return nil, "Cannot allocate the single-instance launch." }
+	offset := copy(data, transmute([]byte) header)
+	if token != "" {
+		offset      += copy(data[offset:], transmute([]byte) string("token="))
+		offset      += copy(data[offset:], transmute([]byte) token)
+		data[offset] = '\n'
+		offset      += 1
+	}
+
+	for address in m.addresses {
+		if address == "" do continue
+		offset      += copy(data[offset:], transmute([]byte) string("addr="))
+		offset      += copy(data[offset:], transmute([]byte) address)
+		data[offset] = '\n'
+		offset      += 1
+	}
+
+	return data, ""
 }
 
 // The message those bytes carry (the strings point into `data`; the addresses slice is in `allocator`). ok = false for
 // anything that is not a message of this version.
-@(private = "file")
+@(private)
 decode_message :: proc(data: []byte, allocator: Allocator = context.temp_allocator) -> (m: Instance_Message, ok: bool) {
-	text  := string(data)
-	lines := (strings.split_lines(text, context.temp_allocator) or_else nil)
-	if len(lines) == 0 || lines[0] != "v1" do return {}, false
-	addresses := collections.array_make(string, 0, allocator)
-
-	for l in lines[1:] {
-		switch {
-		case l == "setup=1": m.setup = true
-		case l == "setup=0":
-		case strings.has_prefix(l, "addr="): _ = collections.append(&addresses, l[len("addr="):])
-		case strings.has_prefix(l, "token="): m.token = l[len("token="):]
-		case l == "":
-		case: return {}, false
-		}
+	text := string(data)
+	switch {
+	case strings.has_prefix(text, "v1\nsetup=1\n"): m.setup = true
+	case strings.has_prefix(text, "v1\nsetup=0\n"):
+	case: return {}, false
+	}
+	text = text[len("v1\nsetup=0\n"):]
+	if strings.contains_any(text, "\r\x00") do return {}, false
+	if strings.has_prefix(text, "token=") {
+		token, rest, complete := strings.cut_byte(text[len("token="):], '\n')
+		if !complete || token == "" do return {}, false
+		m.token, text = token, rest
 	}
 
-	m.addresses = collections.to_slice(&addresses)
+	addresses: [INSTANCE_ADDRESS_LIMIT]string
+	count := 0
+
+	for text != "" {
+		if count == INSTANCE_ADDRESS_LIMIT || !strings.has_prefix(text, "addr=") do return {}, false
+		address, rest, complete := strings.cut_byte(text[len("addr="):], '\n')
+		if !complete || address == "" do return {}, false
+		addresses[count], text = address, rest
+		count += 1
+	}
+
+	if count > 0 {
+		m.addresses = memory.make_slice(string, count, allocator) or { return {}, false }
+		copy(m.addresses, addresses[:count])
+	}
 	return m, true
 }
 
-@(private = "file")
-Instance_State :: struct {
-	owner:        instance.Owner,
-	mine:         bool, // this process owns the profile
-	warning:      string, // the owner did not answer (a static text): said once the interface exists
-	warn_pending: bool,
-	accepted:     collections.Array(^Instance_Open), // the second starts told that it is done, not opened yet: instance_end opens what the loop did not
-	asked:        string, // the profile's instance name that --status and --quit ask (instance_running, instance_quit); permanent memory
-}
+@(private = "file") instance_asked: string
 
 // The install's questions to the Wren that runs on this profile (setup.Setup_Options.running and quit: --status, --quit),
 // with the messages every program's instance takes (instance.MESSAGE_PING, MESSAGE_QUIT). `app` names the profile.
 instance_ask_of :: proc(app: ^App) {
-	inst.asked = (strings.clone(instance_name(app), base.permanent_allocator()) or_else "")
+	instance_asked = (strings.clone(instance_name(app.profile_dir), base.permanent_allocator()) or_else "")
 }
 
 instance_running :: proc() -> bool { return instance_ask(instance.MESSAGE_PING) }
@@ -113,12 +125,25 @@ instance_quit :: proc() -> bool { return instance_ask(instance.MESSAGE_QUIT) }
 
 @(private = "file")
 instance_ask :: proc(message: string) -> bool {
-	if inst.asked == "" do return false
-	o := instance.Instance_Options {name = inst.asked, identity = process.executable_path(), wait_ms = INSTANCE_ACQUIRE_WAIT_MS}
-	return instance.send(o, transmute([]u8) message) == .Forwarded
+	if instance_asked == "" do return false
+	#if target.OS == .Darwin {
+		Query :: struct { name, message: string, sent: bool }
+		query := Query {name = instance_asked, .message}
+		// The command-line installer asks before creating the browser loop.
+		return host.thread_call(proc(data: rawptr) {
+				query     := (^Query)(data)
+				query.sent = instance_send_query(query.name, query.message)
+			}, &query, "wren-instance-query") && query.sent
+	} else {
+		return instance_send_query(instance_asked, message)
+	}
 }
 
-@(private = "file") inst: Instance_State
+@(private = "file")
+instance_send_query :: proc(name, message: string) -> bool {
+	options := instance.Instance_Options {.name, identity = process.executable_path(), wait_ms = INSTANCE_QUERY_WAIT_MS}
+	return instance.send(options, transmute([]u8) message) == .Forwarded
+}
 
 // Does this start take part? `env` is WREN_SINGLE_INSTANCE ("" when unset). `driven`: a window with a channel or none shown is its own, unless the
 // environment says otherwise.
@@ -134,143 +159,15 @@ instance_wanted :: proc(pref, new_window, driven: bool, env: string, persisted: 
 }
 
 // The single-instance name of this profile and channel: the same name the previous releases used ("Wren.<channel>.<hash>").
-@(private = "file")
-instance_name :: proc(app: ^App) -> string {
-	prefix := (strings.concatenate([]string {"Wren.", channel_name()}, context.temp_allocator) or_else "")
-	return instance.key(prefix, app.profile_dir)
+@(private)
+instance_name :: proc(profile_folder: string) -> string {
+	prefix := strings.concatenate([]string { "Wren.", channel_name() }, context.temp_allocator) or { return "" }
+	return instance.key(prefix, profile_folder)
 }
 
-// Before the window exists. May end the process (exit code 0) when the first Wren took the hand-over.
-instance_early :: proc(app: ^App, rest: []string, setup, new_window, driven: bool) {
-	env, _ := os.lookup_env("WREN_SINGLE_INSTANCE", context.temp_allocator)
-	if !instance_wanted(app.cfg.single_instance, new_window, driven, env, app.cfg.persist_profile) { return }
-	exe       := process.executable_path()
-	addresses := collections.array_make(string, 0, context.temp_allocator)
-
-	for a in rest { if s := command_line_address(a); s != "" { _ = collections.append(&addresses, s) } }
-
-	// (the launcher's activation token: the first Wren comes forward with it, which a compositor honours)
-	message        := encode_message({.setup, addresses = collections.to_slice(&addresses), token = platform.activation_token_from_env(context.temp_allocator)})
-	outcome, owner := instance.acquire({name = instance_name(app), identity = exe, wait_ms = INSTANCE_ACQUIRE_WAIT_MS}, message)
-	switch outcome {
-	case .Forwarded: program_log_flush(); os.exit(0) // (program_log.odin: what this start logged is in the file)
-	case .First: inst.owner, inst.mine = owner, true
-	case .Other_Instance: // another executable owns the profile: this one opens its own window
-	case .Unresponsive:
-		inst.warning      = "Another Wren window of this profile did not answer (it is busy or stuck): this one opens separately, so the two share one profile."
-		inst.warn_pending = true
-	}
-}
-
-// Whether this process holds the profile's single instance: no other Wren of the same executable runs on the profile, so
-// what the last run left in it (crash_recovery.odin's marker) is not a running Wren's.
-instance_owns_profile :: proc() -> bool { return inst.mine }
-
-// Once the event loop exists: the window that takes the second starts' messages.
-instance_begin :: proc(app: ^App) {
-	if inst.mine && !instance.owner_start(&inst.owner, instance_handler, app) {
-		inst.mine = false // (no window: later starts will think this one stuck and open their own)
-		instance.owner_stop(&inst.owner)
-	}
-}
-
-// When the loop ends: later starts are told to wait (the window goes, the profile is still this one's until the end of main,
-// when the profile has been written: instance_release).
-instance_end :: proc(app: ^App) {
-	if inst.mine { instance.owner_closing(&inst.owner) }
-	instance_open_accepted(app, true) // (no message comes any more: what was accepted goes into the session, its sender has ended)
-}
-
-// The very end: the profile is free.
-instance_release :: proc() {
-	if inst.mine { instance.owner_stop(&inst.owner); inst.mine = false }
-	collections.destroy(&inst.accepted)
-	inst.accepted = nil
-}
-
-// The notice of an owner that did not answer, once the interface exists (build_ui).
-instance_frame :: proc(app: ^App) {
-	if !inst.warn_pending do return
-	inst.warn_pending = false
-	announce(app, .Warn, inst.warning)
-	if t := current_tab(app); t != nil { tab_log(t, .Warn, inst.warning) }
-}
-
-@(private = "file")
-Instance_Open :: struct {
-	app:       ^App,
-	addresses: collections.Array(string),
-	setup:     bool,
-	token:     string, // owned
-}
-
-// Inside the window's message (the sender waits): decode Wren's message, take a copy and leave the work to the loop.
-@(private = "file")
-instance_handler :: proc(user: rawptr, message: []byte) {
-	app := (^App)(user) // (instance_begin: the App whose window takes the addresses)
-	switch string(message) {
-	case instance.MESSAGE_PING: return // (the answer alone says that Wren runs: --status)
-	case instance.MESSAGE_QUIT:
-		// (an installer's --quit: Wren ends as its last window closing does, its session saved, on the loop's next turn)
-		host.post(&app.loop, proc(data: rawptr) {
-				app         := (^App)(data)
-				app.quitting = true
-				platform.request_close(active_window(app).win)
-			}, app)
-		return
-	}
-	m, ok := decode_message(message)
-	if !ok do return
-	instance_accept(app, m)
-}
-
-// A copy of the message, for the loop's next turn (or instance_end's, when that turn never comes).
-instance_accept :: proc(app: ^App, m: Instance_Message) {
-	d := (memory.new(Instance_Open, context.allocator) or_else nil)
-	d.app, d.setup, d.token = app, m.setup, (strings.clone(m.token, context.allocator) or_else "")
-
-	for a, i in m.addresses {
-		if i >= 64 do break // (a message from a program that means harm is not a way to open a thousand tabs)
-		_ = collections.append(&d.addresses, (strings.clone(a, context.allocator) or_else ""))
-	}
-
-	_ = collections.append(&inst.accepted, d)
-	host.post(&app.loop, proc(data: rawptr) { instance_open_accepted((^App)(data), false) }, app)
-}
-
-@(private = "file")
-instance_open_accepted :: proc(_: ^App, closing: bool) {
-	for d in collections.to_slice(&inst.accepted) { instance_open(d, closing) }
-
-	collections.clear(&inst.accepted)
-}
-
-@(private = "file")
-instance_open :: proc(d: ^Instance_Open, closing: bool) {
-	defer {
-		for a in collections.to_slice(&d.addresses) { memory.free(a, context.allocator) }
-
-		collections.destroy(&d.addresses)
-		memory.free(d.token, context.allocator)
-		memory.free(d, context.allocator)
-	}
-	app   := d.app
-	wnd   := active_window(app)
-	first := -1
-
-	for a in collections.to_slice(&d.addresses) {
-		tab_open(app, a, origin = .User)
-		if first < 0 { first = wnd.current }
-	}
-
-	// the first of the new tabs is shown (the others wait, as with files dropped on the window)
-	if first >= 0 && first < wnd.tabs.count {
-		wnd.current = first
-	}
-	if closing do return // (nothing comes forward: the window is going)
-	if d.setup { setup_open(app) }
-	// up with the keyboard: Windows through the instance's handover (the foreground right it was given), elsewhere the
-	// system's request (Wayland: xdg-activation, with the last input's serial)
-	window_native_raise_handed(active_window(app).win, d.token) // remote_window_*.odin
+@(private)
+instance_finish_launch :: proc(app: ^App, setup: bool, token: string) {
+	if setup { setup_open(app) }
+	window_native_raise_handed(active_window(app).win, token)
 	window_invalidate(active_window(app), .Chrome)
 }

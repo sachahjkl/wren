@@ -252,7 +252,7 @@ cose_to_spki :: proc(key: Cose_Key, allocator: Allocator = context.allocator) ->
 Attestation_Facts :: struct {
 	auth_data:      []byte,
 	algorithm:      i64,
-	public_key:     []byte,
+	public\   _key: []byte,
 	has_public_key: bool,
 }
 

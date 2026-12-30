@@ -38,7 +38,7 @@ set_gpu_device :: proc(device: rawptr) {
 	}
 	mgr: ^IMFDXGIDeviceManager
 	if !hr_ok(MFCreateDXGIDeviceManager(&gpu_token, &mgr)) do return
-	if !hr_ok(mgr.ResetDevice(mgr, (^IUnknown)(gpu_device), gpu_token)) { com_release(mgr); return }
+	if !hr_ok(mgr.ResetDevice(mgr, gpu_device, gpu_token)) { com_release(mgr); return }
 	gpu_manager = mgr
 }
 

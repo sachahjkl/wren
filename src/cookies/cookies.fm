@@ -12,18 +12,18 @@
 Same_Site :: enum u8 { Unspecified, None, Lax, Strict }
 
 Cookie :: struct {
-	name:        string,
-	value:       string,
-	domain:      string, // lower case, no leading dot
-	path:        string,
-	expires_ms:  i64, // unix ms; 0 = session cookie
-	created_ms:  i64,
-	accessed_ms: i64,
-	host_only:   bool,
-	secure:      bool,
-	http_only:   bool,
-	same_site:   Same_Site,
-	partition:   string, // the top-level site it was set under in a third-party context ("": first-party, unpartitioned)
+	name:   string,
+	value:  string,
+	domain: string, // lower case, no leading dot
+	path:   string,
+	expires\  _ms: i64, // unix ms; 0 = session cookie
+	created\  _ms: i64,
+	accessed\ _ms: i64,
+	host_only:     bool,
+	secure:        bool,
+	http_only:     bool,
+	same_site:     Same_Site,
+	partition:     string, // the top-level site it was set under in a third-party context ("": first-party, unpartitioned)
 	// the registrable domain of `domain` (or `domain` itself: localhost, IPs), the key of the per-site limit; a suffix
 	// of `domain`, so it shares its memory and is computed once, not at every eviction (a PSL lookup each)
 	site: string,
@@ -231,7 +231,7 @@ path_match :: proc(request_path, cookie_path: string) -> bool {
 Parsed :: struct {
 	cookie:      Cookie, // strings are slices of the header (cloned when stored)
 	domain_attr: string,
-	path_attr:   string,
+	path\ _attr: string,
 	has_domain:  bool,
 	has_path:    bool,
 	max_age_set: bool,

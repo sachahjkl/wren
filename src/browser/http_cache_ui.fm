@@ -43,7 +43,11 @@ http_cache_apply :: proc(app: ^App) {
 }
 
 http_cache_stop :: proc(app: ^App) {
-	httpcache.destroy(app.profile.cache)
+	cache := app.profile.cache
+	if cache == nil do return
+	browser_shutdown_work("HTTP cache", proc(data: rawptr) {
+			httpcache.destroy((^httpcache.Cache)(data))
+		}, cache, app.cfg.shutdown_force_ms)
 	app.profile.cache = nil
 }
 

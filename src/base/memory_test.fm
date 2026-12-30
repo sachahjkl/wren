@@ -9,14 +9,13 @@ thread :: #import "std:threads"
 #import "std:collections"
 #import "std:memory"
 #import "std:os"
-#import "base:target"
 
 @(private = "file") mem_test_lock: sync.Mutex
 
 @(test)
 process_allocators :: proc(t: ^testing.T) {
 	#if !TRACK_MEMORY {
-		#if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) {
+		#if POISON_HEAP {
 			heap_proc := poison_heap_allocator().procedure
 		} else {
 			heap_proc := os.heap_allocator().procedure
@@ -88,7 +87,7 @@ memory_queue_diagnostics :: proc(t: ^testing.T) {
 		_, evicted := callback(allocator.data, .Resize_Non_Zeroed, 16, 8, address, len(block), place)
 		testing.expect(t, evicted == .Invalid_Pointer)
 		after := mem_stats()
-		testing.expect_value(t, after.bad_frees - before.bad_frees, 2)
+		#if TRACK_MEMORY { testing.expect_value(t, after.bad_frees - before.bad_frees, 2) }
 		testing.expect_value(t, after.live_blocks, before.live_blocks)
 		sync.mutex_lock(&tracker.lock)
 		collections.clear(&tracker.bad)

@@ -1,0 +1,109 @@
+#module wrentool
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "trame:cli"
+#import "wb:tools/tooling"
+#import "wb:tools/wrentool/builder"
+#import "wb:tools/wrentool/darwintests"
+#import "wb:tools/wrentool/demos"
+#import "wb:tools/wrentool/deps"
+toolbox :: #import "trame:toolbox"
+
+// Skip fat LTO when building the native prerequisites.
+@(private)
+DARWIN_NATIVE_PROFILE :: "quick"
+
+@(private)
+DARWIN_DEMOS_FOLDER :: "build/darwin-resources/demos"
+
+@(private)
+main :: proc() {
+	project := toolbox.Project {
+		name        = "wrentool",
+		src         = "src/tools/wrentool",
+		program     = "build/wrentool",
+		toolkit     = os.get_env("WREN_TOOLKIT", context.temp_allocator),
+		collections = {{"wb", "src"}},
+		version_file = "src/browser/about.fm",
+		version_line = "APP_VERSION :: ",
+		// The tool does not call any of Wren's or Trame's Rust procedures.
+		native_carried = true,
+		systems        = {.Darwin},
+	}
+	commands := []toolbox.Command {
+		{name = "build", usage = "<tool | lexbor | native | js [-out:<folder>] | demos | browser | release | e2e | tests>: build for Apple Silicon", checked = true, positionals = 1, flags = {"out:"}, run_with = build_tool, user = &project},
+		{name = "test", usage = "<darwin>: run the selected Apple Silicon unit tests", checked = true, positionals = 1, run = test_tool},
+		{name = "check-darwin", usage = "check the wrentool package for Apple Silicon", checked = true, run_with = check_tool, user = &project},
+		toolbox.finder_command("Wren", prepare_finder, validate_finder, cold_args = {"--profile", "{profile}"}),
+		{name = "--version", usage = "print the Wren source version", checked = true, run_with = print_version, user = &project},
+	}
+	toolbox.tool_main(project.name, commands, project.version_file)
+}
+
+@(private)
+build_tool :: proc(args: []string, user: rawptr) -> cli.Exit {
+	build := toolbox.plain_args(args)[0]
+	if build != "js" && toolbox.has_flag(args, "out") {
+		_ = os.write_standard_error("wrentool build: -out belongs to 'build js'\n")
+		return .Usage
+	}
+	switch build {
+	case "tool":
+		project := cast(^toolbox.Project) user
+		return toolbox.ended(toolbox.program_build({project = project^, fresh = true}))
+	case "lexbor":
+		return toolbox.ended(deps.build_lexbor({}))
+	case "native":
+		return toolbox.ended(deps.build_native({profile = DARWIN_NATIVE_PROFILE}))
+	case "js":
+		out := toolbox.flag_value(args, "out")
+		if out == "" && toolbox.has_flag(args, "out") {
+			_ = os.write_standard_error("wrentool build js: -out needs a folder\n")
+			return .Usage
+		}
+		extra := os.get_env("WREN_ODIN_FLAGS", context.temp_allocator)
+		flags := (strings.split(extra, ";", context.temp_allocator) or_else nil) if extra != "" else nil
+		return toolbox.ended(tooling.build_js_engine({.out, odin_flags = flags}))
+	case "demos":
+		return toolbox.ended(demos.stage(DARWIN_DEMOS_FOLDER))
+	case "browser":
+		return toolbox.ended(builder.build_prepared_darwin(.Browser))
+	case "release":
+		return toolbox.ended(builder.build_prepared_darwin(.Release))
+	case "e2e":
+		return toolbox.ended(builder.build_prepared_darwin(.E2e))
+	case "tests":
+		return toolbox.ended(builder.build_prepared_darwin(.Tests))
+	case:
+		_ = os.write_standard_error("wrentool build: use 'tool', 'lexbor', 'native', 'js', 'demos', 'browser', 'release', 'e2e' or 'tests' on macOS\n")
+		return .Usage
+	}
+}
+
+@(private)
+test_tool :: proc(args: []string) -> cli.Exit {
+	if toolbox.plain_args(args)[0] != "darwin" {
+		_ = os.write_standard_error("wrentool test: use 'darwin'\n")
+		return .Usage
+	}
+	return toolbox.ended(darwintests.run())
+}
+
+@(private)
+check_tool :: proc(_: []string, user: rawptr) -> cli.Exit {
+	project := cast(^toolbox.Project) user
+	return toolbox.ended(toolbox.check_darwin(project^))
+}
+
+@(private)
+print_version :: proc(_: []string, user: rawptr) -> cli.Exit {
+	project := cast(^toolbox.Project) user
+	version := toolbox.project_version(project^)
+	if version == "" {
+		_ = os.write_standard_error(fmt.temp("wrentool: no Wren version in {}\n", project.version_file))
+		return .Failed
+	}
+	return toolbox.ended(os.write_standard_output(fmt.temp("Wren {}\n", version)))
+}

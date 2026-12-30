@@ -1,0 +1,194 @@
+#+build darwin
+#module api
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "std:temporal"
+#import "std:testing"
+#import "std:threads"
+
+@(private = "file") PROCESS_TEST_TIMEOUT_MS :: 10_000
+@(private = "file") SHELL :: "/bin/sh"
+// Keep the fixture alive during identity checks, with an independent limit if the test fails.
+@(private = "file") LIVE_CHILD :: ["/bin/sleep", "30"]
+
+@(private = "file")
+clean_up_child :: proc(child: ^Process) {
+	process_kill(child)
+	_ = process_wait(child, PROCESS_TEST_TIMEOUT_MS)
+	process_release(child)
+}
+
+@(test)
+darwin_child_identity_and_observed_exit :: proc(t: ^testing.T) {
+	child, pid, failure := process_start(LIVE_CHILD[:])
+	testing.expect_value(t, failure, "")
+	if failure != "" do return
+	defer clean_up_child(&child)
+
+	identity, read := identity_of(&child)
+	testing.expect(t, read && identity.created > 0 && identity.image != "")
+	watch, opened := process_open(pid)
+	testing.expect(t, opened)
+	if !opened do return
+	defer process_release(&watch)
+	observed, readable := identity_of(&watch)
+	testing.expect(t, readable && same_process(identity, observed))
+	testing.expect(t, !same_process({}, {}))
+	testing.expect(t, !same_process(identity, {created = identity.created + 1, image = identity.image}))
+	testing.expect(t, !same_process(identity, {created = identity.created, image = SHELL}))
+
+	testing.expect(t, !process_wait(&watch, 0), "the exit watch can poll a live child")
+	testing.expect(t, !process_wait(&child, 0), "polling the child does not collect a live child")
+	process_kill(&watch)
+	testing.expect_value(t, last_failure().message, "cannot signal a process opened for observation")
+	testing.expect(t, process_alive(&child))
+	process_kill(&child)
+	testing.expect(t, process_wait(&watch, PROCESS_TEST_TIMEOUT_MS), "the watch delivers the child's exit")
+	testing.expect(t, process_wait(&watch, 0), "the watch remembers its exit event")
+	testing.expect_value(t, process_exit_code(&watch), PROCESS_EXIT_UNKNOWN)
+	testing.expect(t, process_wait(&child, PROCESS_TEST_TIMEOUT_MS), "the owner collects the exit")
+	testing.expect_value(t, process_exit_code(&child), PROCESS_EXIT_UNKNOWN)
+	_, ended := wait_process_exit(pid, 0)
+	testing.expect(t, ended, "a collected child is gone")
+	_, still_readable := identity_of(&child)
+	testing.expect(t, !still_readable, "a collected child cannot supply a new identity")
+}
+
+@(test)
+darwin_child_detach_leaves_it_running :: proc(t: ^testing.T) {
+	dir, directory_error := os.make_directory_temp("", "wren-darwin-child-*", context.temp_allocator)
+	testing.expect_value(t, directory_error, os.Error.None)
+	if directory_error != .None do return
+	defer _ = os.remove(dir)
+	marker := fmt.temp("{}/finished", dir)
+	defer _ = os.remove(marker)
+	// Give the child work that must still complete even if the parent detaches before its first instruction.
+	script :: `printf '%s' complete > "$1"`
+	child, pid, failure := process_start({SHELL, "-c", script, SHELL, marker})
+	testing.expect_value(t, failure, "")
+	if failure != "" do return
+	process_detach(&child)
+	_, ended := wait_process_exit(pid, PROCESS_TEST_TIMEOUT_MS)
+	testing.expect(t, ended, "the owner can release a child before it finishes")
+	text, file_error := os.read_entire_file(marker, context.temp_allocator)
+	testing.expect_value(t, file_error, os.Error.None)
+	testing.expect_value(t, string(text), "complete")
+}
+
+@(test)
+darwin_child_preserves_ordinary_exit_code_and_null_input :: proc(t: ^testing.T) {
+	expected_exit :: 137 // This normal exit must not be mistaken for a SIGKILL shell exit code.
+	script := fmt.temp(`if IFS= read -r line; then exit 0; fi; exit {}`, expected_exit)
+	child, _, failure := process_start({SHELL, "-c", script})
+	testing.expect_value(t, failure, "")
+	if failure != "" do return
+	defer clean_up_child(&child)
+	testing.expect(t, process_wait(&child, PROCESS_TEST_TIMEOUT_MS), "the child ends without waiting for input")
+	testing.expect(t, process_wait(&child, 0), "the owner remembers the exit")
+	testing.expect_value(t, process_exit_code(&child), expected_exit)
+}
+
+@(test)
+darwin_child_cwd_environment_and_pipes :: proc(t: ^testing.T) {
+	dir, directory_error := os.make_directory_temp("", "wren-darwin-child-*", context.temp_allocator)
+	testing.expect_value(t, directory_error, os.Error.None)
+	if directory_error != .None do return
+	defer _ = os.remove(dir)
+	canonical, path_error := os.canonical_path(dir, context.temp_allocator)
+	testing.expect_value(t, path_error, os.Error.None)
+	if path_error != .None do return
+
+	// Change only a fixture key that this test owns. The child must lose it; the test process keeps it.
+	removed_key :: "WREN_DARWIN_CHILD_TEST_REMOVE"
+	parent_value :: "parent value"
+	previous, existed := os.lookup_env(removed_key, context.temp_allocator)
+	environment_error := os.set_env(removed_key, parent_value)
+	testing.expect_value(t, environment_error, os.Error.None)
+	if environment_error != .None do return
+	defer if existed { _ = os.set_env(removed_key, previous) } else { _ = os.unset_env(removed_key) }
+
+	script :: `printf '%s\n' "$(pwd -P)" "$WREN_DARWIN_CHILD_TEST_SET" "$1"; printf '%s' "${WREN_DARWIN_CHILD_TEST_REMOVE-unset}" >&2`
+	argument := "argument with spaces"
+	child, _, failure := process_start({SHELL, "-c", script, SHELL, argument}, {
+			cwd = dir,
+			env = {"WREN_DARWIN_CHILD_TEST_SET=", "WREN_DARWIN_CHILD_TEST_SET=child value", removed_key + "=earlier", removed_key + "="},
+			stdout = {pipe = true}, stderr = {pipe = true},
+		})
+	testing.expect_value(t, failure, "")
+	if failure != "" do return
+	defer clean_up_child(&child)
+	testing.expect(t, process_wait(&child, PROCESS_TEST_TIMEOUT_MS))
+	output, diagnostic := process_output(&child)
+	testing.expect_value(t, output, fmt.temp("{}\nchild value\n{}\n", canonical, argument))
+	testing.expect_value(t, diagnostic, "unset")
+	output, diagnostic = process_output(&child)
+	testing.expect_value(t, output, "")
+	testing.expect_value(t, diagnostic, "")
+	parent, _ := os.lookup_env(removed_key, context.temp_allocator)
+	testing.expect_value(t, parent, parent_value)
+}
+
+@(test)
+darwin_child_pipe_reads_before_exit :: proc(t: ^testing.T) {
+	// Execute shell work so the timer can report actual CPU use even on an idle runner.
+	script :: `for step in one two three; do :; done; printf ready; exec "$1" "$2"`
+	child, _, failure := process_start({SHELL, "-c", script, SHELL, LIVE_CHILD[0], LIVE_CHILD[1]}, {
+			stdout = {pipe = true}, stderr = {pipe = true},
+		})
+	testing.expect_value(t, failure, "")
+	if failure != "" do return
+	defer clean_up_child(&child)
+	deadline := temporal.monotonic_advance(temporal.monotonic_now(), PROCESS_TEST_TIMEOUT_MS * temporal.Millisecond)
+	poll_interval :: temporal.Millisecond
+	text := strings.builder_make(0, context.temp_allocator)
+
+	for {
+		output, diagnostic := process_output(&child)
+		testing.expect_value(t, diagnostic, "")
+		_, _ = strings.builder_write_string(&text, output)
+		if strings.to_string(&text) == "ready" && process_cpu_ms(&child) > 0 do break
+		remaining := temporal.monotonic_diff(temporal.monotonic_now(), deadline)
+		if remaining <= 0 do break
+		threads.sleep(min(remaining, poll_interval))
+	}
+
+	testing.expect_value(t, strings.to_string(&text), "ready")
+	testing.expect(t, process_alive(&child), "the pipe yielded output before the child closed it")
+	testing.expect(t, process_cpu_ms(&child) > 0, "the running child's CPU time is available")
+}
+
+@(test)
+darwin_child_merged_file_and_failed_start :: proc(t: ^testing.T) {
+	dir, directory_error := os.make_directory_temp("", "wren-darwin-child-*", context.temp_allocator)
+	testing.expect_value(t, directory_error, os.Error.None)
+	if directory_error != .None do return
+	defer _ = os.remove(dir)
+	log := fmt.temp("{}/output", dir)
+	defer _ = os.remove(log)
+
+	child, _, failure := process_start({SHELL, "-c", "printf out; printf err >&2"}, {stdout = {file = log}, merged = true})
+	testing.expect_value(t, failure, "")
+	if failure != "" do return
+	defer clean_up_child(&child)
+	testing.expect(t, process_wait(&child, PROCESS_TEST_TIMEOUT_MS))
+	contents, read_error := os.read_entire_file(log, context.temp_allocator)
+	testing.expect_value(t, read_error, os.Error.None)
+	testing.expect_value(t, string(contents), "outerr")
+
+	missing := fmt.temp("{}/missing", dir)
+	attempt, pid, bad_executable := process_start({missing}, {stdout = {pipe = true}, stderr = {pipe = true}})
+	defer clean_up_child(&attempt)
+	testing.expect(t, pid == 0 && strings.contains(bad_executable, "could not start child"))
+	testing.expect(t, !os.file_is_valid(attempt.stdout) && !os.file_is_valid(attempt.stderr))
+	invalid_output, output_pid, bad_output := process_start({SHELL, "-c", "exit 0"}, {
+			stdout = {pipe = true}, stderr = {file = fmt.temp("{}/missing/output", dir)},
+		})
+	defer clean_up_child(&invalid_output)
+	testing.expect(t, output_pid == 0 && strings.contains(bad_output, "could not open child error output"))
+	_, cwd_pid, bad_cwd := process_start({SHELL, "-c", "exit 0"}, {cwd = missing})
+	testing.expect(t, cwd_pid == 0 && bad_cwd != "")
+	_, empty_pid, no_command := process_start(nil)
+	testing.expect(t, empty_pid == 0 && no_command != "")
+}

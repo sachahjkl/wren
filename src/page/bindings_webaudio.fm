@@ -50,10 +50,7 @@ graph_vt := Object_VTable {
 
 			// the players that send it their sound stop first
 			for _me0 in p.media.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value;
-				if el.capture == nil || el.capture.graph != a.g do continue
-				if el.player != nil { media.player_set_capture(el.player, nil, nil) }
-				mem.free_ptr(el.capture, base.process_allocator())
-				el.capture = nil
+				if el.capture.graph == a.g { media_capture_clear(el) }
 			}
 		}
 		webaudio.graph_destroy(a.g)
@@ -459,37 +456,33 @@ decode_done :: proc(j: ^Decode_Job) {
 api_host_web_audio_capture_element :: proc(c: ^Call, graph: u64, node: i32, element: Api_Element) -> bool {
 	p := c.page
 	a := (^Web_Audio_Graph)(object_data(p, graph, &graph_vt))
-	if a == nil || p.media == nil do return false
-	el := (collections.map_get(&p.media.elements, base.Handle(element.handle)) or_else {})
-	if el == nil do return false
-	web_audio_capture(el, a, node)
+	if a == nil || a.offline do return false
+	el := media_element(p, base.Handle(element.handle))
+	if el == nil || el.capture.stream != nil do return false
+	stream := webaudio.element_capture_retain(a.g, node)
+	if stream == nil do return false
+	el.capture = {a.g, stream}
+	media_capture_apply(el)
 	return true
 }
 
 // The tap of a media element into a graph.
 Web_Audio_Capture :: struct {
-	graph: ^webaudio.Graph,
-	node:  i32,
-}
-
-@(private = "file")
-capture_sink :: proc(user: rawptr, samples: []f32, rate: int) {
-	cap := (^Web_Audio_Capture)(user)
-	webaudio.element_push(cap.graph, cap.node, samples, f64(rate))
+	graph:  ^webaudio.Graph,
+	stream: ^media.Audio_Capture,
 }
 
 @(private)
-web_audio_capture :: proc(el: ^Media_Element, a: ^Web_Audio_Graph, node: i32) {
-	cap := (mem.new(Web_Audio_Capture, base.process_allocator()) or_else nil)
-	cap^ = Web_Audio_Capture {a.g, node}
-	if el.capture != nil { mem.free_ptr(el.capture, base.process_allocator()) }
-	el.capture = cap
-	media_capture_apply(el)
+media_capture_clear :: proc(el: ^Media_Element) {
+	if el.capture.stream == nil do return
+	if el.player != nil { media.player_set_capture(el.player, nil) }
+	media.audio_capture_release(el.capture.stream)
+	el.capture = {}
 }
 
 @(private)
 media_capture_apply :: proc(el: ^Media_Element) {
-	if el.player != nil && el.capture != nil { media.player_set_capture(el.player, capture_sink, el.capture) }
+	if el.player != nil && el.capture.stream != nil { media.player_set_capture(el.player, el.capture.stream) }
 }
 
 // ---- AudioWorklet: the page's side of a realm that is a JavaScript worker (js_workers.odin) with its own global scope (the

@@ -25,8 +25,8 @@ FONT_PREFS := [3]config.Def {
 register_font_prefs :: proc(p: ^config.Prefs) { config.register(p, FONT_PREFS) }
 
 Font_Generics_Settings :: struct {
-	generics_loaded:  bool,
-	web_faces_loaded: bool,
+	generics\  _loaded: bool,
+	web_faces\ _loaded: bool,
 	emoji:    string, // owned
 	math:     string, // owned
 	fangsong: string, // owned

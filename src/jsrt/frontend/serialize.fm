@@ -17,9 +17,9 @@ Writer :: struct {
 	buf:         collections.Array(u8),
 	atoms:       ^Atom_Table,
 	atom_to_idx: collections.Map(Atom, u32),
-	idx_to_atom: collections.Array(Atom),
-	first_atom:  Atom,
-	allow_debug: bool,
+	idx_to\ _atom: collections.Array(Atom),
+	first\  _atom: Atom,
+	allow_debug:   bool,
 }
 
 writer_init :: proc(w: ^Writer, atoms: ^Atom_Table, allocator: Allocator) {

@@ -22,7 +22,7 @@ MP4_MAX_TABLE_ENTRIES :: 1 << 26
 MP4_PENDING_COMPACT_BYTES :: 4096
 
 Mp4_Limits :: struct {
-	max_box_bytes:    int, // largest moov / moof read whole
+	max_box\  _bytes: int, // largest moov / moof read whole
 	max_retain_bytes: int, // payload of an mdat kept while the moov is still to come
 	max_samples:      int, // samples of one moov
 }
@@ -799,6 +799,7 @@ mp4_table_samples :: proc(d: ^Mp4_Demuxer, t: ^Mp4_Track, track: u32) {
 				}
 			}
 			flags: Sample_Flags
+			if t.info.codec == .Opus && sample == 0 { flags += { .Stream_Start } }
 			if t.info.kind == .Audio || !t.has_sync {
 				flags += {.Keyframe}
 			} else {
@@ -908,6 +909,7 @@ mp4_traf :: proc(d: ^Mp4_Demuxer, buf: []u8, traf: Box, legacy_base: u64) -> u64
 			if r > traf.end { d.error = .Malformed; return legacy_base }
 			if t.info.kind != .Other {
 				fl: Sample_Flags
+				if t.info.codec == .Opus && dts == 0 { fl += { .Stream_Start } }
 				if t.info.kind == .Audio || sflags & 0x10000 == 0 { fl += { .Keyframe } }
 				s    := Pending {offset = cursor, .size, track = u32(ti), config = d.config, flags = fl}
 				s.dts = time_from_ticks(dts - t.edit_shift, ts) + t.edit_delay

@@ -26,17 +26,17 @@ TAB_RATE :: 4.0
 ADDRESS_Y :: 63.0
 MENU_FROM_RIGHT :: 27.0
 TAB_HOVER_TIME :: 2 * time.Second
-MENU_ROUNDS :: 4
-WHEEL_ROUNDS :: 40
+MENU\  _ROUNDS :: 4
+WHEEL\ _ROUNDS :: 40
 RESIZE_STEPS :: 20
 RESIZE_BASE :: 0.85
 RESIZE_STEP :: 0.1
 // The rate of each kind of input, as a person sends it.
 TAB_PERIOD_MS :: 16
-TYPING_MS :: 40
-MENU_MS :: 300
-WHEEL_MS :: 50
-RESIZE_MS :: 120
+TYPING\   _MS :: 40
+MENU\     _MS :: 300
+WHEEL\    _MS :: 50
+RESIZE\   _MS :: 120
 
 Shell_Note :: struct {
 	at:    i64,

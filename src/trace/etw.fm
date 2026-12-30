@@ -30,13 +30,13 @@ IN_CHAIN :: 0x80
 OUT_UTF8 :: 35
 
 // Metadata kept for an event (its name with its fields) and for the provider (its name).
-ETW_EVENT_BYTES :: 64
-ETW_TRAITS_BYTES :: 32
+ETW_EVENT\  _BYTES :: 64
+ETW_TRAITS\ _BYTES :: 32
 
 Field :: struct {
-	name:     string,
-	in_type:  u8,
-	out_type: u8, // 0: none
+	name:       string,
+	in\  _type: u8,
+	out\ _type: u8, // 0: none
 }
 
 #if ETW {

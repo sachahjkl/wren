@@ -2,11 +2,12 @@
 
 fmt :: #import "std:format"
 #import "std:os"
-@(require) filepath :: #import "std:path" // (Windows: objects by source folder)
+filepath :: #import "std:path"
 #import "std:strings"
 #import "wb:tools/tooling"
 #import "std:collections"
 #import "base:target"
+toolbox :: #import "trame:toolbox"
 
 // Lexbor (ext/lexbor, a pinned release, LEXBOR_PATCHES applied) and our shims (src/shim/*.c) as one static library: the HTML5 tree builder, the CSS parser, selectors. No CMake.
 // Nothing happens when the stamp matches the Lexbor commit, the shims and this file.
@@ -14,7 +15,7 @@ fmt :: #import "std:format"
 LEXBOR_SOURCE :: "ext/lexbor/source"
 LEXBOR_SHIMS :: "src/shim"
 LEXBOR_THIS :: "src/tools/wrentool/deps/lexbor.fm"
-// Compilers at once on Linux (MSVC's /MP chooses for itself).
+// Bound compiler processes on POSIX hosts. MSVC's /MP chooses its own limit.
 LEXBOR_JOBS :: 16
 // Lexbor functions that the sources of a folder (under ext/lexbor/source/lexbor) call by another name: ours, of the shims,
 // which do what the standards ask where Lexbor does not (src/shim/wb_idna.c: the URL Standard's domain to ASCII).
@@ -77,15 +78,9 @@ lexbor_renames :: proc(source: string) -> []string {
 	return collections.to_slice(&out)
 }
 
-#if target.OS == .Windows {
-	@(private) LEXBOR_OUT :: "build/lexbor"
-	@(private) LEXBOR_LIB :: "build/lexbor/lexbor.lib"
-	@(private) LEXBOR_OTHER_PORT :: "ports/posix"
-} else {
-	@(private) LEXBOR_OUT :: "build/lexbor-linux"
-	@(private) LEXBOR_LIB :: "build/lexbor-linux/liblexbor.a"
-	@(private) LEXBOR_OTHER_PORT :: "ports/windows_nt"
-}
+@(private) LEXBOR_LIB :: tooling.LEXBOR_LIBRARY
+@(private) LEXBOR_OUT :: #run filepath.parent(LEXBOR_LIB)
+@(private) LEXBOR_OTHER_PORT :: "ports/posix" #if target.OS == .Windows else "ports/windows_nt"
 
 // Lexbor modules Wren never uses (Wren has its own CSS parser, selector matcher and style engine).
 LEXBOR_SKIP_MODULES :: ["/lexbor/css/", "/lexbor/selectors/", "/lexbor/style/", "/lexbor/engine/", "/lexbor/utils/"]
@@ -116,6 +111,10 @@ lexbor_stamp :: proc() -> (stamp: string, ok: bool) {
 	files  := collections.array_make(string, 0, context.temp_allocator)
 	files_under(LEXBOR_SHIMS, &files)
 	_ = collections.append(&files, LEXBOR_THIS)
+	#if target.OS == .Darwin {
+		// Changing the SDK floor must rebuild objects even at the same Lexbor commit.
+		return stamp_of(fmt.temp("{} {} {}", commit, toolbox.DARWIN_ARM64_ARCH, toolbox.DARWIN_MINIMUM_VERSION), collections.to_slice(&files)), commit != ""
+	}
 	return stamp_of(commit, collections.to_slice(&files)), commit != ""
 }
 
@@ -128,6 +127,7 @@ build_lexbor :: proc(o: Options) -> bool {
 		return true
 	}
 	objects := fmt.temp("{}/obj", LEXBOR_OUT)
+	_        = os.remove(stamp_file)
 	_        = os.remove_all(objects)
 	_        = os.make_directory_all(objects)
 	if !lexbor_compile(o, objects) do return false
@@ -190,16 +190,33 @@ build_lexbor :: proc(o: Options) -> bool {
 
 } else {
 
+	// Match the architecture and minimum OS of the final Trame link.
+	@(private)
+	DARWIN_LEXBOR_C_FLAGS :: []string {"-arch", toolbox.DARWIN_ARM64_ARCH, "-mmacosx-version-min=" + toolbox.DARWIN_MINIMUM_VERSION}
+	// Linux's linker discards unused ELF sections. Mach-O already has symbol subsections.
+	@(private)
+	LINUX_LEXBOR_C_FLAGS :: []string {"-ffunction-sections", "-fdata-sections"}
+
+	@(private)
+	lexbor_posix_target_flags :: proc(selected: string) -> []string {
+		return DARWIN_LEXBOR_C_FLAGS if selected == "darwin" else LINUX_LEXBOR_C_FLAGS
+	}
+
 	@(private)
 	lexbor_compile :: proc(o: Options, objects: string) -> bool {
 		cc, _ := os.lookup_env("CC", context.temp_allocator)
 		if cc == "" { cc = "cc" }
-		flags   := []string {"-c", "-O2", "-ffunction-sections", "-fdata-sections", "-DNDEBUG", "-fPIC", "-w", "-DLEXBOR_STATIC", fmt.temp("-I{}", LEXBOR_SOURCE), fmt.temp("-I{}/lexbor/ports/posix", LEXBOR_SOURCE)}
-		sources := collections.array_make(string, 0, context.temp_allocator)
+		target_flags := lexbor_posix_target_flags(tooling.formula_build_target(""))
+		flags        := []string {"-c", "-O2", "-DNDEBUG", "-fPIC", "-w", "-DLEXBOR_STATIC", fmt.temp("-I{}", LEXBOR_SOURCE), fmt.temp("-I{}/lexbor/ports/posix", LEXBOR_SOURCE)}
+		sources      := collections.array_make(string, 0, context.temp_allocator)
 		_        = collections.append_slice(&sources, c_sources(fmt.temp("{}/lexbor", LEXBOR_SOURCE)))
 		_        = collections.append_slice(&sources, c_sources(LEXBOR_SHIMS))
 		running := collections.array_make(tooling.Process, 0, context.temp_allocator)
-		good    := true
+		defer {
+			// A patch or spawn failure can leave other compilers in the current batch.
+			for &p in collections.to_slice(&running) { tooling.release(&p) }
+		}
+		good := true
 		join :: proc(running: ^collections.Array(tooling.Process)) -> bool {
 			good := true
 
@@ -220,6 +237,7 @@ build_lexbor :: proc(o: Options) -> bool {
 			cmd := collections.array_make(string, 0, context.temp_allocator)
 			_    = collections.append(&cmd, cc)
 			_    = collections.append_slice(&cmd, flags)
+			_    = collections.append_slice(&cmd, target_flags)
 
 			for d in lexbor_renames(f) { _ = collections.append(&cmd, fmt.temp("-D{}", d)) }
 

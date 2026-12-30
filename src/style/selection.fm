@@ -15,8 +15,8 @@ Highlight_Kind :: enum u8 { Custom, Grammar_Error, Spelling_Error, Target_Text, 
 
 // What the name of a built-in highlight is in a selector's parts (a custom highlight's cannot begin so).
 HIGHLIGHT_NAME_TARGET_TEXT :: "::target-text"
-HIGHLIGHT_NAME_SPELLING_ERROR :: "::spelling-error"
-HIGHLIGHT_NAME_GRAMMAR_ERROR :: "::grammar-error"
+HIGHLIGHT_NAME_SPELLING\ _ERROR :: "::spelling-error"
+HIGHLIGHT_NAME_GRAMMAR\  _ERROR :: "::grammar-error"
 // ::highlight(*): every custom highlight.
 HIGHLIGHT_NAME_ANY :: "*"
 

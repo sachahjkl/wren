@@ -47,7 +47,7 @@ Options :: struct {
 	network_only:      bool, // true skips pages, settings, storage, and Wasm/JS runtime
 	http_cache:        bool, // true enables Fetch HTTP cache (in memory unless http_cache_dir is set)
 	http_cache_dir:    string, // non-empty enables disk-backed HTTP cache in this folder
-	storage_dir:       string, // non-empty initializes page.Storage_Manager in this folder
+	storage\  _dir:    string, // non-empty initializes page.Storage_Manager in this folder
 	storage_in_memory: bool, // true initializes an in-memory Storage_Manager when storage_dir is ""
 	storage_writer:    ^host.File_Writer, // optional shared profile file writer
 	wasm_args:         []string, // when non-nil, calls wasm.configure_from_args(wasm_args, wasm_cache_dir)

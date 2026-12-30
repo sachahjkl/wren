@@ -1,0 +1,139 @@
+#+build linux, darwin
+#module fetch
+
+#import "std:collections"
+#import "std:os"
+#import "std:path"
+#import "std:strings"
+#import "std:testing"
+
+@(test)
+file_directory_posix_names_and_links :: proc(t: ^testing.T) {
+	folder, create_error := os.make_directory_temp(".", "wren-file-listing-*", context.temp_allocator)
+	if !testing.expect_value(t, create_error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+
+	// A decomposed name must keep the bytes needed for its URL.
+	UNICODE_NAME :: "e\u0301 #.txt"
+	FILE_BODY :: "file content"
+	SMALL_NUMBER_NAME :: "file2.txt"
+	LARGE_NUMBER_NAME :: "file10.txt"
+	TARGET_FOLDER :: "subfolder"
+	FOLDER_LINK :: "folder link"
+	FILE\ _LINK :: "file link"
+	MISSING_TARGET :: "missing"
+	BROKEN_LINK :: "broken link"
+	HIDDEN_FILE :: ".hidden"
+	visible_names := []string {
+		BROKEN_LINK, UNICODE_NAME, FILE_LINK, SMALL_NUMBER_NAME, LARGE_NUMBER_NAME, FOLDER_LINK, TARGET_FOLDER,
+	}
+	if !testing.expect_value(t, os.make_directory(path.join(folder, TARGET_FOLDER, allocator = context.temp_allocator)), os.Error.None) do return
+
+	for name in ([]string { UNICODE_NAME, SMALL_NUMBER_NAME, LARGE_NUMBER_NAME, HIDDEN_FILE }) {
+		write_error := os.write_entire_file(path.join(folder, name, allocator = context.temp_allocator), transmute([]u8) string(FILE_BODY))
+		if !testing.expect_value(t, write_error, os.Error.None) do return
+	}
+
+	links := []struct { name, target: string } {
+		{FOLDER_LINK, TARGET_FOLDER}, {FILE_LINK, UNICODE_NAME}, {BROKEN_LINK, MISSING_TARGET},
+	}
+
+	for link in links {
+		link_path := path.join(folder, link.name, allocator = context.temp_allocator)
+		if !testing.expect_value(t, os.symlink(link.target, link_path), os.Error.None) do return
+	}
+
+	settings        := File_Settings {max_entries = len(visible_names)}
+	listing, status := read_directory(folder, &settings)
+	defer dir_listing_destroy(&listing)
+	if !testing.expect_value(t, status, File_Status.Ok) do return
+	testing.expect_value(t, listing.found, len(visible_names))
+	testing.expect_value(t, listing.hidden, 1)
+	testing.expect_value(t, listing.entries.count, len(visible_names))
+	testing.expect(t, !listing.truncated)
+	sort_listing(&listing, .Name, false, false)
+
+	file_date, link_date: u64
+
+	for entry, index in collections.to_slice(&listing.entries) {
+		if index < len(visible_names) do testing.expect_value(t, entry.name, visible_names[index])
+		switch entry.name {
+		case UNICODE_NAME:
+			testing.expect_value(t, listing_href(entry.name, entry.folder), "e%CC%81%20%23.txt")
+			testing.expect_value(t, entry.size, i64(len(FILE_BODY)))
+			testing.expect(t, entry.modified != 0 && !entry.link && !entry.folder)
+			file_date = entry.modified
+		case FILE_LINK:
+			testing.expect(t, entry.link && !entry.folder)
+			testing.expect_value(t, entry.size, i64(len(FILE_BODY)))
+			link_date = entry.modified
+		case FOLDER_LINK:
+			testing.expect(t, entry.link && entry.folder)
+			testing.expect_value(t, listing_href(entry.name, entry.folder), "folder%20link/")
+		case BROKEN_LINK:
+			testing.expect(t, entry.link && !entry.folder && entry.modified != 0)
+			testing.expect_value(t, entry.size, i64(len(MISSING_TARGET)))
+		}
+	}
+
+	testing.expect_value(t, link_date, file_date)
+
+	// Keeping one row still counts the remaining visible names, then the hidden name when shown.
+	settings.max_entries     = 1
+	settings.show_hidden     = true
+	limited, limited_status := read_directory(folder, &settings)
+	defer dir_listing_destroy(&limited)
+	testing.expect_value(t, limited_status, File_Status.Ok)
+	testing.expect_value(t, limited.found, len(visible_names) + 1)
+	testing.expect_value(t, limited.hidden, 0)
+	testing.expect_value(t, limited.entries.count, settings.max_entries)
+	testing.expect(t, limited.truncated)
+}
+
+@(test)
+file_directory_posix_error_status :: proc(t: ^testing.T) {
+	testing.expect_value(t, file_status_of(.EACCES), File_Status.Access_Denied)
+	testing.expect_value(t, file_status_of(.EPERM), File_Status.Access_Denied)
+	testing.expect_value(t, file_status_of(.ENAMETOOLONG), File_Status.Bad_Path)
+	testing.expect_value(t, file_status_of(.ELOOP), File_Status.Bad_Path)
+	testing.expect_value(t, file_status_of(.ENOENT), File_Status.Not_Found)
+}
+
+@(test)
+file_directory_posix_open_descriptor :: proc(t: ^testing.T) {
+	root, create_error := os.make_directory_temp(".", "wren-file-descriptor-*", context.temp_allocator)
+	if !testing.expect_value(t, create_error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(root), os.Error.None)
+
+	CHILD_NAME :: "seen.txt"
+	FILE_BODY :: "file content"
+	folder  := path.join(root, "original", allocator = context.temp_allocator)
+	renamed := path.join(root, "renamed", allocator = context.temp_allocator)
+	if !testing.expect_value(t, os.make_directory(folder), os.Error.None) do return
+	child := path.join(folder, CHILD_NAME, allocator = context.temp_allocator)
+	if !testing.expect_value(t, os.write_entire_file(child, transmute([]u8) string(FILE_BODY)), os.Error.None) do return
+
+	folder_name, allocation_error := strings.clone_to_cstring(folder, context.temp_allocator)
+	if !testing.expect(t, allocation_error == .None) do return
+	stream: Directory_Stream
+	if !testing.expect_value(t, directory_open(&stream, folder_name), File_Status.Ok) do return
+	defer directory_close(&stream)
+	if !testing.expect_value(t, os.rename(folder, renamed), os.Error.None) do return
+
+	for {
+		name, status := directory_next(&stream)
+		if !testing.expect_value(t, status, File_Status.Ok) do return
+		if !testing.expect(t, name != "", "the open descriptor still sees its child after the rename") do return
+		if name == "." || name == ".." do continue
+		if !testing.expect_value(t, name, CHILD_NAME) do return
+		child_name := cstring(raw_data(name))
+
+		before, _ := directory_attributes(stream.descriptor, child_name)
+		testing.expect_value(t, before.size, i64(len(FILE_BODY)))
+		moved_child := path.join(renamed, CHILD_NAME, allocator = context.temp_allocator)
+		if !testing.expect_value(t, os.remove(moved_child), os.Error.None) do return
+		after, link := directory_attributes(stream.descriptor, child_name)
+		testing.expect(t, !link && !after.folder && after.size == 0 && after.modified == 0)
+		return
+	}
+}

@@ -195,8 +195,8 @@ run :: proc(t: Target) -> ^idl.Api {
 }
 
 // The JavaScript bindings: the official Web IDL (native/js/webref) bound to the browser's API (src/tools/bindgen/jsgen).
-WEBREF_DIR :: "native/js/webref"
-JS_IMPL_DIR :: "native/js/odin"
+WEBREF\  _DIR :: "native/js/webref"
+JS_IMPL\ _DIR :: "native/js/odin"
 
 run_js :: proc(api: ^idl.Api) {
 	model := load_webidl_model()

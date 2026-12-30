@@ -63,7 +63,7 @@ Lock_Registry :: struct {
 
 // Per-realm bookkeeping so a page/worker releases everything it holds (and drops its pending requests) on teardown.
 Lock_Client :: struct {
-	held_ids:    collections.Array(u64),
+	held\  _ids: collections.Array(u64),
 	pending_ids: collections.Array(u64),
 }
 

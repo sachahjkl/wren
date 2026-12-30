@@ -1,0 +1,68 @@
+#+build linux, darwin
+#module media
+
+#import "std:testing"
+
+// Use a common decoded sample rate without opening an audio device.
+@(private = "file")
+TEST_AUDIO_RATE :: 48_000
+
+@(private = "file")
+test_open_attempts: int
+
+@(private = "file")
+test_device_output: Audio_Output
+
+@(test)
+media_output_selects_device_or_null :: proc(t: ^testing.T) {
+	open_device :: proc(_: int) -> ^Audio_Output {
+		test_open_attempts += 1
+		return &test_device_output
+	}
+
+	no_device :: proc(_: int) -> ^Audio_Output { return nil }
+	silent := select_audio_output(TEST_AUDIO_RATE, true, open_device)
+	defer silent.destroy(silent)
+	testing.expect_value(t, test_open_attempts, 0)
+	testing.expect_value(t, silent.rate, TEST_AUDIO_RATE)
+	testing.expect(t, !silent.failed(silent))
+	testing.expect(t, select_audio_output(TEST_AUDIO_RATE, false, open_device) == &test_device_output)
+	testing.expect_value(t, test_open_attempts, 1)
+	fallback := select_audio_output(TEST_AUDIO_RATE, false, no_device)
+	defer fallback.destroy(fallback)
+	testing.expect_value(t, fallback.rate, TEST_AUDIO_RATE)
+	testing.expect(t, !fallback.failed(fallback))
+}
+
+@(test)
+media_builtin_advertises_only_aac_low_complexity :: proc(t: ^testing.T) {
+	settings := Settings {enabled = true}
+	// RFC 6381 identifies MPEG-4 AAC-LC and HE-AAC by different audio object types.
+	testing.expect_value(t, type_support("audio/mp4; codecs=MP4A.40.2", settings), Support.Probably)
+	testing.expect_value(t, type_support("audio/mp4; codecs=mp4a.40.5", settings), Support.No)
+	testing.expect_value(t, type_support("audio/mp4; codecs=mp4a.40.29", settings), Support.No)
+}
+
+@(test)
+media_player_leaves_stream_control_to_the_audio_worker :: proc(t: ^testing.T) {
+	running := false
+	output := Audio_Output {
+		impl     = &running,
+		position = proc(_: ^Audio_Output) -> (i64, i64) { return 0, 0 },
+		start    = proc(out: ^Audio_Output) { (^bool)(out.impl)^ = true },
+		stop     = proc(out: ^Audio_Output) { (^bool)(out.impl)^ = false },
+		failed   = proc(_: ^Audio_Output) -> bool { return false },
+	}
+	// One written frame satisfies the zero prebuffer setting of this test player.
+	player := Player {out = &output, a_active = true, a_rate = TEST_AUDIO_RATE, a_written = 1}
+	player_play(&player)
+	player_tick(&player)
+	testing.expect(t, player.started && !running)
+	testing.expect(t, audio_sync_output(&player, player.seek_gen) && running)
+	player_pause(&player)
+	testing.expect(t, !player.started && running)
+	testing.expect(t, audio_sync_output(&player, player.seek_gen) && !running)
+	old_generation := player.seek_gen
+	player_seek(&player, 0)
+	testing.expect(t, !audio_sync_output(&player, old_generation))
+}

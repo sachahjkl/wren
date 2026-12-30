@@ -103,7 +103,7 @@ Worker_Link :: struct {
 	to_worker: collections.Array(^Worker_Msg),
 	to_page:   collections.Array(^Worker_Msg),
 	worker_bytes: int, // queued sizes, per direction
-	page_bytes:   int,
+	page\ _bytes: int,
 	page_wake:    bool, // a drain task is posted on the UI loop
 	stop:         b32, // atomic: run nothing more (terminate, close(), page closed)
 	loop:         host.Loop, // the worker's event loop

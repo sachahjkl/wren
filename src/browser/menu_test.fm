@@ -1,0 +1,46 @@
+#module browser
+
+#import "std:memory"
+#import "std:strings"
+#import "std:testing"
+#import "trame:platform"
+
+@(test)
+wren_native_menu_offscreen_keeps_fallback :: proc(t: ^testing.T) {
+	app := test_app(t)
+	w   := active_window(app)
+	// The virtual window only needs room for the pointer origin.
+	SIZE :: [1, 1]
+	w.win = platform.open_window_offscreen("menu test", SIZE)
+	if !testing.expect(t, w.win != nil) do return
+	defer {
+		platform.destroy_window(w.win)
+		w.win = nil
+	}
+	browser_menu_publish(app, w)
+	testing.expect(t, !browser_menu_installed(w))
+	menu := command(app, "browser.main_menu")
+	testing.expect(t, command_enabled(app, nil, menu))
+}
+
+@(test)
+wren_native_menu_action_survives_temporary_allocation_failure :: proc(t: ^testing.T) {
+	app       := test_app(t)
+	app.active = active_window(app)
+	defer app.active = nil
+	token := strings.clone("test-menu-command", context.allocator) or {
+		testing.fail_now(t, "allocate the command token")
+		return
+	}
+	shell_after_build(app, {kind = .Menu_Command, text = token})
+	// Retain the single owned action for the next turn if the temporary allocator is full.
+	ACTION_COUNT :: 1
+	empty_arena := memory.arena_make(nil)
+	push_context (temp_allocator = memory.fixed_arena_allocator(&empty_arena)) {
+		shell_actions_run(app)
+	}
+	if !testing.expect_value(t, app.chrome_frames.actions.count, ACTION_COUNT) do return
+	testing.expect_value(t, app.chrome_frames.actions.data[0].text, token)
+	shell_actions_run(app)
+	testing.expect_value(t, app.chrome_frames.actions.count, 0)
+}

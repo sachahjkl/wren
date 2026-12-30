@@ -24,7 +24,7 @@
 Cache_Settings :: struct {
 	memory_bytes: i64,
 	disk:         bool,
-	disk_max_bytes:   i64,
+	disk_max\ _bytes: i64,
 	min_source_bytes: int,
 	profile_dir:      string,
 }

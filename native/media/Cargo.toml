@@ -15,8 +15,8 @@ path = "src/lib.rs"
 # Audio decoding (src/media/audio.rs) and output (src/media/aout.rs) are built only where the platform has no native
 # media stack of its own: Windows keeps Media Foundation and WASAPI, so these C-bearing crates (Opus' libopus, cpal's
 # ALSA) stay out of the Windows build. Symphonia (AAC-LC, MP3, FLAC, Vorbis, PCM) is pure safe Rust; the `opus` crate
-# builds Xiph's libopus with cc (no pure-Rust Opus decoder is mature); cpal drives ALSA, which PipeWire and PulseAudio
-# serve; libc gives CLOCK_MONOTONIC in the output callback.
+# builds Xiph's libopus. cpal selects ALSA on Linux and CoreAudio on macOS.
+# libc gives CLOCK_MONOTONIC in the output callback.
 [target.'cfg(not(target_os = "windows"))'.dependencies]
 symphonia = { version = "=0.5.4", default-features = false, features = ["aac", "mp3", "flac", "vorbis", "pcm"] }
 opus = "=0.3.0"

@@ -1,0 +1,250 @@
+#module browser
+
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:strings"
+#import "std:testing"
+#import "trame:font"
+i18n :: #import "trame:i18n"
+#import "trame:platform"
+#import "trame:ui"
+#import "wb:page"
+
+menu_test_index :: proc(id: string) -> int {
+	for entry, index in DARWIN_BROWSER_MENU { if entry.id == id do return index }
+
+	assert(false, id)
+	return 0
+}
+
+@(test)
+wren_native_menu_token_fits_at_integer_limits :: proc(t: ^testing.T) {
+	// These values use the maximum decimal width of each field.
+	LOWEST_WINDOW_ID :: -9_223_372_036_854_775_808
+	LARGEST_TOKEN_FIELD :: 18_446_744_073_709_551_615
+	buffer: [MENU_TOKEN_BYTES]u8
+	token, valid := browser_menu_token(buffer, LOWEST_WINDOW_ID, LARGEST_TOKEN_FIELD, LARGEST_TOKEN_FIELD)
+	testing.expect(t, valid)
+	testing.expect_value(t, token, "-9223372036854775808:18446744073709551615:18446744073709551615")
+	_, valid = browser_menu_token(buffer[:len(buffer) - 1], LOWEST_WINDOW_ID, LARGEST_TOKEN_FIELD, LARGEST_TOKEN_FIELD)
+	testing.expect(t, !valid, "A short buffer must not publish a partial token")
+}
+
+@(test)
+wren_native_menu_model_uses_registry_state :: proc(t: ^testing.T) {
+	app       := test_app(t)
+	w         := active_window(app)
+	_, empty  := browser_menu_model(app, w, nil)
+	back      := menu_test_index("nav.back")
+	close_tab := menu_test_index("tab.close")
+	reload    := menu_test_index("nav.reload")
+	status    := menu_test_index("view.status_bar")
+	settings  := menu_test_index("browser.settings")
+	testing.expect(t, empty[back].disabled && empty[close_tab].disabled && empty[reload].disabled)
+	testing.expect(t, empty[close_tab].key == "" && empty[settings].key == ",")
+	testing.expect_value(t, empty[reload].title, i18n.tr(command(app, "nav.reload").label))
+
+	// A tab at its second history entry can go back.
+	tab := Tab {hist = 1}
+	app.hud.cfg.bar_visible = true
+	second_window: Browser_Window
+	_, loaded := browser_menu_model(app, &second_window, &tab)
+	testing.expect(t, !loaded[back].disabled && !loaded[close_tab].disabled && !loaded[reload].disabled)
+	testing.expect(t, loaded[status].checked && loaded[reload].key == "r")
+	_, still_empty := browser_menu_model(app, w, nil)
+	testing.expect(t, still_empty[back].disabled && still_empty[close_tab].disabled && still_empty[reload].disabled)
+
+	for entry in DARWIN_BROWSER_MENU {
+		switch entry.id {
+		case "page.print", "browser.about", "browser.setup", "browser.check_updates", "page.save", "window.new_private":
+			testing.expect(t, false, "The model has no native duplicate or unavailable command")
+		case:
+		}
+	}
+}
+
+@(test)
+wren_native_menu_model_follows_keymap_and_palette :: proc(t: ^testing.T) {
+	app    := test_app(t)
+	w      := active_window(app)
+	tab    := Tab {}
+	reload := menu_test_index("nav.reload")
+	w.menu.target, w.menu.items = browser_menu_model(app, w, &tab)
+	w.menu.installed = true
+
+	ui.keymap_read(command_keymap(app), "nav.reload=Ctrl+Shift+K", "")
+	target, rebound := browser_menu_model(app, w, &tab)
+	testing.expect(t, rebound[reload].key == "k" && rebound[reload].mods == {.Ctrl, .Shift})
+	w.menu.target, w.menu.items = target, rebound
+
+	w.own.palette.open = true
+	target, open      := browser_menu_model(app, w, &tab)
+	w.own.palette.open = false
+	testing.expect(t, open[reload].key == "" && !open[reload].disabled)
+	w.menu.target, w.menu.items = target, open
+
+	ui.keymap_read(command_keymap(app), "nav.reload=Ctrl+Q", "")
+	_, reserved := browser_menu_model(app, w, &tab)
+	testing.expect(t, reserved[reload].key == "" && !reserved[reload].disabled, "AppKit keeps Quit")
+}
+
+@(private = "file")
+menu_test_queue :: proc(app: ^App, token: string) {
+	shell_after_build(app, {kind = .Menu_Command, text = (strings.clone(token, context.allocator) or_else "")})
+}
+
+@(test)
+wren_native_menu_deferred_actions_keep_their_target :: proc(t: ^testing.T) {
+	// Distinct IDs catch reuse of a command token across window, tab and document changes.
+	FIRST\  _WINDOW :: 1
+	SECOND\ _WINDOW :: 2
+	FIRST\  _TAB :: 1
+	SECOND\ _TAB :: 2
+	FIRST\  _DOCUMENT :: 1
+	SECOND\ _DOCUMENT :: 2
+	FIRST_REVISION :: 1
+	ACTION_COUNT :: 1 // Only the valid activation can call the command.
+
+	app := test_app(t)
+	app.cfg.partial_redraw = true
+	native    := platform.Window {}
+	document  := page.Page {tag = FIRST_DOCUMENT}
+	tab       := Tab {id = FIRST_TAB, page = &document}
+	tab_slots := [&tab]
+	w         := Browser_Window {id = FIRST_WINDOW, win = &native}
+	w.tabs     = {data = raw_data(tab_slots[:]), count = len(tab_slots)}
+	app.active = &w
+	defer app.active = nil
+
+	w.menu.target, w.menu.items       = browser_menu_model(app, &w, &tab)
+	w.menu.installed, w.menu.revision = true, FIRST_REVISION
+	index   := menu_test_index("nav.focus_address")
+	command := Command { run = proc(_: ^App, tab: ^Tab, _: ^Command) { tab.console_added += 1 } }
+	w.menu.commands[index] = &command
+	token := fmt.temp("{}:{}:{}", FIRST_WINDOW, FIRST_REVISION, index)
+
+	app.chrome_frames.nested = true
+	menu_test_queue(app, token)
+	testing.expect(t, tab.console_added == 0 && app.chrome_frames.actions.count == ACTION_COUNT)
+	app.chrome_frames.nested = false
+	w.native_frame = true
+	shell_actions_run(app)
+	testing.expect(t, tab.console_added == 0 && app.chrome_frames.actions.count == ACTION_COUNT)
+	w.native_frame = false
+	empty_arena   := memory.arena_make(nil)
+	push_context (temp_allocator = memory.fixed_arena_allocator(&empty_arena)) {
+		shell_actions_run(app)
+	}
+	testing.expect(t, tab.console_added == 0 && app.chrome_frames.actions.count == ACTION_COUNT)
+	_ = shell_page_phase_end(app, nil)
+	testing.expect(t, tab.console_added == ACTION_COUNT && app.chrome_frames.actions.count == 0)
+
+	menu_test_queue(app, token)
+	tab.id = SECOND_TAB
+	shell_actions_run(app)
+	tab.id = FIRST_TAB
+
+	menu_test_queue(app, token)
+	document.tag = SECOND_DOCUMENT
+	shell_actions_run(app)
+	document.tag = FIRST_DOCUMENT
+
+	w.id = SECOND_WINDOW
+	menu_test_queue(app, token)
+	shell_actions_run(app)
+	w.id = FIRST_WINDOW
+
+	menu_test_queue(app, token)
+	native.closed = true
+	shell_actions_run(app)
+	native.closed = false
+
+	menu_test_queue(app, token)
+	w.menu.revision += 1
+	shell_actions_run(app)
+	w.menu.revision = FIRST_REVISION
+
+	menu_test_queue(app, token)
+	ui.keymap_read(command_keymap(app), "nav.focus_address=Ctrl+Shift+K", "")
+	shell_actions_run(app)
+	testing.expect_value(t, tab.console_added, u64(ACTION_COUNT))
+}
+
+@(test)
+wren_native_menu_publishes_after_chrome_build :: proc(t: ^testing.T) {
+	app       := test_app(t)
+	w         := active_window(app)
+	app.active = w
+	defer app.active = nil
+	// Trame only checks this handle when copying the model. The UI build gets no native window.
+	native: platform.Window
+	native.window = rawptr(&native)
+	w.win         = &native
+	defer {
+		_     = platform.set_menu_commands(&native, {})
+		w.win = nil
+	}
+	font.init(&app.fonts)
+	defer font.destroy(&app.fonts)
+	theme: ui.Theme
+	ui.apply_palette(&theme, ui.palette_of("Graphite"))
+	defer ui.theme_destroy(&theme)
+	state := memory.new(ui.State, context.allocator) or { testing.fail_now(t, "allocate UI state"); return }
+	defer memory.free(state, context.allocator)
+	ui.init(state, &app.fonts, &theme)
+	defer ui.destroy(state)
+	w.ui = state
+	defer w.ui = nil
+
+	// Use distinct tab IDs. Only the second tab has a previous history entry.
+	FIRST\  _TAB :: 1
+	SECOND\ _TAB :: FIRST_TAB + 1
+	SECOND_HISTORY_ENTRY :: 1
+	first     := Tab {id = FIRST_TAB}
+	second    := Tab {id = SECOND_TAB, hist = SECOND_HISTORY_ENTRY}
+	tab_slots := [&first, &second]
+	w.tabs     = {data = raw_data(tab_slots[:]), count = len(tab_slots)}
+	defer w.tabs = {}
+	reload_index := menu_test_index("nav.reload")
+	back\ _index := menu_test_index("nav.back")
+	browser_menu_publish(app, w)
+	if !testing.expect(t, w.menu.installed && w.menu.items[reload_index].key == "r" && w.menu.items[back_index].disabled) do return
+	first_revision := w.menu.revision
+
+	gate := platform.frame_gate()
+	full, full_admitted := platform.frame_gate_begin(gate, .Full)
+	if !testing.expect(t, full_admitted) do return
+	defer platform.frame_gate_end(gate, full)
+	platform.frame_gate_stage(gate, .Work)
+	light, light_admitted := platform.frame_gate_begin(gate, .Light)
+	if !testing.expect(t, light_admitted) do return
+	defer if light.ok do platform.frame_gate_end(gate, light)
+	platform.frame_gate_stage(gate, .Building)
+	app.chrome_frames.nested = true
+	// The root box only needs a nonzero viewport; the test does not draw.
+	PARAMS :: ui.Build_Params {window_size = {1, 1}, dpi_scale = 1}
+	shell_chrome_build(app, w, PARAMS, proc(app: ^App) {
+			w      := active_window(app)
+			before := w.menu.revision
+			tab_select(app, w.current + 1)
+			w.own.palette.open = true
+			assert(!window_frame_allowed(app, w))
+			browser_menu_publish(app, w)
+			assert(w.menu.revision == before, "A build cannot publish an intermediate menu")
+		})
+	platform.frame_gate_end(gate, light)
+	light = {}
+	app.chrome_frames.nested = false
+
+	testing.expect(t, w.menu.revision == first_revision + 1 && w.menu.target.tab == second.id)
+	testing.expect(t, w.menu.target.palette_keys && w.menu.items[reload_index].key == "" && !w.menu.items[back_index].disabled)
+	// Watch delivery without starting a reload or touching the profile.
+	reload := Command { run = proc(_: ^App, tab: ^Tab, _: ^Command) { tab.console_added += 1 } }
+	w.menu.commands[reload_index] = &reload
+	menu_test_queue(app, fmt.temp("{}:{}:{}", w.id, first_revision, reload_index))
+	menu_test_queue(app, fmt.temp("{}:{}:{}", w.id, w.menu.revision, reload_index))
+	testing.expect(t, first.console_added == 0 && second.console_added == 0)
+	_ = shell_page_phase_end(app, nil)
+	ONLY_CURRENT_ACTIVATION :: 1
+	testing.expect(t, first.console_added == 0 && second.console_added == ONLY_CURRENT_ACTIVATION, "Only the new activation reaches the selected tab")
+}

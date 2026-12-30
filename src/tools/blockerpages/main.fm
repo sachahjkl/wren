@@ -9,7 +9,6 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 time :: #import "std:temporal"
-win :: #import "std:sys/windows"
 #import "wb:base"
 #import "wb:blocker"
 config :: #import "trame:config"
@@ -47,10 +46,8 @@ observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 }
 
 proc_cpu_ms :: proc() -> f64 {
-	c, e, k, u: win.FILETIME
-	win.GetProcessTimes(win.GetCurrentProcess(), &c, &e, &k, &u)
-	t := (u64(k.dwHighDateTime) << 32 | u64(k.dwLowDateTime)) + (u64(u.dwHighDateTime) << 32 | u64(u.dwLowDateTime))
-	return f64(t) / 10000
+	times := base.process_times()
+	return times.user_ms + times.kernel_ms
 }
 
 measure :: proc(url, profile_dir: string, with_blocker: bool, timeout_s, settle_ms: f64) -> (s: Sample) {
@@ -102,7 +99,8 @@ measure :: proc(url, profile_dir: string, with_blocker: bool, timeout_s, settle_
 }
 
 main :: proc() {
-	context  = testenv.context_of_process()
+	context = testenv.context_of_process()
+	host.main_stack_ensure()
 	profile := ""
 	runs    := 3
 	timeout := 40.0
@@ -170,6 +168,4 @@ parse :: proc(s: string) -> f64 {
 	return n
 }
 
-_ :: base
-_ :: host
 _ :: page

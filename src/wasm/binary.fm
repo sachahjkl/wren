@@ -10,17 +10,17 @@ fmt :: #import "std:format"
 #import "std:collections"
 
 Image_Info :: struct {
-	has_memory:    bool,
-	has_table:     bool,
-	memory64:      bool, // memory 0 is 64-bit (its addresses are i64)
-	memory_export: string, // name under which memory 0 is exported (in the image, or ours to add); "" = no memory
-	table_export:  string,
-	add_memory:    bool, // the name is ours: the export must be added
-	add_table:     bool,
-	export_start:  int, // the export section (header included) when the module has one, else -1
-	export_end:    int,
-	export_count:  u32,
-	insert_at:     int, // where a new export section goes when there is none
+	has_memory:      bool,
+	has_table:       bool,
+	memory64:        bool, // memory 0 is 64-bit (its addresses are i64)
+	memory\ _export: string, // name under which memory 0 is exported (in the image, or ours to add); "" = no memory
+	table\  _export: string,
+	add_memory:      bool, // the name is ours: the export must be added
+	add_table:       bool,
+	export_start:    int, // the export section (header included) when the module has one, else -1
+	export_end:      int,
+	export_count:    u32,
+	insert_at:       int, // where a new export section goes when there is none
 	// imports of the module "env" (temporary allocator): what wasm-ld makes of a foreign declaration that names no
 	// module. The browser's own images must have none (src/tools/jsengine): such an import is a call that traps
 	env_imports: []string,

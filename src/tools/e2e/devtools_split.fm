@@ -43,7 +43,7 @@ drag_splitter :: proc(s: ^e2e.Session, t: ^testing.T, panel, dock: string, loc :
 	bar_at :: proc(at_right: bool, from, from_width: f64, panel_width: int) -> f64 { return at_right ?from - (f64(panel_width) - from_width): from + (f64(panel_width) - from_width) }
 	e2e.hover(s, start, .Window, loc = loc)
 	e2e.press(s, start, .Window, loc = loc)
-	last   := start
+	last: e2e.Point
 	widths := PANEL_WIDTHS
 
 	for w in widths {

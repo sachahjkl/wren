@@ -35,8 +35,9 @@ EBML_ID :: enum u32 {
 
 @(private = "file")
 Webm_Track :: struct {
-	info:   Track,
-	number: u64,
+	info:         Track,
+	number:       u64,
+	opus_started: bool,
 }
 
 @(private = "file")
@@ -412,7 +413,8 @@ webm_track_entry :: proc(_: ^Webm_Demuxer, b: []u8, t: ^Webm_Track) -> bool {
 			if info.channels == 0 { info.channels = int(info.config[9]) }
 			if info.codec_delay == 0 { info.codec_delay = time_from_ticks(i64(le16(info.config, 10)), 48000) }
 		}
-		info.sample_rate = 48000
+		info.packet_time_offset = max(info.codec_delay, 0)
+		info.sample_rate        = 48000
 	case "A_VORBIS": info.codec, info.codec_string = .Vorbis, (strings.clone("vorbis", heap) or_else "")
 	case "A_FLAC": info.codec, info.codec_string = .FLAC, (strings.clone("flac", heap) or_else "")
 	case "A_MPEG/L3", "A_MPEG/L2": info.codec, info.codec_string = .MP3, (strings.clone("mp3", heap) or_else "")
@@ -581,8 +583,12 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 		copy(data, f)
 		// a laced block of frames with no duration given: Opus says how long each packet is, so they do not share one time
 		fd := each_dur
-		if fd == 0 && frames.count > 1 && tr.info.codec == .Opus { fd = opus_packet_duration(f) }
+		if fd == 0 && tr.info.codec == .Opus { fd = opus_packet_duration(f) }
 		s := Sample {dts = t, pts = t, duration = fd, config = d.config, .data}
+		if tr.info.codec == .Opus && !tr.opus_started {
+			s.flags        += {.Stream_Start}
+			tr.opus_started = true
+		}
 		if keyframe && i == 0 || tr.info.kind == .Audio { s.flags += { .Keyframe } }
 		if t + fd <= 0 && fd > 0 { s.flags += { .Pre_Roll } }
 		if i == frames.count - 1 && discard_ns > 0 { s.discard_end = Time(discard_ns) }

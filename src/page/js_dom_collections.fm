@@ -252,9 +252,9 @@ Dom_Collection :: struct {
 	ns:        string, // owned: Tag_Name_NS: the namespace ("*" any)
 	classes:   []string, // owned: Class_Names, the set
 	arg_lower: string, // owned: Tag_Name, `arg` in ASCII lower case (compared with every element)
-	tree_v:    u64,
-	attr_v:    u64, // attr_version, or the watched name's version (watch_name)
-	child_v:   u64, // the root's child version (child kinds)
+	tree\  _v: u64,
+	attr\  _v: u64, // attr_version, or the watched name's version (watch_name)
+	child\ _v: u64, // the root's child version (child kinds)
 	valid:     bool,
 	items:     collections.Array(base.Handle),
 	// what the collection watches in the document of tag `watch_tag` (0: nothing; dom/watch.odin): the root's children

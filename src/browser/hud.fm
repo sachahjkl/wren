@@ -136,21 +136,21 @@ Hud_Settings :: struct {
 	item_set:     bit_set[Status_Item], // the same, as a set
 	metrics:      collections.Array(Status_Metric),
 	link_preview: bool,
-	refresh_ms:   f64,
-	window_ms:    f64,
+	refresh\ _ms: f64,
+	window\  _ms: f64,
 	samples:      int,
 	graph_em:     f32,
 	budget, scale, max_scale, warn, bad: f32, // as set: 0 = from the frame budget (hud_budget, hud_warn, hud_bad)
 	budget_line: bool,
 	warn_budgets, bad_budgets: f32,
-	colors:       [Hud_Series]Maybe(draw.Color),
-	gpu_timing:   bool,
-	wasm_timing:  bool,
-	comma:        bool,
-	title_format: string, // owned
-	title_stats:  bool,
-	title_ms:     f64,
-	title_sep:    string, // owned
+	colors:        [Hud_Series]Maybe(draw.Color),
+	gpu\  _timing: bool,
+	wasm\ _timing: bool,
+	comma:         bool,
+	title_format:  string, // owned
+	title_stats:   bool,
+	title_ms:      f64,
+	title_sep:     string, // owned
 	// what title_format names, read once with it (not searched at every frame)
 	title_has_stats: bool, // a statistic: {fps}, {cpu}, {gpu} or {mem}
 	title_has_gpu:   bool, // {gpu}

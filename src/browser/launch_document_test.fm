@@ -1,0 +1,131 @@
+#module browser
+
+#import "base:target"
+#import "std:memory"
+#import "std:os"
+#import "std:path"
+#import "std:slice"
+#import "std:strings"
+#import "std:testing"
+#import "wb:fetch"
+#import "wb:host"
+
+@(test)
+launch_document_control_keeps_its_separator :: proc(t: ^testing.T) {
+	raw := []string {"ctl", "run", "--", "--help", "notes:12"}
+	arguments, paths, control, is_control := launch_document_arguments(raw)
+	testing.expect(t, is_control)
+	testing.expect(t, len(arguments) == 0 && len(paths) == 0)
+	if !testing.expect_value(t, len(control), len(raw[1:])) do return
+
+	for value, index in control { testing.expect_value(t, value, raw[index + 1]) }
+}
+
+#if target.OS != .Darwin {
+	@(test)
+	launch_document_other_targets_keep_browser_arguments :: proc(t: ^testing.T) {
+		raw := []string {"-psn_0_1", "--", "ctl", "--help", "notes:12"}
+		arguments, paths, _, is_control := launch_document_arguments(raw)
+		testing.expect(t, !is_control && len(paths) == 0)
+		if !testing.expect_value(t, len(arguments), len(raw)) do return
+
+		for value, index in arguments { testing.expect_value(t, value, raw[index]) }
+	}
+}
+
+#if target.OS != .Windows {
+	@(test)
+	launch_document_worker_preserves_order_and_filename_bytes :: proc(t: ^testing.T) {
+		fixture, created := os.make_directory_temp("", "wren-launch-document-*", context.temp_allocator)
+		if !testing.expect_value(t, created, os.Error.None) do return
+		defer testing.expect_value(t, os.remove_all(fixture), os.Error.None)
+		local_file := path.join(fixture, "ordinary #%.html", allocator = context.temp_allocator)
+		if !testing.expect_value(t, os.write_entire_file(local_file, {}), os.Error.None) do return
+		ordinary := []string {" about:blank ", "notes:12", local_file}
+		paths    := []string {"--help", " notes:12 #% café ", "cafe\u0301", "//tmp/absolute#%", "/a:", "/"}
+		Load :: struct {
+			ordinary, paths: []string,
+			result: Launch_Addresses,
+		}
+		load := Load {.ordinary, .paths}
+		started := host.thread_call(proc(data: rawptr) {
+				load       := (^Load)(data)
+				load.result = launch_document_addresses(load.ordinary, load.paths, context.allocator)
+			}, &load, "launch-document-test")
+		defer launch_document_addresses_free(load.result.values)
+		if !testing.expect(t, started) do return
+		if !testing.expect_value(t, load.result.error, "") do return
+		addresses := load.result.values
+		if !testing.expect_value(t, len(addresses), len(ordinary) + len(paths)) do return
+		testing.expect_value(t, addresses[0], "about:blank")
+		testing.expect_value(t, addresses[1], "notes:12")
+		testing.expect_value(t, addresses[2], fetch.file_url_from_path(local_file, allocator = context.temp_allocator))
+
+		directory, error := os.working_directory(context.temp_allocator)
+		if !testing.expect_value(t, error, os.Error.None) do return
+		prefix := fetch.file_url_from_path(directory, true, context.temp_allocator)
+
+		for suffix, index in ([]string { "--help", "%20notes:12%20%23%25%20caf%C3%A9%20", "cafe%CC%81",
+				"file:///tmp/absolute%23%25", "file:///a%3A", "file:///"}) {
+			expected := suffix
+			if !strings.has_prefix(suffix, "file:") {
+				expected = strings.concatenate([]string {prefix, suffix}, context.temp_allocator) or_else ""
+			}
+			testing.expect_value(t, addresses[len(ordinary) + index], expected)
+		}
+	}
+}
+
+@(test)
+launch_document_invalid_filename_returns_no_addresses :: proc(t: ^testing.T) {
+	tracker := memory.tracking_allocator_make(context.allocator, context.allocator)
+	defer memory.tracking_allocator_destroy(&tracker)
+	allocator := memory.tracking_allocator(&tracker)
+
+	for filename in ([]string { "", "before\x00after" }) {
+		result := launch_document_addresses({"about:blank"}, {filename}, allocator)
+		defer launch_document_addresses_free(result.values, allocator)
+		testing.expect_value(t, result.error, "invalid launch filename")
+		testing.expect_value(t, result.failed_path, filename)
+		testing.expect_value(t, len(result.values), 0)
+		testing.expect_value(t, tracker.live_count, 0)
+	}
+}
+
+@(test)
+launch_document_url_allocation_failure_returns_no_addresses :: proc(t: ^testing.T) {
+	// The arena has room for the address slot but not the URL buffer.
+	slot: [1]string
+	arena     := memory.arena_make(slice.to_bytes(slot))
+	allocator := memory.fixed_arena_allocator(&arena)
+	filename :: "/tmp/document with spaces.html"
+	result := launch_document_addresses({}, {filename}, allocator)
+	defer launch_document_addresses_free(result.values, allocator)
+	testing.expect_value(t, result.error, "cannot allocate the launch file address")
+	testing.expect_value(t, result.failed_path, filename)
+	testing.expect_value(t, len(result.values), 0)
+}
+
+@(test)
+launch_document_ordinary_file_allocation_failure_cancels_batch :: proc(t: ^testing.T) {
+	folder, created := os.make_directory_temp("", "wren-launch-ordinary-*", context.temp_allocator)
+	if !testing.expect_value(t, created, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	filename := path.join(folder, "document #%.html", allocator = context.temp_allocator)
+	if !testing.expect_value(t, os.write_entire_file(filename, {}), os.Error.None) do return
+
+	// Leave room for both slots and the first small address, but not the file URL.
+	first :: "about:blank"
+	slots: [2]string
+	buffer: [size_of(slots) + len(first)]byte
+	arena   := memory.arena_make(buffer)
+	tracker := memory.tracking_allocator_make(memory.fixed_arena_allocator(&arena), context.allocator)
+	defer memory.tracking_allocator_destroy(&tracker)
+	allocator := memory.tracking_allocator(&tracker)
+	result    := launch_document_addresses({first, filename}, {}, allocator)
+	defer launch_document_addresses_free(result.values, allocator)
+	testing.expect_value(t, result.error, "cannot prepare a launch address")
+	testing.expect_value(t, result.failed_path, filename)
+	testing.expect_value(t, len(result.values), 0)
+	testing.expect_value(t, tracker.live_count, 0)
+}

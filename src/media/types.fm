@@ -72,9 +72,10 @@ Track :: struct {
 	// codec private data (owned by the track): avcC / hvcC / av1C / vpcC records, the AudioSpecificConfig of AAC, the
 	// OpusHead of Opus, Vorbis' headers, the FLAC STREAMINFO
 	config: []u8,
-	nal_length_size:  int, // H.264 / HEVC: bytes of the length prefix of a NAL unit in a sample
-	codec_delay:      Time, // Opus: pre-skip; audio samples to drop at the start
-	seek_preroll:     Time, // Opus: decode this long before a seek target
+	nal_length_size:    int, // H.264 / HEVC: bytes of the length prefix of a NAL unit in a sample
+	codec_delay:        Time, // Opus: pre-skip; audio samples to drop at the start
+	packet_time_offset: Time, // WebM Opus: subtract CodecDelay from the coded time on playback
+	seek_preroll:       Time, // Opus: decode this long before a seek target
 	language:         string,
 	default_duration: Time, // WebM: a frame's duration when the blocks do not say
 }
@@ -99,6 +100,7 @@ track_destroy :: proc(t: ^Track) {
 Sample_Flag :: enum u8 {
 	Keyframe,
 	Pre_Roll, // presented before the start of the timeline (negative time): decoded, never shown or heard
+	Stream_Start, // first coded Opus packet, before any timeline shift or buffer removal
 }
 Sample_Flags :: bit_set[Sample_Flag; u8]
 

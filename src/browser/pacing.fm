@@ -86,7 +86,7 @@ Pacer_Settings :: struct {
 	timeout_ms:   int,
 	swap_buffers: int,
 	latency_probe: bool,
-	drag_probe:    bool,
+	drag\  _probe: bool,
 	variable:      platform.Variable_Refresh,
 }
 

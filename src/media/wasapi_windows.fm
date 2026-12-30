@@ -18,8 +18,8 @@ win :: #import "std:sys/windows"
 
 // How many milliseconds stop and flush wait for the audio thread to answer (one Sleep(1) a try); and how long the thread
 // waits for its event before it looks at its work.
-WASAPI_STOP_WAIT_TRIES :: 100
-WASAPI_FLUSH_WAIT_TRIES :: 200
+WASAPI_STOP_WAIT\  _TRIES :: 100
+WASAPI_FLUSH_WAIT\ _TRIES :: 200
 WASAPI_THREAD_WAIT_MS :: 100
 
 kernel32 :: #foreign "system:kernel32.lib"

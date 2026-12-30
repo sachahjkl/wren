@@ -234,12 +234,12 @@ Vault :: struct {
 	passkey_taken:   bool, // Passkey: the shell took them (its ceremony runs)
 	syncing:         bool, // a sync waits for its answer
 	last_sync:       i64, // Unix seconds of the last sync of this run (0: none)
-	active_ns:       i64, // the loop's clock at the last user activity
+	active\  _ns:    i64, // the loop's clock at the last user activity
 	keepalive_ns:    i64, // the loop's clock at the last keepalive
 	idle_timer:      base.Handle,
 	sync_timer:      base.Handle,
 	account_file:    File_Queue, // the account file's writes
-	never_file:      File_Queue, // the never-save list's writes
+	never\ _file:    File_Queue, // the never-save list's writes
 	never:        collections.Array(string), // owned: the hosts where no save is offered (vault.save.offer; "Never for this site")
 	offer:        Offer,
 	next_offer:   u64,
@@ -261,7 +261,7 @@ File_Queue :: struct {
 }
 
 ACCOUNT_FILE :: "account" // <profile>/vault/account: the email, the server and the PIN mark of the remembered account (Wren's)
-NEVER_FILE :: "never_save" // <profile>/vault/never_save: one host a line, where no save is offered
+NEVER\ _FILE :: "never_save" // <profile>/vault/never_save: one host a line, where no save is offered
 #if target.OS == .Windows {
 	HELPER_NAME :: "wren-vault.exe"
 } else {

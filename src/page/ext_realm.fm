@@ -24,9 +24,9 @@ EXT_KIND_NAMES := [Ext_Kind]string {.Background = "background", .Popup = "popup"
 
 // The limits a realm applies on its own thread (a copy: a worker cannot read the registry).
 Ext_Limits :: struct {
-	message_max: int,
-	calls_max:   int,
-	events_max:  int,
+	message\ _max: int,
+	calls\   _max: int,
+	events\  _max: int,
 }
 
 // The worker's messages to the loop thread (Sw_Reply .Ext: code2) and the loop's to the worker (Sw_Event .Ext: code2).

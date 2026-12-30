@@ -1,0 +1,208 @@
+#module browser
+
+fmt :: #import "std:format"
+#import "std:collections"
+#import "std:strings"
+strconv :: #import "std:text/strconv"
+i18n :: #import "trame:i18n"
+#import "trame:platform"
+#import "trame:ui"
+
+// These commands have bounded state predicates. AppKit supplies the standard application, editing
+// and window actions. Close Tab is distinct from AppKit's Close Window.
+@(private)
+Browser_Menu_Entry :: struct { group: platform.Menu_Group, id: string }
+
+@(private, rodata)
+DARWIN_BROWSER_MENU := Browser_Menu_Entry.[
+	{.Application, "browser.settings"},
+	{.File, "tab.new"},
+	{.File, "window.new"},
+	{.File, "tab.reopen_closed"},
+	{.File, "tab.close"},
+	{.Edit, "page.find"},
+	{.View, "page.zoom_in"},
+	{.View, "page.zoom_out"},
+	{.View, "page.zoom_reset"},
+	{.View, "view.full_screen"},
+	{.View, "view.bookmarks_bar"},
+	{.View, "view.status_bar"},
+	{.View, "view.devtools"},
+	{.View, "view.console"},
+	{.View, "view.tabs_in_title_bar"},
+	{.View, "view.tabs_position.top"},
+	{.View, "view.tabs_position.left"},
+	{.View, "view.tabs_position.right"},
+	{.View, "view.tabs_sidebar_collapse"},
+	{.View, "browser.command_palette"},
+	{.Go, "nav.back"},
+	{.Go, "nav.forward"},
+	{.Go, "nav.reload"},
+	{.Go, "nav.reload_bypass_cache"},
+	{.Go, "nav.stop"},
+	{.Go, "nav.home"},
+	{.Go, "nav.focus_address"},
+	{.Go, "browser.history"},
+	{.Go, "browser.bookmarks"},
+	{.Go, "browser.downloads"},
+	{.Go, "browser.history_tree"},
+	{.Window, "tab.next"},
+	{.Window, "tab.previous"},
+	{.Help, "browser.about_pages"},
+]
+
+@(private)
+Browser_Menu_State :: struct {
+	installed, resolved: bool,
+	revision: u64,
+	target:   Browser_Menu_Target,
+	commands: [len(DARWIN_BROWSER_MENU)]^Command,
+	items:    [len(DARWIN_BROWSER_MENU)]platform.Menu_Command,
+}
+
+@(private)
+Browser_Menu_Target :: struct {
+	tab:      u64,
+	document: u32,
+	kind:     Tab_Kind,
+	keys, command_keys: u64,
+	language: u32,
+	blocked, palette_keys, devtools_find: bool,
+}
+
+@(private)
+browser_menu_target :: proc(app: ^App, w: ^Browser_Window, tab: ^Tab) -> Browser_Menu_Target {
+	target := Browser_Menu_Target {
+		keys = command_keymap(app).version, command_keys = app.cmds.version, language = i18n.version(),
+		blocked       = setup_is_open(app) || (w.ui != nil && (ui.file_dialog_shown(w.ui) || ui.dialog_open())),
+		palette_keys  = w.own.palette.open || w.own.palette.pal.recorder.id != "",
+		devtools_find = w.ui != nil && w.own.devtools.visible && w.own.devtools.built_in == w.ui,
+	}
+	if tab != nil {
+		target.tab, target.kind = tab.id, tab.kind
+		if tab.page != nil { target.document = tab.page.tag }
+	}
+	return target
+}
+
+@(private)
+browser_menu_model :: proc(app: ^App, w: ^Browser_Window, tab: ^Tab) -> (target: Browser_Menu_Target, items: [len(DARWIN_BROWSER_MENU)]platform.Menu_Command) {
+	menu := &w.menu
+	if !menu.resolved {
+		for entry, index in DARWIN_BROWSER_MENU {
+			menu.commands[index] = command(app, entry.id)
+			assert(menu.commands[index] != nil && menu.commands[index].run != nil, entry.id)
+		}
+
+		menu.resolved = true
+	}
+
+	target   = browser_menu_target(app, w, tab)
+	items    = menu.items
+	refresh := !menu.installed || target.keys != menu.target.keys || target.command_keys != menu.target.command_keys ||
+	target.language != menu.target.language || target.palette_keys != menu.target.palette_keys ||
+	target.devtools_find != menu.target.devtools_find
+
+	for entry, index in DARWIN_BROWSER_MENU {
+		c := menu.commands[index]
+		if refresh {
+			item := &items[index]
+			item.menu, item.title = entry.group, i18n.tr(c.label)
+			item.key, item.mods   = ui.command_menu_key(c.spec, command_keymap(app))
+			// The palette and its recorder need the original keys. The docked tools route Find by focus.
+			if target.palette_keys || (target.devtools_find && item.key == "f" && item.mods == { .Ctrl }) {
+				item.key, item.mods = "", {}
+			}
+		}
+		items[index].disabled = target.blocked || !command_enabled(app, tab, c)
+		items[index].checked  = c.checked != nil && c.checked(app, tab, c)
+	}
+
+	return target, items
+}
+
+browser_menu_installed :: proc(w: ^Browser_Window) -> bool {
+	return w != nil && w.menu.installed && w.win != nil && !platform.is_offscreen(w.win) && !platform.is_closed(w.win)
+}
+
+// A signed window ID or unsigned revision and index each fit in 20 decimal bytes.
+@(private = "file")
+MENU_TOKEN_COMPONENT_BYTES :: 20
+@(private)
+MENU_TOKEN_BYTES :: 3 * MENU_TOKEN_COMPONENT_BYTES + len("::")
+
+@(private)
+browser_menu_token :: proc(buffer: []u8, window: int, revision, index: u64) -> (string, bool) {
+	token, error := fmt.to_buffer(buffer, "{}:{}:{}", window, revision, index)
+	return token, error == .None
+}
+
+@(private = "file")
+browser_menu_install :: proc(w: ^Browser_Window, revision: u64, items: []platform.Menu_Command) -> bool {
+	// Most frames reuse the model and need no token storage.
+	tokens: [len(DARWIN_BROWSER_MENU)][MENU_TOKEN_BYTES]u8
+	defer for &item in items { item.command = "" }
+
+	for &item, index in items {
+		item.command = browser_menu_token(tokens[index], w.id, revision, u64(index)) or_return
+	}
+
+	return platform.set_menu_commands(w.win, items)
+}
+
+browser_menu_publish :: proc(app: ^App, w: ^Browser_Window) {
+	if w.native_frame || ui.building() || w.win == nil || platform.is_offscreen(w.win) || platform.is_closed(w.win) || w.closing || app.quitting do return
+	menu := &w.menu
+	tab  := window_current_tab(app, w)
+	items_target, items := browser_menu_model(app, w, tab)
+	if menu.installed && menu.target == items_target && menu.items == items do return
+
+	revision := menu.revision + 1
+	if !browser_menu_install(w, revision, items) do return
+	if !menu.installed { window_invalidate(w, .Chrome) }
+	menu.installed, menu.revision, menu.target, menu.items = true, revision, items_target, items
+}
+
+// Yield after a small burst. Every queued action requests a follow-up frame.
+@(private)
+DARWIN_MENU_ACTION_BATCH :: 8
+
+browser_menu_poll :: proc(app: ^App, w: ^Browser_Window) {
+	if w.native_frame || !browser_menu_installed(w) do return
+
+	for _ in 0..<DARWIN_MENU_ACTION_BATCH {
+		actions := &app.chrome_frames.actions
+		if collections.reserve(actions, actions.count + 1) != .None do break
+		token := platform.take_menu_command(w.win, context.allocator)
+		if token == "" do break
+		shell_after_build(app, {kind = .Menu_Command, text = token})
+	}
+}
+
+@(private)
+browser_menu_choose :: proc(app: ^App, w: ^Browser_Window, token: string) -> bool {
+	menu := &w.menu
+	if !menu.installed || app.quitting || w.closing do return false
+	tab    := window_current_tab(app, w)
+	target := browser_menu_target(app, w, tab)
+	if target.blocked || target != menu.target do return false
+
+	// The index selects a fixed registry entry. The full token must match this window and publication.
+	if len(token) > MENU_TOKEN_BYTES do return false
+	separator := strings.last_index_byte(token, ':')
+	if separator < 0 do return false
+	index, valid := strconv.parse_u64(token[separator + 1:])
+	if !valid || index >= u64(len(menu.commands)) do return false
+	buffer: [MENU_TOKEN_BYTES]u8
+	expected, formatted := browser_menu_token(buffer, w.id, menu.revision, index)
+	if !formatted || token != expected do return false
+	if menu.items[index].disabled do return false
+	return command_run(app, tab, menu.commands[index])
+}
+
+browser_menu_run :: proc(app: ^App, window: int, token: string) {
+	w := active_window(app)
+	if w.id == window && browser_menu_installed(w) && !platform.is_minimized(w.win) {
+		_ = browser_menu_choose(app, w, token)
+	}
+}

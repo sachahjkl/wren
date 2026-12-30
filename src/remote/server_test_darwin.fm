@@ -1,0 +1,194 @@
+#+build darwin
+#module remote
+
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:sys/darwin"
+#import "std:testing"
+time :: #import "std:temporal"
+#import "wb:host"
+
+@(private = "file") TEST_ROOT :: "/private/tmp" // Leave room for the digest and use the path without aliases.
+@(private = "file") CHANNEL_NAME :: "server"
+@(private = "file") MESSAGE_LIMIT :: 4096 // Plenty for a fixture request.
+@(private = "file") CLIENT_LIMIT :: 2 // The shutdown test uses two independent clients.
+@(private = "file") PUMP_LIMIT :: 2 * time.Second // Bound the wait for the worker on a busy runner.
+@(private = "file") PUMP_SLICE_MS :: 20
+@(private = "file") UNREAD_REPLY_BYTES :: 2 << 20 // A reply larger than the Unix socket send buffer.
+@(private = "file") BURST_REQUESTS :: QUEUED_LINES + DELIVERIES_PER_TURN // Cross both queue and delivery limits.
+
+@(test)
+darwin_client_registration_failure_leaves_no_client :: proc(t: ^testing.T) {
+	if !testing.expect(t, !srv.running) do return
+	defer srv = {}
+	attempted := false
+	refuse :: proc "contextless" (user: rawptr, _: memory.Allocator_Mode, _: int, _: int, _: rawptr, _: int, _: Source_Place) -> ([]byte, memory.Allocator_Error) {
+		(^bool)(user)^ = true
+		return nil, .Out_Of_Memory
+	}
+	srv.conns.allocator = {procedure = rawptr(refuse), data = &attempted}
+
+	// A refused registration never transfers a descriptor to the worker.
+	testing.expect(t, !start_client(INVALID_DESCRIPTOR))
+	testing.expect(t, attempted)
+	testing.expect_value(t, srv.conns.count, 0)
+	testing.expect_value(t, srv.active, 0)
+	testing.expect_value(t, client_count(), 0)
+}
+
+@(test)
+darwin_keeps_live_and_regular_entries_and_replaces_a_stale_socket :: proc(t: ^testing.T) {
+	directory := os.make_directory_temp(TEST_ROOT, "*", context.temp_allocator) or { testing.failf(t, "create private server fixture"); return }
+	defer _ = os.remove(directory)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	path    := darwin_socket_path(directory, CHANNEL_NAME)
+	address := darwin.unix_socket_address(path) or { testing.failf(t, "fixture socket address"); return }
+	cpath   := cstring(&address.sun_path[0])
+
+	// A file at the requested path must survive startup and stale cleanup.
+	file_data := "keep"
+	if os.write_entire_file(path, transmute([]byte) file_data) != .None { testing.failf(t, "write fixture file"); return }
+	testing.expect(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
+	darwin_forget_socket(directory, CHANNEL_NAME)
+	data := os.read_entire_file(path, context.temp_allocator) or_else nil
+	testing.expect_value(t, string(data), file_data)
+	_ = darwin.unlink(cpath)
+
+	listener := darwin_open_socket()
+	if listener < 0 { testing.failf(t, "open fixture socket"); return }
+	defer {
+		if listener >= 0 do darwin.close(listener)
+		_ = darwin.unlink(cpath)
+	}
+	if darwin.bind(listener, &address, u32(address.sun_len)) != 0 || darwin.listen(listener, LISTEN_BACKLOG) != 0 {
+		testing.failf(t, "listen on fixture socket")
+		return
+	}
+	before, after: darwin.File_Status
+	testing.expect(t, darwin.lstat(cpath, &before) == 0)
+	testing.expect(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
+	lock_path := lease_path(path)
+	lease, _  := open_lease(lock_path, true)
+	if lease < 0 { testing.failf(t, "open fixture lease"); return }
+	defer {
+		if lease >= 0 do darwin.close(lease)
+		_ = darwin.unlink(lock_path)
+	}
+	testing.expect(t, record_socket(lease, before))
+	testing.expect(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
+	darwin_forget_socket(directory, CHANNEL_NAME)
+	testing.expect(t, darwin.lstat(cpath, &after) == 0)
+	testing.expect_value(t, after.st_ino, before.st_ino)
+
+	darwin.close(listener)
+	listener = INVALID_DESCRIPTOR
+	darwin.close(lease)
+	lease = INVALID_DESCRIPTOR
+	testing.expect_value(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil), "")
+	stop()
+	host.loop_drain(&loop)
+	testing.expect(t, darwin.lstat(cpath, &after) != 0 && darwin.__error()^ == darwin.ENOENT)
+}
+
+@(test)
+darwin_rejects_a_shared_directory :: proc(t: ^testing.T) {
+	directory := os.make_directory_temp(TEST_ROOT, "*", context.temp_allocator) or { testing.failf(t, "create private server fixture"); return }
+	defer _ = os.remove(directory)
+	cpath  := strings.clone_to_cstring(directory, context.temp_allocator) or { testing.failf(t, "copy directory path"); return }
+	shared := OWNER_DIRECTORY | darwin.Mode {.IRGRP}
+	testing.expect(t, darwin.chmod(cpath, transmute(u16) shared) == 0)
+	testing.expect(t, !darwin_socket_directory_safe(directory))
+	testing.expect(t, darwin_socket_path(directory, "Server") != darwin_socket_path(directory, CHANNEL_NAME))
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	testing.expect(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
+	stop()
+	host.loop_drain(&loop)
+}
+
+@(test)
+darwin_stop_releases_an_idle_peer_and_a_peer_that_does_not_read :: proc(t: ^testing.T) {
+	directory := os.make_directory_temp(TEST_ROOT, "*", context.temp_allocator) or { testing.failf(t, "create private server fixture"); return }
+	defer _ = os.remove(directory)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	served := false
+	reply :: proc(user: rawptr, identifier: u64, data: []byte) {
+		if string(data) != "request" do return
+		body := strings.repeat("x", UNREAD_REPLY_BYTES, context.temp_allocator) or_else ""
+		(^bool)(user)^ = send(identifier, body)
+	}
+	testing.expect_value(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, reply, nil, &served), "")
+	defer { stop(); host.loop_drain(&loop) }
+	address := darwin.unix_socket_address(darwin_socket_path(directory, CHANNEL_NAME)) or { testing.failf(t, "fixture socket address"); return }
+
+	idle := darwin_open_socket()
+	slow := darwin_open_socket()
+	defer {
+		if idle >= 0 do darwin.close(idle)
+		if slow >= 0 do darwin.close(slow)
+	}
+	if idle < 0 || slow < 0 || darwin.connect(idle, &address, u32(address.sun_len)) != 0 ||
+	darwin.connect(slow, &address, u32(address.sun_len)) != 0 {
+		testing.failf(t, "connect fixture clients")
+		return
+	}
+	request := "request\n"
+	testing.expect_value(t, darwin.sendto(slow, raw_data(request), uint(len(request)), darwin.MSG_DONTWAIT, nil, 0), len(request))
+	deadline := time.monotonic_advance(time.monotonic_now(), PUMP_LIMIT)
+
+	for (!served || client_count() != CLIENT_LIMIT) && time.monotonic_diff(time.monotonic_now(), deadline) > 0 {
+		host.loop_wait(&loop, PUMP_SLICE_MS)
+	}
+
+	testing.expect(t, served)
+	testing.expect_value(t, client_count(), CLIENT_LIMIT)
+	// Wait for the worker to start writing before shutdown. Leave the received bytes queued.
+	descriptor := darwin.Poll_Descriptor {descriptor = slow, events = darwin.POLLIN}
+	testing.expect(t, darwin.poll(&descriptor, 1, i32(PUMP_LIMIT / time.Millisecond)) > 0 &&
+		descriptor.returned_events & darwin.POLLIN != 0)
+	stop()
+	testing.expect(t, !running())
+	byte_received: byte
+	testing.expect_value(t, darwin.recvfrom(idle, &byte_received, size_of(byte), darwin.MSG_DONTWAIT, nil, nil), 0)
+}
+
+@(test)
+darwin_preserves_line_order_during_a_request_burst :: proc(t: ^testing.T) {
+	directory := os.make_directory_temp(TEST_ROOT, "*", context.temp_allocator) or { testing.failf(t, "create private server fixture"); return }
+	defer _ = os.remove(directory)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	Delivery :: struct { count: int, ordered: bool }
+	delivery := Delivery {ordered = true}
+	on_line :: proc(user: rawptr, _: u64, line: []byte) {
+		result        := (^Delivery)(user)
+		expected      := "first" if result.count % 2 == 0 else "second"
+		result.ordered = result.ordered && string(line) == expected
+		result.count  += 1
+	}
+	testing.expect_value(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, on_line, nil, &delivery), "")
+	defer { stop(); host.loop_drain(&loop) }
+	address := darwin.unix_socket_address(darwin_socket_path(directory, CHANNEL_NAME)) or { testing.failf(t, "fixture socket address"); return }
+	client  := darwin_open_socket()
+	if client < 0 { testing.failf(t, "open fixture socket"); return }
+	defer darwin.close(client)
+	if darwin.connect(client, &address, u32(address.sun_len)) != 0 { testing.failf(t, "connect fixture socket"); return }
+	pair  := "first\r\n\nsecond\n"
+	burst := strings.repeat(pair, BURST_REQUESTS / 2, context.temp_allocator) or { testing.failf(t, "build fixture burst"); return }
+	testing.expect_value(t, darwin.sendto(client, raw_data(burst), uint(len(burst)), darwin.MSG_DONTWAIT, nil, 0), len(burst))
+	deadline := time.monotonic_advance(time.monotonic_now(), PUMP_LIMIT)
+
+	for delivery.count < BURST_REQUESTS && time.monotonic_diff(time.monotonic_now(), deadline) > 0 {
+		host.loop_wait(&loop, PUMP_SLICE_MS)
+	}
+
+	testing.expect_value(t, delivery.count, BURST_REQUESTS)
+	testing.expect(t, delivery.ordered)
+}

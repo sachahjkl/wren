@@ -141,13 +141,15 @@ gesture_spend :: proc(g: ^Pointer_Gesture) {
 // The one way out of a gesture that does not end with its release: what it left in its document goes.
 gesture_cancel :: proc(app: ^App) {
 	g := gesture_of(app)
-	owner, doc := g.owner, g.doc
-	latched    := owner == .Autoscroll && !(g.autoscroll.auto.phase == .Holding)
+	owner, doc, store := g.owner, g.doc, g.drag.identity.store
+	latched := owner == .Autoscroll && !(g.autoscroll.auto.phase == .Holding)
 	gesture_spend(g)
 	if latched { gesture_end(g) }
 	#partial switch owner {
 	case .Thumb, .Arrow: bar_over_set(app, {})
-	case .Page_Drag: dnd_drag_cancelled(app, doc)
+	case .Page_Drag:
+		dnd_drag_cancelled(app, doc, store)
+		return // Drag start already cleared :active. A cancellation listener can start a new gesture.
 	}
 	if doc != nil { page_set_active(doc, base.NIL_HANDLE) }
 }
@@ -206,7 +208,7 @@ gesture_note :: proc(app: ^App, ev: platform.Event, inside: bool) {
 	up := ev.kind == .Mouse_Move && g.button not_in ev.buttons && g.owner != .Thumb
 	if !up && !(ev.kind == .Mouse_Press && ev.button == g.button) do return
 	if g.owner != .Spent { gesture_cancel(app) }
-	gesture_end(g)
+	if g.owner == .Spent { gesture_end(g) }
 }
 
 // Mouse_Release of a press the page holds: over, and what it leaves to the release (nothing for a button that is not the gesture's).
@@ -225,7 +227,7 @@ gesture_release :: proc(app: ^App, ev: platform.Event) -> (ended: Ended_Press) {
 
 // A spent press: its release is nobody's.
 gesture_spent_event :: proc(g: ^Pointer_Gesture, ev: platform.Event) -> bool {
-	if ev.kind != .Mouse_Release || ev.button != g.button do return false
+	if g.owner != .Spent || ev.kind != .Mouse_Release || ev.button != g.button do return false
 	gesture_end(g)
 	return true
 }

@@ -596,8 +596,7 @@ css_align :: proc(a: style.Content_Align) -> string {
 	case .Space_Around: return "space-around"
 	case .Space_Evenly: return "space-evenly"
 	}
-	v := a
-	return kw(any {data = &v, id = typeid_of(style.Content_Align)})
+	return kw(a)
 }
 
 @(private)

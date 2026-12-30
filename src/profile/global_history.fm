@@ -63,19 +63,19 @@ Visit :: struct {
 }
 
 Global_History :: struct {
-	visits:     collections.Array(Visit), // oldest first
-	next_id:    u64,
-	serial:     u64, // bumped at every change (views rebuild)
-	path:       string, // owned; "" = memory only
-	log:        strings.Builder, // lines not handed to a write yet
-	log_lines:  int, // ... how many
-	file_lines: int, // lines the file holds after its header
-	compact:    bool, // the next write is the whole history
-	saving:     bool, // a write is out on the blocking pool
-	unreadable: bool, // the file is not a history file: never overwritten
-	timer:      base.Handle, // the next write (after the delay, or after a failure)
-	health:     host.Write_Health,
-	host:       Store_Host, // copied by value so timers and write jobs stay decoupled from App
+	visits:  collections.Array(Visit), // oldest first
+	next_id: u64,
+	serial:  u64, // bumped at every change (views rebuild)
+	path:    string, // owned; "" = memory only
+	log:     strings.Builder, // lines not handed to a write yet
+	log\  _lines: int, // ... how many
+	file\ _lines: int, // lines the file holds after its header
+	compact:      bool, // the next write is the whole history
+	saving:       bool, // a write is out on the blocking pool
+	unreadable:   bool, // the file is not a history file: never overwritten
+	timer:        base.Handle, // the next write (after the delay, or after a failure)
+	health:       host.Write_Health,
+	host:         Store_Host, // copied by value so timers and write jobs stay decoupled from App
 	save_delay_ms:    f64,
 	prepared_compact: string,
 	prepared_lines:   int,

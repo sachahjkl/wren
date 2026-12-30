@@ -5,9 +5,11 @@ fmt :: #import "std:format"
 filepath :: #import "std:path"
 #import "wb:base"
 #import "std:strings"
+time :: #import "std:temporal"
 #import "wb:tools/tooling"
 #import "std:collections"
 fm_target :: #import "base:target"
+toolbox :: #import "trame:toolbox"
 
 // Wren's Rust code (the native/ workspace) as the one Rust static library linked into the program: the image decoders and WOFF2 (native/media), the network stack (native/net), the toolkit's
 // text backend and accessibility adapter, picked by the assembly crate native/wren_native. -Profile: Cargo's (native/Cargo.toml): `release` is fat LTO, what is shipped; `quick` has no LTO, so that a
@@ -21,8 +23,15 @@ NASM_SHA256 :: "3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6
 NASM_RELEASES :: "https://www.nasm.us/pub/nasm/releasebuilds"
 TOOLS_DIR :: "build/tools"
 BYTES_PER_MB :: 1024 * 1024
-// Default Cargo features for libwren_native.a on Linux: text backend.
+// Darwin uses the same native text backend as Linux.
 LINUX_DEFAULT_FEATURES :: "text"
+// An explicit triple selects ARM64 and its Cargo output directory even on a translated host.
+DARWIN_CARGO_TARGET :: "aarch64-apple-darwin"
+// Match the SDK floor of the Formula objects and the final link.
+DARWIN_CARGO_DEPLOYMENT :: "MACOSX_DEPLOYMENT_TARGET=" + toolbox.DARWIN_MINIMUM_VERSION
+// Use the locked crate's bundled Opus rather than a library from the runner's pkg-config path.
+// CMake 4 needs a policy floor of 3.5 to configure the bundled Opus sources.
+DARWIN_CARGO_ENV :: []string {DARWIN_CARGO_DEPLOYMENT, "LIBOPUS_NO_PKG=1", "CMAKE_POLICY_VERSION_MINIMUM=3.5"}
 
 // Cargo resolves optional dependencies before it selects features.
 @(private)
@@ -44,11 +53,14 @@ native_inputs :: proc(toolkit: string) -> []string {
 }
 
 @(private)
-native_stamp :: proc(profile, features: string, inputs: []string) -> string {
+native_stamp :: proc(profile, features: string, inputs: []string, triple: string = "") -> string {
 	files := collections.array_make(string, 0, context.temp_allocator)
 	_      = collections.append_slice(&files, inputs)
 	_      = collections.append_slice(&files, []string {CARGO_CONFIG, NATIVE_THIS})
-	return stamp_of(fmt.temp("profile={} features={}\n", profile, features), collections.to_slice(&files))
+	tag   := fmt.temp("profile={} features={}\n", profile, features)
+	if triple != "" do tag = fmt.temp("{}target={}\n", tag, triple)
+	if triple == DARWIN_CARGO_TARGET do tag = fmt.temp("{}{}\n", tag, DARWIN_CARGO_DEPLOYMENT)
+	return stamp_of(tag, collections.to_slice(&files))
 }
 
 // Recreate only the source tree. Cargo keeps its target directory across revisions.
@@ -80,8 +92,8 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 
 	// WREN_TEXT=dwrite: a build that shapes with DirectWrite, without the text backend.
 	build_native :: proc(o: Options) -> bool {
-		out         := "build/native"
-		lib         := fmt.temp("{}/wren_native.lib", out)
+		lib         := tooling.NATIVE_LIBRARY
+		out         := filepath.parent(lib)
 		stamp_file  := fmt.temp("{}/STAMP", out)
 		text_env, _ := os.lookup_env("WREN_TEXT", context.temp_allocator)
 		text        := text_env != "dwrite"
@@ -166,40 +178,65 @@ prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []stri
 
 } else {
 
+	// A cold build of Wasmtime can exceed the quick-build limit. Leave five minutes for CI cleanup.
+	@(private)
+	DARWIN_NATIVE_CARGO_LIMIT :: 45 * time.Minute
+
+	@(private)
+	native_cargo_target :: proc(selected: string) -> string {
+		return DARWIN_CARGO_TARGET if selected == "darwin" else ""
+	}
+
+	@(private)
+	native_cargo_plan :: proc(profile, features, workspace, target_dir, triple: string) -> (command: []string, archive: string, env: []string, limit: time.Duration) {
+		args := collections.array_make(string, 0, context.temp_allocator)
+		_ = collections.append_slice(&args, []string {"cargo", "build", "--profile", profile, "--locked",
+				"--manifest-path", fmt.temp("{}/native/Cargo.toml", workspace), "--target-dir", target_dir, "-p", "wren_native"})
+		folder := target_dir
+		if triple != "" {
+			_      = collections.append_slice(&args, []string {"--target", triple})
+			folder = fmt.temp("{}/{}", target_dir, triple)
+		}
+		if features != "" { _ = collections.append_slice(&args, []string { "--features", features }) }
+		env   = DARWIN_CARGO_ENV if triple == DARWIN_CARGO_TARGET else nil
+		limit = DARWIN_NATIVE_CARGO_LIMIT if triple == DARWIN_CARGO_TARGET else tooling.RUN_LIMIT
+		return collections.to_slice(&args), fmt.temp("{}/{}/libwren_native.a", folder, profile), env, limit
+	}
+
 	native_stamp_for :: proc(o: Options) -> string {
 		features := o.features != "" ?o.features: LINUX_DEFAULT_FEATURES
-		return native_stamp(o.profile, features, native_inputs(tooling.toolkit_root()))
+		triple   := native_cargo_target(tooling.formula_build_target(""))
+		return native_stamp(o.profile, features, native_inputs(tooling.toolkit_root()), triple)
 	}
 
 	build_native :: proc(o: Options) -> bool {
 		profile    := o.profile
 		features   := o.features != "" ?o.features: LINUX_DEFAULT_FEATURES
-		out        := "build/native-linux"
-		lib        := fmt.temp("{}/libwren_native.a", out)
+		lib        := tooling.NATIVE_LIBRARY
+		out        := filepath.parent(lib)
 		stamp_file := fmt.temp("{}/STAMP", out)
+		triple     := native_cargo_target(tooling.formula_build_target(""))
 		// Nix builds libwren_native.a in its own input-addressed derivation and copies it into build/native-linux without Cargo.
-		if !o.force && os.get_env("WREN_PREBUILT_NATIVE", context.temp_allocator) == "1" && os.exists(lib) {
+		if triple == "" && !o.force && os.get_env("WREN_PREBUILT_NATIVE", context.temp_allocator) == "1" && os.exists(lib) {
 			tooling.say(o.log, fmt.temp("wren_native ({}) prebuilt in {}\n", profile, out))
 			return true
 		}
 		toolkit := tooling.toolkit_root()
 		inputs  := native_inputs(toolkit)
-		stamp   := native_stamp(profile, features, inputs)
+		stamp   := native_stamp(profile, features, inputs, triple)
 		if !o.force && os.exists(lib) && read_stamp(stamp_file) == stamp {
 			tooling.say(o.log, fmt.temp("wren_native ({}) up to date in {}\n", profile, out))
 			return true
 		}
 		target, _ := os.lookup_env("CARGO_TARGET_DIR", context.temp_allocator)
 		if target == "" { target = fmt.temp("{}/target", out) }
-		_    = os.make_directory_all(out)
-		cmd := collections.array_make(string, 0, context.temp_allocator)
+		_ = os.make_directory_all(out)
 		workspace := fmt.temp("{}/workspace", out)
 		if !prepare_workspace(o, workspace, toolkit, inputs) do return false
-		_ = collections.append_slice(&cmd, []string {"cargo", "build", "--profile", profile, "--locked", "--manifest-path", fmt.temp("{}/native/Cargo.toml", workspace), "--target-dir", target, "-p", "wren_native"})
-		if features != "" { _ = collections.append_slice(&cmd, []string { "--features", features }) }
-		if tooling.run({ command = collections.to_slice(&cmd), log = o.log }) != 0 { return fail(o, "cargo build failed") }
+		command, archive, env, limit := native_cargo_plan(profile, features, workspace, target, triple)
+		if tooling.run({ .command, .env, log = o.log }, limit) != 0 { return fail(o, "cargo build failed") }
 		_ = os.remove(stamp_file) // (a library half replaced is never taken for a built one)
-		if os.copy_file(fmt.temp("{}/{}/libwren_native.a", target, profile), lib) != .None { return fail(o, "the library cannot be copied") }
+		if os.copy_file(archive, lib) != .None { return fail(o, "the library cannot be copied") }
 		if !write_stamp(stamp_file, stamp) { return fail(o, "the stamp cannot be written") }
 		fi, _ := os.stat(lib, context.temp_allocator)
 		tooling.say(o.log, fmt.temp("built {} ({}{}{}, {} MB)\n", lib, profile, features != "" ?", ": "", features, fi.size / BYTES_PER_MB))

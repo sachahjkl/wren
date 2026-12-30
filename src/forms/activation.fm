@@ -583,9 +583,7 @@ reset_control :: proc(f: ^Forms, h: base.Handle) {
 		c.checked_init = true
 		if present { c.checked_seq = next_seq(f) }
 
-		for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
-
-		collections.clear(&c.files)
+		clear_files(c)
 		undo_clear(&c.undo); undo_clear(&c.redo)
 		v := value(f, h)
 		c.sel_start, c.sel_end, c.sel_dir = len(v), len(v), .None

@@ -24,7 +24,7 @@ MO_CHILD_LIST :: 1
 MO_ATTRIBUTES :: 2
 MO_CHARACTER_DATA :: 4
 MO_SUBTREE :: 8
-MO_ATTRIBUTE_OLD_VALUE :: 16
+MO_ATTRIBUTE_OLD\    _VALUE :: 16
 MO_CHARACTER_DATA_OLD_VALUE :: 32
 MO_ATTRIBUTE_FILTER :: 64
 
@@ -621,9 +621,9 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 
 		return cur
 	}
-	first_partial := dom.is_ancestor_or_self(d, sc, ec) ?base.NIL_HANDLE: child_holding(d, ca, sc)
-	last_partial  := dom.is_ancestor_or_self(d, ec, sc) ?base.NIL_HANDLE: child_holding(d, ca, ec)
-	contained     := collections.array_make(base.Handle, 8, context.temp_allocator)
+	first\ _partial := dom.is_ancestor_or_self(d, sc, ec) ?base.NIL_HANDLE: child_holding(d, ca, sc)
+	last\  _partial := dom.is_ancestor_or_self(d, ec, sc) ?base.NIL_HANDLE: child_holding(d, ca, ec)
+	contained       := collections.array_make(base.Handle, 8, context.temp_allocator)
 
 	for ch := dom.get(d, ca).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 		if ch == first_partial || ch == last_partial do continue

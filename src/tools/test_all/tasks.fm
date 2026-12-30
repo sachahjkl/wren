@@ -9,6 +9,7 @@ time :: #import "std:temporal"
 #import "std:collections"
 #import "std:memory"
 #import "std:threads"
+#import "base:target"
 
 // The actions a program of their own would only wrap: done on a thread of this one.
 
@@ -170,7 +171,7 @@ task_lint_prefs :: proc(t: ^Task_Run) -> bool {
 task_license_tool :: proc(t: ^Task_Run) -> bool {
 	LICENSE_FILE :: "build/tmp/license_tool_test.wrenlicense"
 	PRIVATE_KEY :: "build/tmp/license_tool_private.key"
-	OTHER_KEY :: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	OTHER\ _KEY :: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	VERDICT :: "VALID: Patron licence of Test Name"
 	// (a byte of the signature, past the first dot)
 	ALTERED_AT :: 12
@@ -245,71 +246,73 @@ SERVER_POLL :: 20 * time.Millisecond
 // How long one case of build/fetch may take: the largest is 100 MB through a slow consumer, seconds on loopback.
 FETCH_CASE_LIMIT :: 120 * time.Second
 // The default first port the server tries when this run's block does not say otherwise.
-FLAT_MEMORY_MB :: 60
+FLAT_MEMORY\ _MB :: 60
 QUEUED_MEMORY_MB :: 100
-BYTES_PER_MB :: 1048576
+BYTES_PER\   _MB :: 1048576
 
-task_net_stress :: proc(t: ^Task_Run) -> bool {
-	port_file := fmt.temp("{}/net_stress_{}.port", TEMP_DIR, os.pid())
-	_ = os.remove(port_file)
-	server, why := tooling.spawn({command = {tooling.TESTSERVER_EXE, "-scan", "-port-file", port_file, "-parent-pid", fmt.temp("{}", os.pid())}, log = t.log})
-	if why != "" { task_say(t, "the test server cannot start: {}", why); return false }
-	defer tooling.release(&server)
-	base  := 0
-	began := time.monotonic_now()
+#if target.OS != .Darwin {
+	task_net_stress :: proc(t: ^Task_Run) -> bool {
+		port_file := fmt.temp("{}/net_stress_{}.port", TEMP_DIR, os.pid())
+		_ = os.remove(port_file)
+		server, why := tooling.spawn({command = {tooling.TESTSERVER_EXE, "-scan", "-port-file", port_file, "-parent-pid", fmt.temp("{}", os.pid())}, log = t.log})
+		if why != "" { task_say(t, "the test server cannot start: {}", why); return false }
+		defer tooling.release(&server)
+		base  := 0
+		began := time.monotonic_now()
 
-	for base <= 0 {
-		if data, err := os.read_entire_file(port_file, context.temp_allocator); err == .None { base = parse_or_zero(string(data)) }
-		if done, _ := tooling.poll(&server); done { task_say(t, "the test server stopped at once"); return false }
-		if time.monotonic_since(began) > SERVER_LISTEN_LIMIT { task_say(t, "the test server did not listen"); return false }
-		if base <= 0 { threads.sleep(time.Duration(i64(SERVER_POLL) / 1_000_000) * time.Millisecond) }
+		for base <= 0 {
+			if data, err := os.read_entire_file(port_file, context.temp_allocator); err == .None { base = parse_or_zero(string(data)) }
+			if done, _ := tooling.poll(&server); done { task_say(t, "the test server stopped at once"); return false }
+			if time.monotonic_since(began) > SERVER_LISTEN_LIMIT { task_say(t, "the test server did not listen"); return false }
+			if base <= 0 { threads.sleep(time.Duration(i64(SERVER_POLL) / 1_000_000) * time.Millisecond) }
+		}
+
+		_        = os.remove(port_file)
+		h       := fmt.temp("http://127.0.0.1:{}", base)
+		escaped := regex_escaped(h)
+		big     := fmt.temp("{}/big?mb={}", h, NET_STRESS_MB)
+		whole   := fmt.temp("done: {} bytes", NET_STRESS_MB * BYTES_PER_MB)
+		cases := []Stress_Case {
+			{"hello over http", {fmt.temp("{}/", h), "--print"}, "hello</h1>", 0},
+			{"gzip is decompressed", {fmt.temp("{}/gzip", h), "--collect"}, "done: 130000 bytes", 0},
+			{"redirect chain is followed", {fmt.temp("{}/redirect?n=4", h)}, fmt.temp("final={}/\\s", escaped), 0},
+			{"404 is a response, not an error", {fmt.temp("{}/status/404", h)}, "404", 0},
+			{"POST with body and header", {fmt.temp("{}/echo", h), "--method", "POST", "--body", "abcdef", "--header", "X-Test: yes", "--print"}, `POST 6 bytes, X-Test="yes"`, 0},
+			{"self-signed https is rejected", {fmt.temp("https://127.0.0.1:{}/", base + 1)}, "FAILED: secure connection failed", 0},
+			{"bad URL fails cleanly", {"http://"}, "invalid URL", 0},
+			{"unreachable port fails cleanly", {"http://127.0.0.1:12345/"}, "FAILED: could not connect", 0},
+			{"real https (example.com)", {"https://example.com/"}, "done:", 0},
+			{fmt.temp("stream {} MB with a slow consumer: memory stays flat", NET_STRESS_MB), {"--slow-ms", "2", big}, whole, FLAT_MEMORY_MB},
+			{fmt.temp("collect {} MB", NET_STRESS_MB), {"--collect", big}, whole, 0},
+			{"max-body 10 MB fails early", {"--max-body", "10000000", big}, "response body too large", FLAT_MEMORY_MB},
+			{"cancel mid-stream leaves nothing in flight", {"--cancel-ms", "50", fmt.temp("{}/slow", h)}, "cancel -> true, in flight now: 0", 0},
+			{"cancel a big download", {"--cancel-ms", "30", big}, "after scope close: in_flight=0", FLAT_MEMORY_MB},
+			{"200 concurrent requests", {"--many", "200", fmt.temp("{}/", h)}, "pending=0 in_flight=0 failures=0", 0},
+			{"24 queued 10 MB streams (6 per host at a time, none may time out)", {"--many", "24", "--slow-ms", "1", fmt.temp("{}/big?mb=10", h)}, "pending=0 in_flight=0 failures=0", QUEUED_MEMORY_MB},
+		}
+		failed := 0
+
+		for c in cases {
+			output := fmt.temp("{}/net_stress_{}.txt", TEMP_DIR, os.pid())
+			_       = os.remove(output)
+			p, spawn_why := tooling.spawn({command = join({exe("build/fetch")}, c.args), log = output})
+			if spawn_why != "" { task_say(t, "build/fetch cannot start: {}", spawn_why); return false }
+			code, _ := tooling.wait(&p, FETCH_CASE_LIMIT)
+			u       := tooling.usage(&p)
+			tooling.release(&p)
+			data, _ := os.read_entire_file(output, context.temp_allocator)
+			_        = os.remove(output)
+			good    := true
+			r, err  := pattern_compile(c.expect, context.temp_allocator)
+			if err != "" || !matches(&r, string(data)) { good = false }
+			peak := int(u.peak_bytes / BYTES_PER_MB)
+			if c.peak_mb > 0 && peak > c.peak_mb { good = false }
+			if !good { failed += 1 }
+			task_say(t, "{} {}  (exit {}, peak {} MB)", good ?"PASS": "FAIL", c.title, code, peak)
+			if !good { tooling.append_text(t.log, fmt.temp("{}\n", string(data))) }
+		}
+
+		task_say(t, "failed: {}", failed)
+		return failed == 0
 	}
-
-	_        = os.remove(port_file)
-	h       := fmt.temp("http://127.0.0.1:{}", base)
-	escaped := regex_escaped(h)
-	big     := fmt.temp("{}/big?mb={}", h, NET_STRESS_MB)
-	whole   := fmt.temp("done: {} bytes", NET_STRESS_MB * BYTES_PER_MB)
-	cases := []Stress_Case {
-		{"hello over http", {fmt.temp("{}/", h), "--print"}, "hello</h1>", 0},
-		{"gzip is decompressed", {fmt.temp("{}/gzip", h), "--collect"}, "done: 130000 bytes", 0},
-		{"redirect chain is followed", {fmt.temp("{}/redirect?n=4", h)}, fmt.temp("final={}/\\s", escaped), 0},
-		{"404 is a response, not an error", {fmt.temp("{}/status/404", h)}, "404", 0},
-		{"POST with body and header", {fmt.temp("{}/echo", h), "--method", "POST", "--body", "abcdef", "--header", "X-Test: yes", "--print"}, `POST 6 bytes, X-Test="yes"`, 0},
-		{"self-signed https is rejected", {fmt.temp("https://127.0.0.1:{}/", base + 1)}, "FAILED: secure connection failed", 0},
-		{"bad URL fails cleanly", {"http://"}, "invalid URL", 0},
-		{"unreachable port fails cleanly", {"http://127.0.0.1:12345/"}, "FAILED: could not connect", 0},
-		{"real https (example.com)", {"https://example.com/"}, "done:", 0},
-		{fmt.temp("stream {} MB with a slow consumer: memory stays flat", NET_STRESS_MB), {"--slow-ms", "2", big}, whole, FLAT_MEMORY_MB},
-		{fmt.temp("collect {} MB", NET_STRESS_MB), {"--collect", big}, whole, 0},
-		{"max-body 10 MB fails early", {"--max-body", "10000000", big}, "response body too large", FLAT_MEMORY_MB},
-		{"cancel mid-stream leaves nothing in flight", {"--cancel-ms", "50", fmt.temp("{}/slow", h)}, "cancel -> true, in flight now: 0", 0},
-		{"cancel a big download", {"--cancel-ms", "30", big}, "after scope close: in_flight=0", FLAT_MEMORY_MB},
-		{"200 concurrent requests", {"--many", "200", fmt.temp("{}/", h)}, "pending=0 in_flight=0 failures=0", 0},
-		{"24 queued 10 MB streams (6 per host at a time, none may time out)", {"--many", "24", "--slow-ms", "1", fmt.temp("{}/big?mb=10", h)}, "pending=0 in_flight=0 failures=0", QUEUED_MEMORY_MB},
-	}
-	failed := 0
-
-	for c in cases {
-		output := fmt.temp("{}/net_stress_{}.txt", TEMP_DIR, os.pid())
-		_       = os.remove(output)
-		p, spawn_why := tooling.spawn({command = join({exe("build/fetch")}, c.args), log = output})
-		if spawn_why != "" { task_say(t, "build/fetch cannot start: {}", spawn_why); return false }
-		code, _ := tooling.wait(&p, FETCH_CASE_LIMIT)
-		u       := tooling.usage(&p)
-		tooling.release(&p)
-		data, _ := os.read_entire_file(output, context.temp_allocator)
-		_        = os.remove(output)
-		good    := true
-		r, err  := pattern_compile(c.expect, context.temp_allocator)
-		if err != "" || !matches(&r, string(data)) { good = false }
-		peak := int(u.peak_bytes / BYTES_PER_MB)
-		if c.peak_mb > 0 && peak > c.peak_mb { good = false }
-		if !good { failed += 1 }
-		task_say(t, "{} {}  (exit {}, peak {} MB)", good ?"PASS": "FAIL", c.title, code, peak)
-		if !good { tooling.append_text(t.log, fmt.temp("{}\n", string(data))) }
-	}
-
-	task_say(t, "failed: {}", failed)
-	return failed == 0
 }

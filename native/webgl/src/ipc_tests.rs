@@ -14,8 +14,11 @@ const LONG_ENOUGH: Duration = Duration::from_secs(60);
 /// Streams of hostile commands: each that loses its context costs a new device, seconds on a software adapter.
 const HOSTILE_ROUNDS: u32 = 60;
 
-fn ring_mem() -> Vec<u64> {
-    vec![0u64; (4096 + SMALL_RING as usize) / 8 + 1]
+#[repr(align(64))]
+struct RingMemory([u64; (4096 + SMALL_RING as usize) / 8]);
+
+fn ring_mem() -> RingMemory {
+    RingMemory([0; (4096 + SMALL_RING as usize) / 8])
 }
 
 // ---- the wire ----
@@ -69,7 +72,7 @@ fn attributes_that_cannot_be_are_refused() {
 #[test]
 fn more_than_a_ring_goes_through_a_ring_in_order() {
     let mut mem = ring_mem();
-    let ring = unsafe { Ring::on(mem.as_mut_ptr() as *mut u8, SMALL_RING) };
+    let ring = unsafe { Ring::on(mem.0.as_mut_ptr().cast(), SMALL_RING) };
     let (writer_bell, reader_bell) = sys::test_bell_pair();
     const TOTAL: usize = 1 << 22;
     let sender = std::thread::spawn(move || {
@@ -89,7 +92,7 @@ fn more_than_a_ring_goes_through_a_ring_in_order() {
 #[test]
 fn an_index_that_cannot_be_is_corruption_on_both_ends() {
     let mut mem = ring_mem();
-    let ring = unsafe { Ring::on(mem.as_mut_ptr() as *mut u8, SMALL_RING) };
+    let ring = unsafe { Ring::on(mem.0.as_mut_ptr().cast(), SMALL_RING) };
     let (a, b) = sys::test_bell_pair();
     let mut w = RingWriter::new(ring);
     w.test_corrupt();
@@ -98,9 +101,8 @@ fn an_index_that_cannot_be_is_corruption_on_both_ends() {
     assert_eq!(r.read(&mut out, &b), Err(IpcError::Corrupt), "a write index past the capacity");
 
     let mut mem = ring_mem();
-    let ring = unsafe { Ring::on(mem.as_mut_ptr() as *mut u8, SMALL_RING) };
-    // (the second u64 of the head's second line: the read index, ahead of what was ever written)
-    mem[8] = 1 << 40;
+    let ring = unsafe { Ring::on(mem.0.as_mut_ptr().cast(), SMALL_RING) };
+    ring.test_corrupt_read();
     let mut w = RingWriter::new(ring);
     assert_eq!(w.write(&[1, 2, 3], &a, &|| false, None), Err(IpcError::Corrupt), "a read index past what was written");
 }
@@ -108,7 +110,7 @@ fn an_index_that_cannot_be_is_corruption_on_both_ends() {
 #[test]
 fn a_full_ring_nobody_reads_has_a_deadline() {
     let mut mem = ring_mem();
-    let ring = unsafe { Ring::on(mem.as_mut_ptr() as *mut u8, SMALL_RING) };
+    let ring = unsafe { Ring::on(mem.0.as_mut_ptr().cast(), SMALL_RING) };
     let (a, _b) = sys::test_bell_pair();
     let mut w = RingWriter::new(ring);
     let data = vec![0u8; SMALL_RING as usize + 1];
@@ -324,8 +326,10 @@ fn one_process_for_many_contexts_with_its_rights_lowered() {
     for what in ["dll-search", "privileges", "low-integrity"] {
         assert!(lowered.contains(what), "{what} is not in {lowered}");
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     assert!(lowered.contains("no-new-privs"), "{lowered}");
+    #[cfg(target_os = "macos")]
+    assert_eq!(lowered, "reset-ids,no-core");
     assert!(a.draws_and_reads());
     b.clear(0.0, 0.0, 1.0);
     assert_eq!(b.pixel(), Some([0, 0, 255, 255]), "each has its own");
@@ -727,4 +731,174 @@ fn a_reply_that_is_not_kept_says_how_much_it_needs() {
     assert_eq!(n, 8 * 8 * 4);
     assert_eq!(small, [7u8; 4], "nothing written");
     let _ = Reply::empty();
+}
+
+#[cfg(target_os = "macos")]
+mod darwin {
+    use super::*;
+    use std::os::fd::AsRawFd;
+    use std::sync::atomic::AtomicU32;
+
+    const ROLE_PREFIX: &str = "--wren-test-darwin-ipc=";
+    const CHILD_ENTRY: &str = "ipc_tests::darwin::child_entry";
+    const TEST_WAIT: Duration = Duration::from_secs(10);
+    const IDLE_FAILSAFE: Duration = Duration::from_secs(30);
+    const TEST_WAIT_MILLISECONDS: u32 = TEST_WAIT.as_millis() as u32;
+    const SHARED_WORD_BYTES: u64 = size_of::<AtomicU32>() as u64;
+    const FIRST_VALUE: u32 = 37;
+    const SECOND_VALUE: u32 = 61;
+    const CHILD_VALUE: u32 = 79;
+
+    fn start(mode: &str) -> sys::Child {
+        let exe = std::env::current_exe().unwrap();
+        let extra = [CHILD_ENTRY.into(), "--exact".into(), "--skip".into()];
+        sys::spawn(&exe, &extra, &format!("{ROLE_PREFIX}{mode}:"), false, false).unwrap()
+    }
+
+    fn announce_end(bell: &sys::Bell, expected: Result<(), IpcError>) {
+        assert_eq!(sys::test_wait_bell(bell, Instant::now() + TEST_WAIT), expected);
+    }
+
+    fn receive(end: &sys::ChildEnd) -> *mut u8 {
+        // Token zero is the FIFO section token on Darwin.
+        end.sections.map_token(0, SHARED_WORD_BYTES).unwrap()
+    }
+
+    #[test]
+    fn child_entry() {
+        let Some(role) = std::env::args().find_map(|arg| arg.strip_prefix(ROLE_PREFIX).map(str::to_owned)) else {
+            return;
+        };
+        let (mode, role) = role.split_once(':').unwrap();
+        if mode == "protocol" {
+            sys::exit_now(child::main(role));
+        }
+        let end = sys::open_child(role).unwrap();
+        assert!(unsafe { ipc::control_ok(end.control) });
+        sys::lower_rights().unwrap();
+        match mode {
+            "transfer" => {
+                announce_end(&end.bell, Ok(()));
+                let first = receive(&end);
+                let second = receive(&end);
+                unsafe {
+                    assert_eq!((*first.cast::<AtomicU32>()).load(Ordering::Acquire), FIRST_VALUE);
+                    assert_eq!((*second.cast::<AtomicU32>()).load(Ordering::Acquire), SECOND_VALUE);
+                    (*second.cast::<AtomicU32>()).store(CHILD_VALUE, Ordering::Release);
+                    sys::unmap(first, SHARED_WORD_BYTES);
+                    sys::unmap(second, SHARED_WORD_BYTES);
+                }
+                end.bell.ring();
+            }
+            "supervisor" => {
+                announce_end(&end.bell, Ok(()));
+                let shared = receive(&end);
+                let leaf = start("idle");
+                announce_end(leaf.bell(), Ok(()));
+                unsafe { (*shared.cast::<AtomicU32>()).store(leaf.pid(), Ordering::Release) };
+                end.bell.ring();
+                // This deadline cleans up the fixture if the outer test fails before it sends SIGKILL.
+                announce_end(&end.bell, Err(IpcError::Gone));
+                unsafe { sys::unmap(shared, SHARED_WORD_BYTES) };
+            }
+            "idle" => {
+                end.bell.ring();
+                // Keep the command reader inactive. Only the independent exit watch can notice the parent's death.
+                let limit = Instant::now() + IDLE_FAILSAFE;
+                while Instant::now() < limit {
+                    std::thread::park_timeout(limit.saturating_duration_since(Instant::now()));
+                }
+                panic!("the parent death watch did not exit");
+            }
+            descriptor => {
+                let descriptor = descriptor.parse::<libc::c_int>().unwrap();
+                assert_eq!(unsafe { libc::fcntl(descriptor, libc::F_GETFD) }, -1);
+                assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(libc::EBADF));
+                end.bell.ring();
+            }
+        }
+        sys::exit_now(0);
+    }
+
+    #[test]
+    fn transfers_two_fixed_sections_in_order_without_a_device() {
+        let child = start("transfer");
+        let first = sys::Section::create(SHARED_WORD_BYTES).unwrap();
+        let second = sys::Section::create(SHARED_WORD_BYTES).unwrap();
+        unsafe {
+            (*first.base().cast::<AtomicU32>()).store(FIRST_VALUE, Ordering::Release);
+            (*second.base().cast::<AtomicU32>()).store(SECOND_VALUE, Ordering::Release);
+        }
+        assert!(child.share(&first).is_some());
+        assert!(child.share(&second).is_some());
+        // The socket owns a reference even when the sender closes the original descriptor.
+        drop(first);
+        child.bell().ring();
+        announce_end(child.bell(), Ok(()));
+        assert_eq!(unsafe { (*second.base().cast::<AtomicU32>()).load(Ordering::Acquire) }, CHILD_VALUE);
+        assert!(child.wait_end(TEST_WAIT_MILLISECONDS));
+        assert_eq!(child.exit_code(), Some(0));
+    }
+
+    #[test]
+    fn excludes_an_unrelated_inheritable_descriptor() {
+        let section = sys::Section::create(SHARED_WORD_BYTES).unwrap();
+        let descriptor = sys::test_inheritable_descriptor(&section);
+        let child = start(&descriptor.as_raw_fd().to_string());
+        announce_end(child.bell(), Ok(()));
+        assert!(child.wait_end(TEST_WAIT_MILLISECONDS));
+        assert_eq!(child.exit_code(), Some(0));
+    }
+
+    #[test]
+    fn the_gpu_role_accepts_a_target_and_exits_without_a_device() {
+        use ipc::{Dir, ToChild, Words};
+
+        const FRAME_SIDE: u32 = 2;
+        const UNKNOWN_CONTEXT: u32 = 1;
+        let child = start("protocol");
+        let mut writer = RingWriter::new(unsafe { Ring::at(child.control(), Dir::ToChild) });
+        let (section, _, _) = frame_section(FRAME_SIDE, FRAME_SIDE);
+        let token = child.share(&section).unwrap();
+        let mut target = Words::default();
+        target.u64(token).u64(section.bytes()).u32(FRAME_SIDE).u32(FRAME_SIDE);
+        let deadline = Some(Instant::now() + TEST_WAIT);
+        let gone = || child.exit_code().is_some();
+        let bell = child.bell();
+        let head = Head { kind: ToChild::Target as u32, ctx: UNKNOWN_CONTEXT, len: target.0.len() as u64, ..Head::default() };
+        writer.write(&head.to_bytes(), bell, &gone, deadline).unwrap();
+        writer.write(&target.0, bell, &gone, deadline).unwrap();
+        let head = Head { kind: ToChild::Exit as u32, ..Head::default() };
+        writer.write(&head.to_bytes(), bell, &gone, deadline).unwrap();
+        assert!(child.wait_end(TEST_WAIT_MILLISECONDS));
+        assert_eq!(child.exit_code(), Some(0));
+    }
+
+    #[test]
+    fn kills_and_reaps_then_starts_a_fresh_child() {
+        let child = start("idle");
+        announce_end(child.bell(), Ok(()));
+        assert!(!child.wait_end(0));
+        child.kill();
+        announce_end(child.bell(), Err(IpcError::Gone));
+        assert!(child.wait_end(TEST_WAIT_MILLISECONDS));
+        let status = child.exit_code().unwrap() as libc::c_int;
+        assert!(libc::WIFSIGNALED(status));
+        assert_eq!(libc::WTERMSIG(status), libc::SIGKILL);
+        transfers_two_fixed_sections_in_order_without_a_device();
+    }
+
+    #[test]
+    fn parent_death_exits_even_when_the_child_does_not_read_commands() {
+        let supervisor = start("supervisor");
+        let shared = sys::Section::create(SHARED_WORD_BYTES).unwrap();
+        assert!(supervisor.share(&shared).is_some());
+        supervisor.bell().ring();
+        announce_end(supervisor.bell(), Ok(()));
+        let pid = unsafe { (*shared.base().cast::<AtomicU32>()).load(Ordering::Acquire) };
+        assert!(sys::test_pid_alive(pid));
+        supervisor.kill();
+        assert!(supervisor.wait_end(TEST_WAIT_MILLISECONDS));
+        wait_for(TEST_WAIT / 2, "the GPU child to exit after its parent", || !sys::test_pid_alive(pid));
+    }
 }

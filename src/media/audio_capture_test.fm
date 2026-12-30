@@ -1,0 +1,129 @@
+#module media
+
+#import "std:collections"
+#import "std:testing"
+time :: #import "std:temporal"
+
+@(test)
+media_capture_obeys_playback_controls :: proc(t: ^testing.T) {
+	SAMPLE_RATE :: 48000
+	// Two frames let the test consume one on each side of a pause.
+	first  := f32.[0.25, 0.5]
+	second := f32.[-0.5, -0.75]
+	p      := player_create(nil, nil, {}, nil, nil)
+	defer player_destroy(p)
+	out := null_audio_open(SAMPLE_RATE)
+	p.out, p.a_rate, p.a_active = out, SAMPLE_RATE, true
+	defer {
+		p.out = nil
+		out.destroy(out)
+	}
+	clock := mono_ns()
+	(^Null_Audio)(out.impl).test_clock = &clock
+	capture := audio_capture_create(2)
+	defer audio_capture_release(capture)
+	player_set_capture(p, capture)
+
+	stereo: collections.Array(f32)
+	defer collections.destroy(&stereo)
+	trimming, have_expect := false, false
+	expect: Time
+	buffer: [1]f32
+	block := Audio_Block {rate = SAMPLE_RATE, channels = 1, frames = len(first), samples = first[:]}
+	original_epoch := capture.epoch.load(.Acquire)
+	if !testing.expect(t, audio_write_block(p, &block, &stereo, &trimming, 0, &expect, &have_expect, 1, p.seek_gen)) do return
+	channels, written := audio_capture_read(capture, buffer, len(buffer), SAMPLE_RATE)
+	testing.expect_value(t, channels, 1)
+	testing.expect_value(t, written, 0)
+	testing.expect_value(t, out.queued(out), len(first))
+
+	player_play(p)
+	player_tick(p)
+	_, written = audio_capture_read(capture, buffer, len(buffer), SAMPLE_RATE)
+	testing.expect_value(t, written, 0)
+	testing.expect(t, audio_sync_output(p, p.seek_gen))
+	_, written = audio_capture_read(capture, buffer, len(buffer), SAMPLE_RATE)
+	testing.expect_value(t, written, 1)
+	testing.expect_value(t, buffer[0], first[0])
+
+	player_pause(p)
+	_, written = audio_capture_read(capture, buffer, len(buffer), SAMPLE_RATE)
+	testing.expect_value(t, written, 0)
+	player_play(p)
+	player_tick(p)
+	_, written = audio_capture_read(capture, buffer, len(buffer), SAMPLE_RATE)
+	testing.expect_value(t, written, 1)
+	testing.expect_value(t, buffer[0], first[1])
+
+	// Leave old PCM queued, then model a worker publication that lost the race with a seek.
+	audio_capture_write(capture, original_epoch, first, 1, SAMPLE_RATE, 0, len(first), 1)
+	old_generation := p.seek_gen
+	player_seek(p, seconds_time(1))
+	p.out.stop(out)
+	p.out.flush(out)
+	p.a_running, p.a_written = false, 0
+	have_expect = false
+	audio_capture_write(capture, original_epoch, first, 1, SAMPLE_RATE, 0, len(first), 1)
+	testing.expect(t, !audio_push(p, [2]f32 {0.5, 0.5} [:], old_generation, first, 1, 1))
+	testing.expect(t, !player_seek_done(p))
+	block.samples = second[:]
+	if !testing.expect(t, audio_write_block(p, &block, &stereo, &trimming, 0, &expect, &have_expect, 1, p.seek_gen)) do return
+	player_tick(p)
+	testing.expect(t, player_seek_done(p))
+	testing.expect(t, audio_sync_output(p, p.seek_gen))
+	_, written = audio_capture_read(capture, buffer, len(buffer), SAMPLE_RATE)
+	testing.expect_value(t, written, 1)
+	testing.expect_value(t, buffer[0], second[0])
+
+	player_set_volume(p, 1, true)
+	_, written = audio_capture_read(capture, buffer, len(buffer), SAMPLE_RATE)
+	testing.expect_value(t, written, 0)
+	player_set_volume(p, 1, false)
+	_, written = audio_capture_read(capture, buffer, len(buffer), SAMPLE_RATE)
+	testing.expect_value(t, written, 0)
+
+	// Advance the output clock after decoding ends. Even unread graph PCM must not survive the end.
+	epoch := capture.epoch.load(.Acquire)
+	audio_capture_write(capture, epoch, second, 1, SAMPLE_RATE, 0, len(second), 1)
+	testing.expect(t, audio_sync_output(p, p.seek_gen))
+	clock  += i64(time.Second)
+	p.a_eos = true
+	player_tick(p)
+	testing.expect(t, p.ended)
+	_, written = audio_capture_read(capture, buffer, len(buffer), SAMPLE_RATE)
+	testing.expect_value(t, written, 0)
+}
+
+@(test)
+media_capture_bounds_and_resampling :: proc(t: ^testing.T) {
+	// This rate exceeds the half-second capacity limit and gives a 2:1 graph conversion.
+	SAMPLE\ _RATE :: 384_000
+	GRAPH\  _RATE :: SAMPLE_RATE / 2
+	capture := audio_capture_create(2)
+	defer audio_capture_release(capture)
+	epoch := capture.epoch.load(.Acquire)
+	capture.playing.store(true, .Release)
+
+	// A gap can be larger than the ring. It must take only one ring of work and space.
+	audio_capture_write(capture, epoch, nil, 1, SAMPLE_RATE, 0, 2 * CAPTURE_MAX_FRAMES, 1)
+	testing.expect_value(t, len(capture.ring), CAPTURE_MAX_FRAMES)
+	testing.expect_value(t, capture.write - capture.read, i64(CAPTURE_MAX_FRAMES))
+	audio_capture_reset(capture)
+	capture.playing.store(true, .Release)
+	source := f32.[0.25, 0.5, 0.75, 1]
+	latest := capture.epoch.load(.Acquire)
+	audio_capture_write(capture, latest, source, 1, SAMPLE_RATE, 0, len(source), 1)
+	audio_capture_write(capture, epoch, nil, 1, SAMPLE_RATE, 0, len(source), 1)
+	buffer: [2]f32
+	channels, written := audio_capture_read(capture, buffer, len(buffer), GRAPH_RATE)
+	testing.expect_value(t, channels, 1)
+	testing.expect_value(t, written, len(buffer))
+	testing.expect_value(t, buffer[0], source[0])
+	testing.expect_value(t, buffer[1], source[2])
+
+	// Above the graph's supported channel count, discard the format rather than downmix it.
+	audio_capture_write(capture, latest, nil, capture.max_channels + 1, SAMPLE_RATE, 0, len(source), 1)
+	_, written = audio_capture_read(capture, buffer, len(buffer), GRAPH_RATE)
+	testing.expect_value(t, written, 0)
+	testing.expect_value(t, len(capture.ring), 0)
+}

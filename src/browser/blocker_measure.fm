@@ -13,14 +13,14 @@ time :: #import "std:temporal"
 // wrentool bench blocker runs it over a list of sites with and without the blocker.
 
 Load_Measure :: struct {
-	active:   bool,
-	url:      string,
-	start:    time.Monotonic_Instant,
-	paint_ms: f64,
-	done_ms:  f64,
-	cpu0:     f64,
-	tab:      u64,
-	timer:    base.Handle,
+	active:     bool,
+	url:        string,
+	start:      time.Monotonic_Instant,
+	paint\ _ms: f64,
+	done\  _ms: f64,
+	cpu0:       f64,
+	tab:        u64,
+	timer:      base.Handle,
 }
 
 @(private = "file")

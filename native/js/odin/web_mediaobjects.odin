@@ -174,21 +174,45 @@ quality_at :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, i: int, integer:
 @(export, link_name = "wjr_VideoPlaybackQuality_get_totalFrameDelay")     wjr_VideoPlaybackQuality_get_totalFrameDelay     :: proc "c" (ctx: ^wj.Context, t: wj.JSValue) -> wj.JSValue { return quality_at(ctx, t, 4, false) }
 
 // ---- requestVideoFrameCallback ----
-@(private = "file") Vfc_Rec :: struct { used: u8, gen: u32, id: u64, handle: u64, fn: wj.JSValue }
+// The high bit opts in to host-directed release of a slot. Keep it in sync with media_rvfc.fm.
+@(private = "file") VFC_RELEASE_FLAG :: u32(1) << 31
+@(private = "file") Vfc_Rec :: struct { id: u64, handle: u64, fn: wj.JSValue, next_free: u32 }
 @(private = "file") vfc_recs: [^]Vfc_Rec
 @(private = "file") vfc_cap, vfc_count: u32
+@(private = "file") vfc_free: u32 // one-based so zero means the free list is empty
 
 @(private = "file")
 vfc_alloc :: proc "contextless" () -> u32 {
-	for i: u32 = 0; i < vfc_count; i += 1 { if vfc_recs[i].used == 0 { return i } }
+	if vfc_free != 0 {
+		slot := vfc_free - 1
+		vfc_free = vfc_recs[slot].next_free
+		return slot
+	}
 	if vfc_count == vfc_cap {
-		cap := vfc_cap != 0 ? vfc_cap * 2 : 8
+		limit :: u32(max(uint) / size_of(Vfc_Rec))
+		if vfc_cap == limit { return max(u32) }
+		cap := vfc_cap != 0 ? min(vfc_cap * 2, limit) : 8 // start small for pages with a few videos
 		n := ([^]Vfc_Rec)(wj.libc_realloc(vfc_recs, uint(cap) * size_of(Vfc_Rec)))
 		if n == nil { return max(u32) }
-		wj.memset(&n[vfc_cap], 0, uint(cap - vfc_cap) * size_of(Vfc_Rec))
 		vfc_recs = n; vfc_cap = cap
 	}
 	r := vfc_count; vfc_count += 1; return r
+}
+
+@(private = "file")
+vfc_recycle :: proc "contextless" (slot: u32) {
+	vfc_recs[slot] = Vfc_Rec{next_free = vfc_free}
+	vfc_free = slot + 1
+}
+
+@(export, link_name = "wj_drop_video_frame_callback")
+wj_drop_video_frame_callback :: proc "c" (slot: u32) {
+	if slot >= vfc_count || vfc_recs[slot].id == 0 { return }
+	ctx := wj.realm_ctx()
+	wj.wj_stack_enter(ctx)
+	fn := vfc_recs[slot].fn
+	vfc_recycle(slot)
+	wj.JS_FreeValue(ctx, fn)
 }
 
 @(private = "file")
@@ -214,20 +238,16 @@ video_frame_callback_index :: proc "contextless" () -> i32 { return wj.table_ind
 
 @(export, link_name = "wj_cb_video_frame")
 wj_cb_video_frame :: proc "c" (user: i32, now: f64) {
+	slot := u32(user)
+	if slot >= vfc_count || vfc_recs[slot].id == 0 { return }
 	ctx := wj.realm_ctx()
 	wj.wj_stack_enter(ctx)
-	slot := u32(user)
-	if slot >= vfc_count || vfc_recs[slot].used == 0 { return }
-	fn := wj.JS_DupValue(ctx, vfc_recs[slot].fn)
-	handle := vfc_recs[slot].handle; id := vfc_recs[slot].id
-	wj.JS_FreeValue(ctx, vfc_recs[slot].fn)
-	vfc_recs[slot].fn = wj.UNDEFINED
-	vfc_recs[slot].used = 0
-	vfc_recs[slot].gen += 1
-	args := [2]wj.JSValue{ wj.new_float64(ctx, now), vfc_metadata(ctx, handle, id) }
-	r := wj.JS_Call(ctx, fn, wj.realm_global(), 2, &args[0])
+	rec := vfc_recs[slot]
+	vfc_recycle(slot)
+	args := [2]wj.JSValue{ wj.new_float64(ctx, now), vfc_metadata(ctx, rec.handle, rec.id) }
+	r := wj.JS_Call(ctx, rec.fn, wj.realm_global(), 2, &args[0])
 	if wj.is_exception(r) { wj.wj_report_pending(ctx) } else { wj.JS_FreeValue(ctx, r) }
-	wj.JS_FreeValue(ctx, args[0]); wj.JS_FreeValue(ctx, args[1]); wj.JS_FreeValue(ctx, fn)
+	wj.JS_FreeValue(ctx, args[0]); wj.JS_FreeValue(ctx, args[1]); wj.JS_FreeValue(ctx, rec.fn)
 }
 
 @(export, link_name = "wjr_HTMLVideoElement_requestVideoFrameCallback")
@@ -237,12 +257,14 @@ wjr_HTMLVideoElement_requestVideoFrameCallback :: proc "c" (ctx: ^wj.Context, th
 	if !wj.JS_IsFunction(ctx, argv[0]) { return wj.JS_ThrowTypeError(ctx, "Failed to execute 'requestVideoFrameCallback' on 'HTMLVideoElement': The callback provided as parameter 1 is not a function.") }
 	slot := vfc_alloc()
 	if slot == max(u32) { return wj.JS_ThrowOutOfMemory(ctx) }
-	id := wj.wr_HTMLVideoElement_requestVideoFrameCallback(wj.handle_of(self), video_frame_callback_index(), i32(slot))
-	if id == 0 { return wj.wj_throw_dom(ctx, "QuotaExceededError", "too many video frame callbacks (media.video_frame_callbacks.max)") }
-	vfc_recs[slot].used = 1
-	vfc_recs[slot].id = id
-	vfc_recs[slot].handle = wj.handle_of(self)
-	vfc_recs[slot].fn = wj.JS_DupValue(ctx, argv[0])
+	handle := wj.handle_of(self)
+	callback := u32(video_frame_callback_index()) | VFC_RELEASE_FLAG
+	id := wj.wr_HTMLVideoElement_requestVideoFrameCallback(handle, i32(callback), i32(slot))
+	if id == 0 {
+		vfc_recycle(slot)
+		return wj.wj_throw_dom(ctx, "QuotaExceededError", "too many video frame callbacks (media.video_frame_callbacks.max)")
+	}
+	vfc_recs[slot] = Vfc_Rec{id = id, handle = handle, fn = wj.JS_DupValue(ctx, argv[0])}
 	return wj.new_uint32(ctx, u32(id))
 }
 
@@ -253,15 +275,6 @@ wjr_HTMLVideoElement_cancelVideoFrameCallback :: proc "c" (ctx: ^wj.Context, thi
 	id: u32 = 0
 	if !wj.wj_to_uint32(ctx, argv[0], &id, 32, 0) { return wj.EXCEPTION }
 	wj.wr_HTMLVideoElement_cancelVideoFrameCallback(wj.handle_of(self), u64(id))
-	for i: u32 = 0; i < vfc_count; i += 1 {
-		if vfc_recs[i].used != 0 && vfc_recs[i].id == u64(id) {
-			wj.JS_FreeValue(ctx, vfc_recs[i].fn)
-			vfc_recs[i].fn = wj.UNDEFINED
-			vfc_recs[i].used = 0
-			vfc_recs[i].gen += 1
-			break
-		}
-	}
 	return wj.UNDEFINED
 }
 

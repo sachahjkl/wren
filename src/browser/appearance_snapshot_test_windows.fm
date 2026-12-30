@@ -1,0 +1,25 @@
+#module browser
+
+#import "std:testing"
+#import "wb:style"
+
+@(test)
+appearance_snapshot_keeps_latest_complete_value :: proc(t: ^testing.T) {
+	first  := style.Os_Appearance {known = true, has_highlight = true, highlight = {1, 0, 0, 1}}
+	newest := style.Os_Appearance {known = true, dark = true, has_highlight = true, highlight = {0, 0, 1, 1}}
+	snapshots: Appearance_Snapshots
+	appearance_snapshots_init(&snapshots)
+	_, ready := appearance_snapshot_take(&snapshots)
+	testing.expect(t, !ready)
+
+	appearance_snapshot_publish(&snapshots, first)
+	appearance_snapshot_publish(&snapshots, newest)
+	current, ok := appearance_snapshot_take(&snapshots)
+	testing.expect(t, ok && current == newest)
+	_, ready = appearance_snapshot_take(&snapshots)
+	testing.expect(t, !ready)
+
+	appearance_snapshot_publish(&snapshots, first)
+	current, ok = appearance_snapshot_take(&snapshots)
+	testing.expect(t, ok && current == first)
+}

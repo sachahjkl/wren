@@ -582,8 +582,8 @@ posts_keep_order_lose_nothing_and_discarded_never_run :: proc(t: ^testing.T) {
 // The clock moved by a test: what falls due runs at once, each timer at its own time, and nothing else waits.
 @(test)
 clock_advance_fires_what_falls_due_without_waiting :: proc(t: ^testing.T) {
-	CLOCK_TEST_DELAY_MS :: 3_600_000 // an hour: a test that really waited would never end
-	CLOCK_TEST_PERIOD_MS :: 1000
+	CLOCK_TEST_DELAY\  _MS :: 3_600_000 // an hour: a test that really waited would never end
+	CLOCK_TEST_PERIOD\ _MS :: 1000
 	CLOCK_TEST_TICKS :: 4
 	l: Loop
 	loop_init(&l)
@@ -690,8 +690,8 @@ now_ns_costs_a_test_of_a_pointer :: proc(_: ^testing.T) {
 @(test)
 post_rate_and_latency :: proc(_: ^testing.T) {
 	POST_BENCH_POSTS :: 1_000_000
-	POST_BENCH_FEW_THREADS :: 1
-	POST_BENCH_MANY_THREADS :: 4
+	POST_BENCH_FEW\  _THREADS :: 1
+	POST_BENCH_MANY\ _THREADS :: 4
 	POST_BENCH_ROUND_TRIPS :: 2_000
 	if base.perf_skip("posts to the loop: rate from several threads, latency of one") { return }
 	l: Loop

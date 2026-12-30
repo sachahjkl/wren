@@ -82,7 +82,7 @@ Page_Forms :: struct {
 	picker:       base.Handle, // input waiting for its picker
 	picker_color: bool,
 	picker_timer: base.Handle,
-	left_timer:   base.Handle, // page_login_left_soon: the look at a typed password's field that left the document
+	left\ _timer: base.Handle, // page_login_left_soon: the look at a typed password's field that left the document
 	popover:      Popover_State, // the showing popovers (popover.odin)
 }
 

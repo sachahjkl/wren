@@ -1,0 +1,12 @@
+#+build darwin
+#module wasm
+
+#import "wb:host"
+
+@(private)
+thread_stack_low :: proc(here: uintptr) -> uintptr {
+	low, high := host.thread_stack_bounds()
+	// Wasmtime can enter from a host callback. Use only the interval sampled at thread startup.
+	if here < low || here >= high do return 0
+	return low
+}

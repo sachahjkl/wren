@@ -1,0 +1,226 @@
+#+build darwin
+#module js
+
+#import "std:strings"
+#import "std:temporal"
+#import "std:text/strconv"
+
+@(private) SECONDS_PER_HOUR :: 60 * SECONDS_PER_MINUTE
+@(private) DAYS_PER_WEEK :: 7
+@(private) COMMON_YEAR_DAYS :: 365
+@(private) JULIAN_LEAP_DAY :: 60 // J60 is March 1 because the J form does not count February 29.
+@(private) POSIX_MIN_NAME_BYTES :: 3 // POSIX requires at least three bytes for a designation.
+@(private) POSIX_MAX_OFFSET_HOUR :: 24 // POSIX allows offsets up to 24:59:59 in either direction.
+@(private) POSIX_MAX_TRANSITION_HOUR :: 167 // TZif v3 allows signed transition times up to almost a week from midnight.
+@(private) POSIX_MAX_COMPONENT :: 59 // A minute or second field ranges from 0 to 59.
+@(private) POSIX_DEFAULT_TRANSITION_HOUR :: 2 // POSIX defaults to 02:00 wall time if the date has no time.
+@(private) POSIX_DAYLIGHT_ADVANCE :: SECONDS_PER_HOUR
+@(private) POSIX_LAST_WEEK :: 5 // In Mm.w.d, week 5 means the last matching weekday.
+
+@(private)
+Timezone_Continuation :: struct {
+	present:         bool,
+	has_daylight:    bool,
+	standard_offset: i32,
+	daylight_offset: i32,
+	daylight_start:  Timezone_Date_Rule,
+	daylight_end:    Timezone_Date_Rule,
+}
+
+@(private)
+Timezone_Date_Kind :: enum { Zero_Based, Julian, Month_Weekday }
+
+@(private)
+Timezone_Date_Rule :: struct {
+	kind:    Timezone_Date_Kind,
+	day:     int,
+	month:   u8,
+	week:    int,
+	weekday: int,
+	second_of_day: i32,
+}
+
+@(private)
+timezone_posix :: proc "contextless" (text: string) -> (rule: Timezone_Continuation, ok: bool) {
+	remaining := text
+	if !timezone_skip_designation(&remaining) do return {}, false
+	west, has_offset := timezone_posix_clock(&remaining, POSIX_MAX_OFFSET_HOUR)
+	if !has_offset do return {}, false
+	rule.present         = true
+	rule.standard_offset = -west
+	if remaining == "" do return rule, true
+
+	if !timezone_skip_designation(&remaining) do return {}, false
+	rule.has_daylight    = true
+	rule.daylight_offset = rule.standard_offset + POSIX_DAYLIGHT_ADVANCE
+	if remaining != "" && remaining[0] != ',' {
+		daylight_west, parsed := timezone_posix_clock(&remaining, POSIX_MAX_OFFSET_HOUR)
+		if !parsed do return {}, false
+		rule.daylight_offset = -daylight_west
+	}
+
+	// A continuation that changes the offset must specify both transition dates.
+	if remaining == "" || remaining[0] != ',' do return {}, false
+	start, end, found := strings.cut_byte(remaining[1:], ',')
+	if !found do return {}, false
+	start_rule, start_ok := timezone_posix_date(start)
+	end_rule, end_ok     := timezone_posix_date(end)
+	if !start_ok || !end_ok do return {}, false
+	rule.daylight_start = start_rule
+	rule.daylight_end   = end_rule
+	return rule, true
+}
+
+@(private)
+timezone_skip_designation :: proc "contextless" (text: ^string) -> bool {
+	if len(text^) == 0 do return false
+	if text^[0] == '<' {
+		name, remaining, closed := strings.cut_byte(text^[1:], '>')
+		if !closed || len(name) < POSIX_MIN_NAME_BYTES do return false
+
+		for character in transmute([]u8) name {
+			if !(character >= 'A' && character <= 'Z' || character >= 'a' && character <= 'z' ||
+				character >= '0' && character <= '9' || character == '+' || character == '-') do return false
+		}
+
+		text^ = remaining
+		return true
+	}
+	index := 0
+
+	for character in transmute([]u8)(text^) {
+		if !(character >= 'A' && character <= 'Z' || character >= 'a' && character <= 'z') do break
+		index += 1
+	}
+
+	text^ = text^[index:]
+	return index >= POSIX_MIN_NAME_BYTES
+}
+
+@(private)
+timezone_posix_number :: proc "contextless" (text: ^string, maximum: int) -> (value: int, ok: bool) {
+	digits := 0
+
+	for character in transmute([]u8)(text^) {
+		if character < '0' || character > '9' do break
+		digits += 1
+	}
+
+	parsed, valid := strconv.parse_uint(text^[:digits], 10) // POSIX fields are decimal, including fields with leading zeroes.
+	if !valid || parsed > uint(maximum) do return 0, false
+	text^ = text^[digits:]
+	return int(parsed), true
+}
+
+@(private)
+timezone_posix_clock :: proc "contextless" (text: ^string, maximum_hour: int) -> (seconds: i32, ok: bool) {
+	sign := 1
+	if len(text^) > 0 && (text^[0] == '-' || text^[0] == '+') {
+		if text^[0] == '-' do sign = -1
+		text^ = text^[1:]
+	}
+	hour, has_hour := timezone_posix_number(text, maximum_hour)
+	if !has_hour do return 0, false
+	minute, second: int
+	if len(text^) > 0 && text^[0] == ':' {
+		text^ = text^[1:]
+		has_minute: bool
+		minute, has_minute = timezone_posix_number(text, POSIX_MAX_COMPONENT)
+		if !has_minute do return 0, false
+		if len(text^) > 0 && text^[0] == ':' {
+			text^ = text^[1:]
+			has_second: bool
+			second, has_second = timezone_posix_number(text, POSIX_MAX_COMPONENT)
+			if !has_second do return 0, false
+		}
+	}
+	return i32(sign * (hour * SECONDS_PER_HOUR + minute * SECONDS_PER_MINUTE + second)), true
+}
+
+@(private)
+timezone_posix_date :: proc "contextless" (text: string) -> (rule: Timezone_Date_Rule, ok: bool) {
+	date, time, has_time := strings.cut_byte(text, '/')
+	if date == "" do return {}, false
+	rule.second_of_day = POSIX_DEFAULT_TRANSITION_HOUR * SECONDS_PER_HOUR
+	if has_time {
+		seconds, parsed := timezone_posix_clock(&time, POSIX_MAX_TRANSITION_HOUR)
+		if !parsed || time != "" do return {}, false
+		rule.second_of_day = seconds
+	}
+
+	switch date[0] {
+	case 'M':
+		rule.kind = .Month_Weekday
+		date      = date[1:]
+		month, has_month := timezone_posix_number(&date, int(temporal.Month.December))
+		if !has_month || month == 0 || date == "" || date[0] != '.' do return {}, false
+		date = date[1:]
+		week, has_week := timezone_posix_number(&date, POSIX_LAST_WEEK)
+		if !has_week || week == 0 || date == "" || date[0] != '.' do return {}, false
+		date = date[1:]
+		weekday, has_weekday := timezone_posix_number(&date, DAYS_PER_WEEK - 1)
+		if !has_weekday do return {}, false
+		rule.month   = u8(month)
+		rule.week    = week
+		rule.weekday = weekday
+	case 'J':
+		rule.kind = .Julian
+		date      = date[1:]
+		day, has_day := timezone_posix_number(&date, COMMON_YEAR_DAYS)
+		if !has_day || day == 0 do return {}, false
+		rule.day = day
+	case:
+		rule.kind     = .Zero_Based
+		day, has_day := timezone_posix_number(&date, COMMON_YEAR_DAYS)
+		if !has_day do return {}, false
+		rule.day = day
+	}
+	return rule, date == ""
+}
+
+@(private)
+timezone_transition_second :: proc "contextless" (rule: Timezone_Date_Rule, year: i32, previous_offset: i32) -> i64 {
+	days: i64
+	if rule.kind == .Month_Weekday {
+		first   := temporal.Plain_Date {year, rule.month, 1}
+		weekday := int(temporal.weekday(first)) % DAYS_PER_WEEK // Convert ISO Sunday=7 to POSIX Sunday=0.
+		day     := 1 + temporal.floor_modulo_i64(i64(rule.weekday - weekday), DAYS_PER_WEEK) + i64(rule.week - 1) * DAYS_PER_WEEK
+		if day > i64(temporal.days_in_month(year, rule.month)) do day -= DAYS_PER_WEEK
+		days = temporal.days_since_epoch(first) + day - 1
+	} else {
+		days = temporal.days_since_epoch({year, u8(temporal.Month.January), 1}) + i64(rule.day)
+		if rule.kind == .Julian {
+			days -= 1 // The J form starts at 1.
+			if rule.day >= JULIAN_LEAP_DAY && temporal.is_leap_year(year) do days += 1
+		}
+	}
+	return days * temporal.SECONDS_PER_DAY + i64(rule.second_of_day) - i64(previous_offset)
+}
+
+@(private)
+timezone_continuation_offset :: proc "contextless" (rule: Timezone_Continuation, seconds: i64) -> i32 {
+	if !rule.has_daylight do return rule.standard_offset
+	year := temporal.plain_date_from_epoch_days(temporal.floor_divide_i64(seconds, temporal.SECONDS_PER_DAY)).year
+	// Both rules in the prior nominal year can fall just after January 1 in UTC.
+	first_year      := year - 2
+	last_transition := timezone_transition_second(rule.daylight_end, first_year, rule.daylight_offset)
+	offset := rule.standard_offset
+
+	// A signed rule time and the previous offset can move a transition into the neighboring UTC year.
+	// Keep the most recent event so the same logic works for either hemisphere and for December rules.
+	for candidate_year in first_year..=year + 1 {
+		start := timezone_transition_second(rule.daylight_start, candidate_year, rule.standard_offset)
+		end   := timezone_transition_second(rule.daylight_end, candidate_year, rule.daylight_offset)
+		// If entering daylight time coincides with leaving it, the rule keeps daylight time all year.
+		if start <= seconds && start >= last_transition {
+			last_transition = start
+			offset = rule.daylight_offset
+		}
+		if end <= seconds && end > last_transition {
+			last_transition = end
+			offset = rule.standard_offset
+		}
+	}
+
+	return offset
+}

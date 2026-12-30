@@ -12,8 +12,8 @@ toolbox :: #import "trame:toolbox"
 // -prepare: only that, no test run (test_all: one step makes it, the runs read it).
 // -quick: every QUICK_STRIDE-th test. Exit status 1 on a regression: a test failing that src/tools/test262/known_failures.txt does not list. -update rewrites that list from a full run.
 
-OUT_DIR :: "build/test262"
-RUN_DIR :: "build/test262/run"
+OUT\      _DIR :: "build/test262"
+RUN\      _DIR :: "build/test262/run"
 TEST_IMAGE_DIR :: "build/js-test262"
 KNOWN_FAILURES :: "src/tools/test262/known_failures.txt"
 QUICK_STRIDE :: 25

@@ -245,8 +245,8 @@ package_update_manifest :: proc(exe, version, platform, dist: string, require: b
 	product := wren_update.PRODUCT
 	product.public_key = built_in
 	if _, err := update.verify(product, bytes, sig, { .platform }, context.temp_allocator); err != .None { _ = os.write_standard_error(fmt.to_string("update: the manifest made here does not verify: {}\n", update.error_text(err))); return false }
-	json_path := fmt.temp("{}/{}", dist, update.manifest_name(platform, "", context.temp_allocator))
-	sig_path  := fmt.temp("{}.sig", json_path)
+	json\ _path := fmt.temp("{}/{}", dist, update.manifest_name(platform, "", context.temp_allocator))
+	sig\  _path := fmt.temp("{}.sig", json_path)
 	if os.write_entire_file(json_path, bytes) != .None || os.write_entire_file(sig_path, transmute([]u8)(fmt.temp("{}\n", sig))) != .None { _ = os.write_standard_error("update: cannot write the manifest\n"); return false }
 	_ = os.write_standard_output(fmt.to_string("update manifest  {} (Wren {}, {}, sha256 {}) signed -> {}\n", json_path, m.version, m.file, m.sha256, sig_path))
 	return true

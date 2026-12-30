@@ -123,10 +123,10 @@ native_thread_boost :: proc(t: ^Thread) {
 }
 
 @(private)
-native_thread_wait :: proc(t: ^Thread) { pthread_join(t.native.handle, nil) }
-
-@(private)
-native_thread_close :: proc(_: ^Thread) {}
+native_thread_join :: proc(t: ^Thread) {
+	if !thread_finished(t) && t.priority != .Normal { native_thread_boost(t) }
+	_ = pthread_join(t.native.handle, nil)
+}
 
 @(private)
 native_processor_count :: proc() -> int {

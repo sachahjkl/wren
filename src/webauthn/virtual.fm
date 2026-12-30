@@ -18,7 +18,7 @@ time :: #import "std:temporal"
 @(private = "file")
 Virtual_Credential :: struct {
 	id:       [16]u8,
-	rp_id:    string, // owned
+	rp\ _id:  string, // owned
 	user_id:  []byte, // owned
 	key:      Ec_Key,
 	counter:  u32,

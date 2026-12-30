@@ -1,0 +1,66 @@
+#+build darwin
+#module base
+
+@(require) #import "std:memory"
+@(require) #import "std:testing"
+
+#if POISON_MEMORY {
+	@(test)
+	darwin_poison_allocator_contract :: proc(t: ^testing.T) {
+		// Exceed the backing heap's default alignment and include a partial poison word.
+		ALIGNMENT :: 256
+		BYTES :: 13
+		// Copy a nonzero byte across both a failed resize and a successful one.
+		VALUE :: u8(42)
+		caller := context
+		defer {
+			testing.expect(t, caller.allocator.procedure == context.allocator.procedure && caller.allocator.data == context.allocator.data)
+			testing.expect(t, caller.temp_allocator.procedure == context.temp_allocator.procedure && caller.temp_allocator.data == context.temp_allocator.data)
+		}
+		allocator := process_allocator()
+		callback  := transmute(memory.Allocator_Proc) allocator.procedure
+		features: memory.Allocator_Mode_Set
+		_, query_error := callback(allocator.data, .Query_Features, 0, 0, &features, 0, {})
+		testing.expect(t, query_error == .None && .Resize in features && .Free in features)
+
+		block, alloc_error := memory.allocate_bytes(BYTES, ALIGNMENT, allocator)
+		testing.expect(t, alloc_error == .None)
+		if alloc_error != .None do return
+		first := raw_data(block)
+		testing.expect_value(t, uintptr(first) % ALIGNMENT, 0)
+		testing.expect_value(t, block[0], 0)
+		block[0] = VALUE
+
+		// The requested size plus alignment cannot fit in an int.
+		IMPOSSIBLE_SIZE :: int(~(uint(1) << (size_of(int) * 8 - 1)))
+		_, failed_resize := memory.resize_bytes(block, IMPOSSIBLE_SIZE, ALIGNMENT, allocator)
+		testing.expect(t, failed_resize == .Out_Of_Memory)
+		testing.expect_value(t, block[0], VALUE)
+
+		grown, grow_error := memory.resize_bytes(block, BYTES * 2, ALIGNMENT, allocator)
+		testing.expect(t, grow_error == .None)
+		if grow_error != .None { memory.free(block, allocator); return }
+		testing.expect(t, raw_data(grown) != first)
+		testing.expect_value(t, uintptr(raw_data(grown)) % ALIGNMENT, 0)
+		testing.expect_value(t, grown[0], VALUE)
+		testing.expect_value(t, grown[len(grown) - 1], 0)
+
+		for value in first[:BYTES] { testing.expect_value(t, value, POISON_BYTE) }
+
+		empty, shrink_error := memory.resize_bytes(grown, 0, ALIGNMENT, allocator)
+		testing.expect(t, shrink_error == .None && raw_data(empty) == nil)
+	}
+
+	@(test)
+	darwin_poison_refuses_unowned_addresses :: proc(t: ^testing.T) {
+		// A refused request must not read heap metadata before this address or write its bytes.
+		INITIAL :: u8(42) // Distinguish the caller's data from zero and the poison byte.
+		sentinel        := INITIAL
+		allocator       := process_allocator()
+		callback        := transmute(memory.Allocator_Proc) allocator.procedure
+		_, resize_error := callback(allocator.data, .Resize, size_of(sentinel), 1, &sentinel, size_of(sentinel), {})
+		_, free_error   := callback(allocator.data, .Free, 0, 0, &sentinel, size_of(sentinel), {})
+		testing.expect(t, resize_error == .Invalid_Pointer && free_error == .Invalid_Pointer)
+		testing.expect_value(t, sentinel, INITIAL)
+	}
+}

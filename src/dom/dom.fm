@@ -77,11 +77,11 @@ Node_Flags :: bit_set[Node_Flag; u8]
 // Fields ordered by descending alignment with sparse listeners (Document.node_listeners) and compact slice attrs
 // so common nodes avoid inline dynamic-array headers and alignment padding.
 Node :: struct {
-	parent:      base.Handle,
-	first_child: base.Handle,
-	last_child:  base.Handle,
-	prev:        base.Handle,
-	next:        base.Handle,
+	parent:        base.Handle,
+	first\ _child: base.Handle,
+	last\  _child: base.Handle,
+	prev: base.Handle,
+	next: base.Handle,
 	// shadow trees (shadow.odin): `shadow` is an element's shadow root, or a shadow root's host; `slot` the slot a
 	// slottable (a host's child) is assigned to, at position `slot_pos` of that slot's assigned nodes
 	shadow: base.Handle,
@@ -165,8 +165,8 @@ Document :: struct {
 	tree_version: u64,
 	attr_version: u64,
 	// the same for one parent's children, and for the attributes of one name, kept while someone watches (watch.odin)
-	child_versions: collections.Map(base.Handle, Version_Watch),
-	attr_versions:  collections.Map(string, Version_Watch),
+	child\ _versions: collections.Map(base.Handle, Version_Watch),
+	attr\  _versions: collections.Map(string, Version_Watch),
 	ids:      Id_Index, // elements by id, built on first use (ids.odin)
 	ns_extra: collections.Map(base.Handle, Ns_Extra), // namespace URI of Other elements, prefixes (createElementNS)
 	attr_namespaces: collections.Array(string), // the namespace URIs of attributes past the fixed ones, each once (attr_ns.odin)
@@ -201,7 +201,7 @@ Document :: struct {
 // The element name of `Document.metas`.
 META_NAME :: "meta"
 // The element names of `Document.images` (an <input> is an image element when its type says so: the reader checks).
-IMG_NAME :: "img"
+IMG\ _NAME :: "img"
 INPUT_NAME :: "input"
 
 // Lists a new element in the document's list of the elements of its name, if it keeps one.

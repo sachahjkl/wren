@@ -1,4 +1,13 @@
-# Portability: Linux (Wayland, X11), then macOS
+# Portability
+
+## Apple Silicon
+
+Use the [macOS build guide](../CONTRIBUTING.md#build-on-apple-silicon) for the current toolchain and tests.
+The browser uses Trame's AppKit windows and Metal renderer. A separate GPU process draws WebGL content.
+The JavaScript engine runs as a WebAssembly guest. Build its snapshot and ARM64 code on macOS.
+The development image targets macOS 13. The automated tests run on macOS 26.
+
+## Original Linux port
 
 Where Wren depends on Windows, what is portable already, and the order of the work left. Measured with
 `wrentool portability` (`odin check <package> -target:linux_amd64 -no-entry-point` for every package of `src\` and of
@@ -308,9 +317,6 @@ webfont, images (23 of 24: SVG text needs system fonts in the test distribution)
 7. **Web Authentication on Linux**: libfido2 behind `webauthn.Platform` (security keys over USB HID and NFC). One slice.
 8. **Build and CI**: a `build.sh` beside `build.bat`, the Linux CI job widened from `odin check` and the engine's unit
    tests to the headless tools.
-
-macOS after Linux: most of slices 1 and 2 is POSIX already (`*_unix.odin`); `base.process_memory`, the time zone, the
-thread priorities and `instance` have a Linux-only file to extend.
 
 ## Risks
 

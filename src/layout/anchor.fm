@@ -434,7 +434,7 @@ prepare :: proc(ac: ^A, q: i32, base: ^style.Computed, opt: i32, ref: i32, cb: R
 	}
 	p        := Prep {cs = v, .ref, .cb, imcb = cb}
 	p.anchor  = default_anchor(ac, q, v)
-	cb_rtl   := cb_is_rtl(ac.c, q)
+	cb\ _rtl := cb_is_rtl(ac.c, q)
 	self_rtl := is_rtl(v)
 	cb_wm    := l.boxes.data[l.cold.data[q].cb].wm
 	// the axes justify-self and align-self mean, and where they start

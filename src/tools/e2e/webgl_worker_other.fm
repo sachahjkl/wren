@@ -1,0 +1,113 @@
+#+build !windows
+#module e2e_scenarios
+
+#import "base:target"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:testing"
+#import "wb:e2e"
+#import "wb:testenv/fixture"
+
+@(private = "file")
+WORKER_GL_PAGE :: `<!doctype html>
+<title>Dedicated worker WebGL</title>
+<script id="worker-source" type="text/plain">
+self.onmessageerror = () => postMessage("Worker could not decode the command");
+self.onmessage = ({ data }) => {
+  if (data === "close") {
+    self.close();
+    return;
+  }
+  try {
+    // Disable multisampling so the test reads a single color target.
+    const side = 1;
+    const canvas = new OffscreenCanvas(side, side);
+    let creationError = "no creation error event";
+    canvas.addEventListener("webglcontextcreationerror", event => creationError = event.statusMessage);
+    const gl = canvas.getContext("webgl", { antialias: false });
+    if (!gl) throw new Error("OffscreenCanvas.getContext returned null: " + creationError);
+
+    gl.clearColor(0, 1, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const rgbaChannels = 4;
+    const rgba = new Uint8Array(rgbaChannels);
+    gl.readPixels(0, 0, side, side, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+    const error = gl.getError();
+    if (error !== gl.NO_ERROR) throw new Error("WebGL error: " + error);
+    postMessage(rgba.join(","));
+  } catch (error) {
+    postMessage("Worker readback failed: " + error.message);
+  }
+};
+postMessage("ready");
+</script>
+<body>
+<p id="stage">Starting the dedicated worker</p>
+<script>
+const stage = document.getElementById("stage");
+window.workerReadback = "";
+try {
+  const source = document.getElementById("worker-source").textContent;
+  const worker = new Worker("data:text/javascript," + encodeURIComponent(source));
+  window.glWorker = worker;
+  worker.onmessage = ({ data }) => {
+    if (data === "ready") {
+      stage.textContent = "Waiting for WebGL readback from the dedicated worker";
+      worker.postMessage("read");
+    } else {
+      window.workerReadback = data;
+    }
+  };
+  worker.onerror = event => {
+    window.workerReadback = "Worker script failed: " + event.message;
+  };
+} catch (error) {
+  window.workerReadback = "Worker startup failed: " + error.message;
+}
+</script>`
+
+@(private = "file")
+OPAQUE_GREEN_RGBA :: "0,255,0,255"
+
+@(private = "file")
+Worker_GL_Fixture :: struct {
+	path:  string,
+	error: os.Error,
+}
+
+webgl_dedicated_worker_readback :: proc(t: ^testing.T) {
+	job := Worker_GL_Fixture {path = fmt.temp("{}/worker-webgl.html", e2e.temp_folder(t))}
+	fixture.run(proc(data: rawptr) {
+			job      := (^Worker_GL_Fixture)(data)
+			job.error = os.write_entire_file(job.path, transmute([]byte) WORKER_GL_PAGE)
+		}, &job)
+	if job.error != .None {
+		testing.expectf(t, false, "cannot write the local worker WebGL page: {}", job.error)
+		return
+	}
+	page := e2e.file_url(job.path)
+	#if target.OS == .Linux {
+		prefs := []string {"webgl.backend=vulkan", "webgl.force_software=true"}
+	} else {
+		prefs := []string {"webgl.allow_software=false"}
+	}
+	session := e2e.start(t, {.prefs})
+	before  := e2e.stats(session)
+	testing.expect_value(t, before.gpu_process_id, 0)
+	e2e.navigate(session, page)
+	e2e.wait_js(session, `window.workerReadback !== ""`)
+	readback := e2e.eval(session, "window.workerReadback")
+	testing.expect_value(t, readback, OPAQUE_GREEN_RGBA)
+	if readback != OPAQUE_GREEN_RGBA do return
+
+	after := e2e.stats(session)
+	testing.expect_value(t, after.workers_running, before.workers_running + 1)
+	testing.expectf(t, after.gpu_process_id > 0 && after.gpu_process_id != int(os.pid()),
+		"the WebGL readback needs a GPU child: browser PID {}, GPU PID {}", os.pid(), after.gpu_process_id)
+	testing.expect_value(t, after.gpu_process_starts, before.gpu_process_starts + 1)
+
+	e2e.eval(session, `window.glWorker.postMessage("close"); "closing"`)
+	e2e.wait_until(session, before.workers_running, proc(session: ^e2e.Session, count: int) -> bool {
+			return e2e.stats(session).workers_running == count
+		}, "the dedicated WebGL worker to close")
+}

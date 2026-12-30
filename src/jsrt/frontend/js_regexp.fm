@@ -432,7 +432,7 @@ Re_Parser :: struct {
 	multi_line:   bool,
 	dotall:       bool,
 	group_name_scope:    int,
-	capture_count:       int,
+	capture\     _count: int,
 	total_capture_count: int,
 	has_named_captures:  int,
 	group_names:         collections.Array(u8),
@@ -1804,7 +1804,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 			} else if buf[p + 2] == 'i' || buf[p + 2] == 'm' || buf[p + 2] == 's' || buf[p + 2] == '-' {
 				p += 2
 				remove_mask := 0
-				add_mask    := re_parse_modifiers(s, &p)
+				add\  _mask := re_parse_modifiers(s, &p)
 				if add_mask < 0 do return true
 				if buf[p] == '-' {
 					p += 1

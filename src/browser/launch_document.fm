@@ -1,0 +1,73 @@
+#module browser
+
+cli :: #import "trame:cli"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "wb:fetch"
+
+@(private)
+launch_document_arguments :: proc(raw: []string) -> (arguments, paths, control: []string, is_control: bool) {
+	arguments, paths = cli.launch_documents(raw)
+	if len(arguments) == 0 || arguments[0] != "ctl" do return
+
+	// Slice the original arguments so ctl keeps its own separator.
+	control_index := 0 if raw[0] == "ctl" else 1
+	return nil, nil, raw[control_index + 1:], true
+}
+
+@(private)
+Launch_Addresses :: struct {
+	values:      []string,
+	error:       string,
+	failed_path: string,
+}
+
+@(private)
+launch_document_addresses_free :: proc(addresses: []string, allocator: Allocator = context.allocator) {
+	for address in addresses { memory.free(address, allocator) }
+
+	memory.free(addresses, allocator)
+}
+
+@(private)
+launch_document_addresses :: proc(ordinary, paths: []string, allocator: Allocator) -> (result: Launch_Addresses) {
+	if len(ordinary) == 0 && len(paths) == 0 do return
+	addresses := memory.make_slice(string, len(ordinary) + len(paths), allocator) or {
+		return {error = "cannot allocate launch addresses"}
+	}
+	defer if result.error != "" { launch_document_addresses_free(addresses, allocator) }
+
+	for argument, index in ordinary {
+		if strings.trim_space(argument) == "" do continue
+		address := command_line_address(argument, allocator)
+		if address == "" { return { error = "cannot prepare a launch address", failed_path = argument } }
+		addresses[index] = address
+	}
+
+	directory := ""
+
+	for filename, index in paths {
+		if filename == "" || strings.contains_rune(filename, 0) {
+			return {error = "invalid launch filename", failed_path = filename}
+		}
+		if filename[0] != '/' && directory == "" {
+			error: os.Error
+			directory, error = os.working_directory(context.temp_allocator)
+			if error != .None || directory == "" {
+				return {error = "cannot read the working directory for the launch filename", failed_path = filename}
+			}
+		}
+		full := filename
+		if filename[0] != '/' {
+			full = strings.concatenate([]string { strings.trim_right(directory, "/"), "/", filename }, context.temp_allocator) or {
+				return {error = "cannot make the launch filename absolute", failed_path = filename}
+			}
+		}
+		address := fetch.file_url_from_path(full, allocator = allocator)
+		if address == "" { return { error = "cannot allocate the launch file address", failed_path = filename } }
+		addresses[len(ordinary) + index] = address
+	}
+
+	return {values = addresses}
+}

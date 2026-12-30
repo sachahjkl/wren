@@ -65,7 +65,7 @@ Session_Settings :: struct {
 	restore:         bool,
 	max_tabs:        int,
 	max_windows:     int,
-	max_url_bytes:   int,
+	max_url\ _bytes: int,
 	max_state_bytes: int,
 	crash_recovery:  bool,
 	crash_backups:   int,

@@ -12,7 +12,7 @@
 FIXTURE_PARSE_MAX :: 2_000_000
 FIXTURE_JOURNAL :: 1 << 16
 FIXTURE_VP_W :: 800
-FIXTURE_VP_H :: 600
+FIXTURE_VP\ _H :: 600
 FIXTURE_BAND_H :: 256
 FIXTURE_NARROW_BAND_H :: 64 // a few lines each: what crosses bands is exercised
 

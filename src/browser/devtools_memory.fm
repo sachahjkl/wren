@@ -21,7 +21,7 @@ fmt :: #import "std:format"
 
 // The Memory panel, live: redrawn at this period, and a new sample once the last one is this old (a little less, so a
 // timer that is slightly early does not miss one).
-DEV_MEMORY_TICK_MS :: 1000
+DEV_MEMORY_TICK\     _MS :: 1000
 DEV_MEMORY_SAMPLE_AGE_MS :: 900
 
 Mem_Sample :: struct {

@@ -35,6 +35,8 @@ WASMTIME_VERSION :: "49.0.3" // must match native/wasmtime_capi/Cargo.toml: part
 		"system:libucrt.lib",
 		"system:libvcruntime.lib",
 	}
+} else #if target.OS == .Darwin {
+	wasmtime_lib :: #foreign "../../build/native/darwin-arm64/libwren_native.a"
 } else {
 	// native/wasmtime_capi linked into Wren's single Rust static library (wrentool build native)
 	wasmtime_lib :: #foreign {
@@ -77,7 +79,7 @@ WT_LIMITS_NO_MAX :: max(u32)
 WT_CONST :: u8(0)
 WT_VAR :: u8(1)
 WT_EXTERNREF_KIND :: u8(128) // wasm_valkind_enum (wasm.h)
-WT_FUNCREF_KIND :: u8(129)
+WT_FUNCREF\ _KIND :: u8(129)
 WT_VAL_EXTERNREF :: u8(6) // wasmtime_valkind_t (wasmtime/val.h)
 
 wt_byte_vec :: struct {
@@ -210,7 +212,7 @@ wt_val_raw :: struct #raw_union {
 
 wt_callback :: proc "c" (env: rawptr, caller: wt_caller, args: [^]wt_val, nargs: uint, results: [^]wt_val, nresults: uint) -> wt_trap
 wt_unchecked_callback :: proc "c" (env: rawptr, caller: wt_caller, args_and_results: [^]wt_val_raw, n: uint) -> wt_trap
-wt_epoch_callback :: proc "c" (ctx: wt_context, data: rawptr, delta: ^u64, kind: ^u8) -> wt_error
+wt_epoch\   _callback :: proc "c" (ctx: wt_context, data: rawptr, delta: ^u64, kind: ^u8) -> wt_error
 wt_finalizer :: proc "c" (data: rawptr)
 
 wt_profiler_module :: struct { // wasmtime_guestprofiler_modules_t
@@ -232,7 +234,7 @@ wt_profiler_module :: struct { // wasmtime_guestprofiler_modules_t
 
 	@(link_name = "wasmtime_config_consume_fuel_set") _wasmtime_config_consume_fuel_set :: proc(c: wt_config, v: u32) ---
 	@(link_name = "wasmtime_config_epoch_interruption_set") _wasmtime_config_epoch_interruption_set :: proc(c: wt_config, v: u32) ---
-	wasmtime_config_max_wasm_stack_set :: proc(c: wt_config, v: uint) ---
+	wasmtime_config_max_wasm_stack\ _set :: proc(c: wt_config, v: uint) ---
 	wasmtime_config_async_stack_size_set :: proc(c: wt_config, v: uint) ---
 	@(link_name = "wasmtime_config_wasm_threads_set") _wasmtime_config_wasm_threads_set :: proc(c: wt_config, v: u32) ---
 	@(link_name = "wasmtime_config_shared_memory_set") _wasmtime_config_shared_memory_set :: proc(c: wt_config, v: u32) ---
@@ -240,7 +242,7 @@ wt_profiler_module :: struct { // wasmtime_guestprofiler_modules_t
 	wasmtime_sharedmemory_delete :: proc(m: rawptr) ---
 	wasmtime_sharedmemory_data :: proc(m: rawptr) -> [^]u8 ---
 	wasmtime_sharedmemory_data_size :: proc(m: rawptr) -> uint ---
-	wasmtime_sharedmemory_size :: proc(m: rawptr) -> u64 ---
+	wasmtime_sharedmemory\    _size :: proc(m: rawptr) -> u64 ---
 	wasmtime_sharedmemory_grow :: proc(m: rawptr, delta: u64, prev: ^u64) -> wt_error ---
 	@(link_name = "wasmtime_config_wasm_tail_call_set") _wasmtime_config_wasm_tail_call_set :: proc(c: wt_config, v: u32) ---
 	@(link_name = "wasmtime_config_wasm_reference_types_set") _wasmtime_config_wasm_reference_types_set :: proc(c: wt_config, v: u32) ---
@@ -264,8 +266,8 @@ wt_profiler_module :: struct { // wasmtime_guestprofiler_modules_t
 	@(link_name = "wasmtime_config_cranelift_opt_level_set") _wasmtime_config_cranelift_opt_level_set :: proc(c: wt_config, v: u32) ---
 	@(link_name = "wasmtime_config_cranelift_nan_canonicalization_set") _wasmtime_config_cranelift_nan_canonicalization_set :: proc(c: wt_config, v: u32) ---
 	@(link_name = "wasmtime_config_memory_may_move_set") _wasmtime_config_memory_may_move_set :: proc(c: wt_config, v: u32) ---
-	wasmtime_config_memory_reservation_set :: proc(c: wt_config, v: u64) ---
-	wasmtime_config_memory_guard_size_set :: proc(c: wt_config, v: u64) ---
+	wasmtime_config_memory_reservation\ _set :: proc(c: wt_config, v: u64) ---
+	wasmtime_config_memory_guard_size\  _set :: proc(c: wt_config, v: u64) ---
 	wasmtime_config_memory_reservation_for_growth_set :: proc(c: wt_config, v: u64) ---
 	@(link_name = "wasmtime_config_native_unwind_info_set") _wasmtime_config_native_unwind_info_set :: proc(c: wt_config, v: u32) ---
 
@@ -377,8 +379,8 @@ wt_profiler_module :: struct { // wasmtime_guestprofiler_modules_t
 	wasmtime_exnref_tag :: proc(ctx: wt_context, e: ^wt_exnref, ret: ^wt_tag) -> wt_error ---
 	wasmtime_exnref_field_count :: proc(ctx: wt_context, e: ^wt_exnref) -> uint ---
 	wasmtime_exnref_field :: proc(ctx: wt_context, e: ^wt_exnref, index: uint, ret: ^wt_val) -> wt_error ---
-	wasmtime_context_set_exception :: proc(ctx: wt_context, e: ^wt_exnref) -> wt_trap ---
-	wasmtime_context_take_exception :: proc(ctx: wt_context, ret: ^wt_exnref) -> bool ---
+	wasmtime_context_set\  _exception :: proc(ctx: wt_context, e: ^wt_exnref) -> wt_trap ---
+	wasmtime_context_take\ _exception :: proc(ctx: wt_context, ret: ^wt_exnref) -> bool ---
 
 	wasmtime_wat2wasm :: proc(wat: [^]u8, len: uint, out: ^wt_byte_vec) -> wt_error ---
 }

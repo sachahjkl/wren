@@ -9,10 +9,10 @@
 #import "base:target"
 
 // A private key, a public key (the uncompressed point), a signature (r || s), a shared secret (x), as native/crypto has them.
-P521_PRIVATE_BYTES :: 66
-P521_PUBLIC_BYTES :: 133
+P521_PRIVATE\ _BYTES :: 66
+P521_PUBLIC\  _BYTES :: 133
 P521_SIGNATURE_BYTES :: 132
-P521_SECRET_BYTES :: 66
+P521_SECRET\  _BYTES :: 66
 // A private key has 521 bits: this much of its first byte. And how many tries generating one gets: it fails one time in 2^260.
 @(private = "file") P521_TOP_BYTE_MASK :: 0x01
 @(private = "file") P521_GENERATE_TRIES :: 8
@@ -32,6 +32,8 @@ P521_SECRET_BYTES :: 66
 		"system:libucrt.lib",
 		"system:libvcruntime.lib",
 	}
+} else #if target.OS == .Darwin {
+	wren_native :: #foreign "../../build/native/darwin-arm64/libwren_native.a"
 } else {
 	wren_native :: #foreign { "../../build/native-linux/libwren_native.a", "system:fontconfig", "system:opus", "system:asound", "system:dl", "system:pthread", "system:m", "system:c" }
 }

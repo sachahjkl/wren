@@ -28,7 +28,7 @@ i18n :: #import "trame:i18n"
 
 // Periods of the animations of a download of unknown size: the sweep of its bar, and the turn of its ring.
 DOWNLOAD_SWEEP_PERIOD_MS :: 1500
-DOWNLOAD_RING_TURN_MS :: 1100
+DOWNLOAD_RING_TURN\  _MS :: 1100
 
 DOWNLOADS_URL :: "about:downloads"
 

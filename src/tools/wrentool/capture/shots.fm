@@ -22,7 +22,7 @@ SHOT_WIDTH :: 1600
 SHOT_HEIGHT :: 1000
 // The scale of every picture, whatever the machine's screen (the first Wren of a run got 96 dpi, the next ones the system's)
 SHOT_DPI :: 1.5 * api.DPI_ONE
-WEBP_QUALITY :: "82"
+WEBP\     _QUALITY :: "82"
 WEBP_SMALL_QUALITY :: "80"
 WEBP_SMALL_WIDTH :: "640x"
 HERO_SETTLE_FRAMES :: 6

@@ -16,7 +16,7 @@ fmt :: #import "std:format"
 
 // Console: how long a string is shown inside an object, and how long at the top level (in runes).
 DEV_CONSOLE_NESTED_STRING_RUNES :: 80
-DEV_CONSOLE_STRING_RUNES :: 4000
+DEV_CONSOLE_STRING\      _RUNES :: 4000
 
 Obj_Line :: struct { depth: int, runs: []Dt_Run }
 

@@ -1,0 +1,5 @@
+#+build !darwin
+#module js
+
+// Other platforms do not require the Darwin startup snapshot.
+timezone_prepare :: proc() {}

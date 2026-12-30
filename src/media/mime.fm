@@ -7,6 +7,7 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
+#import "base:target"
 
 Container :: enum u8 { None, MP4, WebM, Audio_Only_MP3, Ogg, Wav, Flac }
 
@@ -146,8 +147,17 @@ type_support :: proc(type: string, s: Settings) -> Support {
 	}
 	if t.unknown_codec do return .No
 
-	for c in collections.to_slice(&t.codecs) {
+	for c, index in collections.to_slice(&t.codecs) {
 		if !codec_supported(c, s) do return .No
+		#if target.OS != .Windows {
+			// Symphonia decodes AAC-LC, not every AAC object type that the demuxer identifies.
+			if c == .AAC {
+				switch base.ascii_lower(t.codec_strings.data[index]) {
+				case "mp4a.40.2", "mp4a.40.02", "mp4a.67":
+				case: return .No
+				}
+			}
+		}
 		// a codec in a container that cannot hold it
 		if t.container == .WebM && (c == .H264 || c == .HEVC || c == .AAC || c == .MP3) { return .No }
 		// a video codec in an audio/* type

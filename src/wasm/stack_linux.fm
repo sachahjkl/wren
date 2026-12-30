@@ -21,7 +21,7 @@ Pthread_Attr :: struct { _raw: [56]u8 }
 // The lowest address of the calling thread's stack (stacks grow down: what is left is here - low). For the main thread
 // glibc derives it from RLIMIT_STACK. 0 (every check passes) when the system cannot say.
 @(private)
-thread_stack_low :: proc() -> uintptr {
+thread_stack_low :: proc(_: uintptr) -> uintptr {
 	if stack_low != 0 do return stack_low
 	stack_low_reads += 1
 	attr: Pthread_Attr

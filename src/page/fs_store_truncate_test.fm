@@ -1,0 +1,68 @@
+#module page
+
+#import "std:strings"
+#import "std:testing"
+#import "wb:base"
+
+@(test)
+fs_truncate_preserves_cursor_quota_and_origin :: proc(t: ^testing.T) {
+	test_pages(t)
+	profile := strings.concatenate([]string {"build/wweb/truncate-", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else ""
+	if profile == "" { testing.expect(t, false, "allocate the fixture path"); return }
+	defer { fs_store_shutdown(); _ = base.remove_tree(profile) }
+
+	origin :: "https://resize.example"
+	peer_origin :: "https://peer.example"
+	name :: "data.bin"
+	prefix :: "se"
+	initial :: "seed"
+	suffix :: "!"
+	extended :: "se\x00\x00"
+	peer_contents :: "peer"
+	// Give each origin only enough quota for the largest accepted write in the fixture.
+	quota :: i64(len(initial) + len(suffix))
+	invalid_length :: -1 // std:os.truncate rejects negative lengths.
+	at_cursor :: -1 // The store uses this offset for the current cursor.
+	at_start :: 0 // An absolute offset leaves the previous cursor out of the byte check.
+
+	root, root_error := fs_opfs_root(profile, origin)
+	peer, peer_error := fs_opfs_root(profile, peer_origin)
+	testing.expect(t, root_error == .None && peer_error == .None && root != peer)
+	path, entry_error := fs_get_entry(root, "", name, false, true)
+	peer_path, peer_entry_error := fs_get_entry(peer, "", name, false, true)
+	testing.expect(t, entry_error == .None && peer_entry_error == .None)
+	handle, open_error := fs_open(root, path, false, true)
+	peer_handle, peer_open_error := fs_open(peer, peer_path, false, true)
+	testing.expect(t, open_error == .None && peer_open_error == .None)
+
+	_, written      := fs_write(handle, at_start, transmute([]u8) string(initial), quota)
+	_, peer_written := fs_write(peer_handle, at_start, transmute([]u8) string(peer_contents), quota)
+	testing.expect(t, written == .None && peer_written == .None)
+	testing.expect_value(t, fs_truncate(handle, invalid_length, quota), Fs_Error.Io)
+	testing.expect_value(t, opfs_usage(profile, origin), i64(len(initial)))
+
+	// Appending at the current cursor also proves the failed call kept the original cursor.
+	_, appended := fs_write(handle, at_cursor, transmute([]u8) string(suffix), quota)
+	testing.expect_value(t, appended, Fs_Error.None)
+	testing.expect_value(t, opfs_usage(profile, origin), quota)
+
+	testing.expect_value(t, fs_truncate(handle, i64(len(prefix)), quota), Fs_Error.None)
+	testing.expect_value(t, opfs_usage(profile, origin), i64(len(prefix)))
+	testing.expect_value(t, fs_truncate(handle, i64(len(extended)), quota), Fs_Error.None)
+
+	gap: [len(extended) - len(prefix)]u8
+	gap_count, gap_error := fs_read(handle, at_cursor, gap)
+	testing.expect(t, gap_error == .None && gap_count == len(gap), "shrinking clamps the cursor to the new end")
+
+	resized: [len(extended)]u8
+	count, read_error := fs_read(handle, at_start, resized)
+	testing.expect(t, read_error == .None && count == len(resized))
+	testing.expect_value(t, string(resized[:]), extended)
+	testing.expect_value(t, opfs_usage(profile, origin), i64(len(extended)))
+
+	peer_data: [len(peer_contents)]u8
+	peer_count, peer_read_error := fs_read(peer_handle, at_start, peer_data)
+	testing.expect(t, peer_read_error == .None && peer_count == len(peer_data))
+	testing.expect_value(t, string(peer_data[:]), peer_contents)
+	testing.expect_value(t, opfs_usage(profile, peer_origin), i64(len(peer_contents)))
+}

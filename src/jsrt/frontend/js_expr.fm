@@ -44,7 +44,7 @@ Func_Call_Type :: enum u8 {
 js_parse_template :: proc(s: ^Parse_State, call: bool, argc: ^int) -> bool {
 	template_object: ^Template_Object
 	cooked_list: collections.Array(Maybe(String_Value))
-	raw_list: collections.Array(String_Value)
+	raw\  _list: collections.Array(String_Value)
 	if call {
 		template_object = (memory.new(Template_Object, s.allocator) or_else nil)
 		emit_push_const(s, template_object, false)
@@ -428,7 +428,7 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 	name, class_name, class_name1, class_var_name: Atom
 	class_flags := 0
 	class_fields: [2]Class_Fields_Def
-	ctor_fd: ^Func_Def
+	ctor\ _fd: ^Func_Def
 	method_fd: ^Func_Def
 
 	is_strict_mode   := fd.is_strict_mode
@@ -556,10 +556,10 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 			if is_private {
 				idx := find_private_class_field(fd, name, fd.scope_level)
 				if idx >= 0 {
-					var_kind    := fd.vars.data[idx].var_kind
-					is_static1  := fd.vars.data[idx].is_static_private
-					getter_kind := Var_Kind(int(Var_Kind.private_getter) + (is_set ?1: 0))
-					other_kind  := Var_Kind(int(Var_Kind.private_getter) + 1 - (is_set ?1: 0))
+					var_kind      := fd.vars.data[idx].var_kind
+					is_static1    := fd.vars.data[idx].is_static_private
+					getter\ _kind := Var_Kind(int(Var_Kind.private_getter) + (is_set ?1: 0))
+					other\  _kind := Var_Kind(int(Var_Kind.private_getter) + 1 - (is_set ?1: 0))
 					if var_kind == .private_field || var_kind == .private_method || var_kind == .private_getter_setter ||
 					var_kind == getter_kind || (var_kind == other_kind && is_static != is_static1) {
 						return js_parse_error(s, "private class field is already defined")

@@ -29,18 +29,23 @@ read_full_file :: proc(f: os.File, buf: []u8) -> (total: int, err: os.Error) {
 }
 
 @(private)
+Writer_Protection :: enum { Pending, Ready, Failed }
+
+@(private)
 Proc_Transport :: struct {
-	using tr: Transport, // (first: a ^Transport is a ^Proc_Transport)
-	path:     string, // owned
-	mu:       sync.Mutex,
-	cond:     sync.Cond,
-	queue:    collections.Array([]u8), // frames to write, owned
-	closing:  bool, // close asked: write what is queued, then close the input
-	started:  bool, // the start of the process is decided (`failed`: it did not start)
-	failed:   bool,
-	reaping:  bool, // the reader waits for the process from now on: nobody kills it any more (its pid may be reused)
-	input:    os.File, // the write end of the helper's standard input (the writer's)
-	process:  os.Process,
+	using tr:   Transport, // (first: a ^Transport is a ^Proc_Transport)
+	path:       string, // owned
+	mu:         sync.Mutex,
+	cond:       sync.Cond,
+	queue:      collections.Array([]u8), // frames to write, owned
+	closing:    bool, // close asked: write what is queued, then close the input
+	destroying: bool, // teardown must also stop a helper whose launch is in flight
+	writer_protection: Writer_Protection,
+	started: bool, // the start of the process is decided (`failed`: it did not start)
+	failed:  bool,
+	reaping: bool, // the reader waits for the process from now on: nobody kills it any more (its pid may be reused)
+	input:   os.File, // the write end of the helper's standard input (the writer's)
+	process: os.Process,
 	reader, writer: ^host.Thread,
 }
 
@@ -51,8 +56,16 @@ process_spawn :: proc(v: ^Vault, path: string) -> ^Transport {
 	p.vault, p.loop = v, v.loop
 	p.path   = (strings.clone(path, base.process_allocator()) or_else "")
 	p.queue  = collections.array_make([]u8, 0, base.process_allocator())
-	p.reader = host.thread_start(process_reader, p, name = "wren-vault-read")
 	p.writer = host.thread_start(process_writer, p, name = "wren-vault-write")
+	if p.writer == nil { p.writer_protection = .Failed }
+	p.reader = host.thread_start(process_reader, p, name = "wren-vault-read")
+	if p.reader == nil {
+		sync.mutex_lock(&p.mu)
+		p.started, p.failed, p.closing = true, true, true
+		sync.cond_broadcast(&p.cond)
+		sync.mutex_unlock(&p.mu)
+		transport_post(&p.tr, nil, exited = true)
+	}
 	return &p.tr
 }
 
@@ -85,7 +98,8 @@ process_close :: proc(t: ^Transport) {
 process_destroy :: proc(t: ^Transport) {
 	p := (^Proc_Transport)(t)
 	sync.mutex_lock(&p.mu)
-	p.closing = true
+	p.closing    = true
+	p.destroying = true
 	sync.cond_broadcast(&p.cond)
 	if p.started && !p.failed && !p.reaping { _ = os.process_kill(&p.process) } // (under the lock: not reaped yet)
 	sync.mutex_unlock(&p.mu)
@@ -108,6 +122,18 @@ process_reader :: proc(data: rawptr) {
 	process: os.Process
 	start_err: os.Error = err1 != .None ?err1: err2
 	if start_err == .None {
+		sync.mutex_lock(&p.mu)
+		if p.writer_protection == .Pending && !p.destroying {
+			p.input, in_w = in_w, {}
+			sync.cond_broadcast(&p.cond)
+
+			for p.writer_protection == .Pending && !p.destroying { sync.cond_wait(&p.cond, &p.mu) }
+		}
+		if p.writer_protection != .Ready || p.destroying { start_err = .Unsupported }
+		sync.mutex_unlock(&p.mu)
+	}
+
+	if start_err == .None {
 		process, start_err = helper_start(p.path, in_r, out_w) // helper_start_<os>.fm
 	}
 	// (the child has its ends now; ours of them go, so that its exit closes our read end)
@@ -117,9 +143,11 @@ process_reader :: proc(data: rawptr) {
 	p.started = true
 	p.failed  = start_err != .None
 	p.process = process
-	if p.failed { p.closing = true } else { p.input = in_w }
+	stopped_during_launch := p.destroying && !p.failed
+	if p.failed { p.closing = true }
 	sync.cond_broadcast(&p.cond)
 	sync.mutex_unlock(&p.mu)
+	if stopped_during_launch { _ = os.process_kill(&process) }
 	if start_err != .None {
 		if os.file_is_valid(in_w) { _ = os.close(in_w) }
 		if os.file_is_valid(out_r) { _ = os.close(out_r) }
@@ -159,18 +187,29 @@ process_reader :: proc(data: rawptr) {
 	transport_post(&p.tr, nil, exited = true, broken = broken)
 }
 
-@(private = "file")
+@(private)
 process_writer :: proc(data: rawptr) {
 	p := (^Proc_Transport)(data)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	writer_thread_signals()
 	sync.mutex_lock(&p.mu)
 
-	for !p.started { sync.cond_wait(&p.cond, &p.mu) }
+	for !os.file_is_valid(p.input) && !p.started { sync.cond_wait(&p.cond, &p.mu) }
 
 	input := p.input
+	sync.mutex_unlock(&p.mu)
+	process_write_frames(p, input, os.file_is_valid(input) && protect_writer_pipe(input))
+}
 
-	for {
+@(private)
+process_write_frames :: proc(p: ^Proc_Transport, input: os.File, protected: bool) {
+	sync.mutex_lock(&p.mu)
+	p.writer_protection = protected ? .Ready: .Failed
+	sync.cond_broadcast(&p.cond)
+	if protected {
+		for !p.started { sync.cond_wait(&p.cond, &p.mu) }
+	}
+
+	for protected && !p.failed {
 		for p.queue.count == 0 && !p.closing { sync.cond_wait(&p.cond, &p.mu) }
 
 		if p.queue.count == 0 do break // closing, all written
@@ -179,17 +218,26 @@ process_writer :: proc(data: rawptr) {
 		sync.mutex_unlock(&p.mu)
 		written := 0
 
-		for os.file_is_valid(input) && written < len(frame) {
+		for written < len(frame) {
 			n, e := os.write(input, frame[written:])
 			if e != .None || n <= 0 do break
 			written += n
 		}
 
+		complete := written == len(frame)
 		frame_free(frame)
 		sync.mutex_lock(&p.mu)
+		if !complete do break
 	}
 
+	p.closing  = true
+	discarded := p.queue
+	p.queue    = {}
 	sync.mutex_unlock(&p.mu)
 	// the helper reads the end of its input and exits: lock is the exit of the process
 	if os.file_is_valid(input) { _ = os.close(input) }
+
+	for frame in collections.to_slice(&discarded) { frame_free(frame) }
+
+	collections.destroy(&discarded)
 }

@@ -8,7 +8,7 @@ mem :: #import "std:memory"
 fe :: #import "frontend"
 
 // The arena of one compile: block size, the size from which an allocation gets a block of its own, alignment.
-COMPILE_ARENA_BLOCK_BYTES :: 256 * 1024
+COMPILE_ARENA_BLOCK\  _BYTES :: 256 * 1024
 COMPILE_ARENA_OUT_BAND_BYTES :: 64 * 1024
 COMPILE_ARENA_ALIGN :: 16
 

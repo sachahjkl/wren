@@ -126,33 +126,61 @@ listing_order :: proc(query: string, s: ^File_Settings) -> (sort: Listing_Sort, 
 ////////////////////////////////
 // Paths and URLs
 
-// A Windows path as a file: URL (the inverse of file_path_from_url): "C:\dir\a b#1.html" -> "file:///C:/dir/a%20b%231.html",
-// "\\host\share\x" -> "file://host/share/x", "C:" -> "file:///C:/". Bytes other than unreserved characters, '/' and
-// ':' are percent-encoded (UTF-8). `directory`: the URL ends with '/'. The \\?\ prefix of long paths is dropped.
+// Encode a native path as a file URL. A directory URL ends with '/'. Return an empty string on failure.
 file_url_from_path :: proc(path: string, directory: bool = false, allocator: Allocator = context.allocator) -> string {
-	p := path
-	if strings.has_prefix(p, `\\?\UNC\`) {
-		p = (strings.concatenate([]string {`\\`, p[len(`\\?\UNC\`):]}, context.temp_allocator) or_else "")
-	} else if strings.has_prefix(p, `\\?\`) {
-		p = p[len(`\\?\`):]
-	}
-	s: string
+	if strings.contains_rune(path, 0) do return ""
+	local\ _prefix :: "file:///"
+	host\  _prefix :: "file://"
+	prefix        := local_prefix
+	path_bytes    := path
+	append_slash  := directory
+	drive_segment := ""
 	#if target.OS == .Windows {
-		s, _ = strings.replace_all(p, "\\", "/", context.temp_allocator)
+		extended_unc :: `\\?\UNC\`
+		extended_path :: `\\?\`
+		if strings.has_prefix(path_bytes, extended_unc) {
+			prefix     = host_prefix
+			path_bytes = path_bytes[len(extended_unc):]
+		} else if strings.has_prefix(path_bytes, extended_path) {
+			path_bytes = path_bytes[len(extended_path):]
+		}
+		if strings.contains(path_bytes, "\\") {
+			path_bytes = strings.replace_all(path_bytes, "\\", "/", context.temp_allocator) or { return "" }
+		}
+		if prefix == local_prefix && strings.has_prefix(path_bytes, "//") {
+			prefix     = host_prefix
+			path_bytes = path_bytes[len("//"):]
+		}
+		if prefix == local_prefix {
+			path_bytes   = strings.trim_left(path_bytes, "/")
+			append_slash = directory || (len(path_bytes) == 2 && path_bytes[1] == ':')
+		}
 	} else {
-		s = p
+		path_bytes = strings.trim_left(path_bytes, "/")
+		// Escape a drive-like first segment before the file URL parser can interpret it.
+		if len(path_bytes) >= 2 && path_bytes[1] == ':' && (len(path_bytes) == 2 || path_bytes[2] == '/') {
+			letter := path_bytes[0]
+			if (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z') {
+				drive_segment = path_bytes[:2]
+				path_bytes    = path_bytes[2:]
+			}
+		}
 	}
-	sb := strings.builder_make(0, allocator)
-	if strings.has_prefix(s, "//") {
-		_, _ = strings.builder_write_string(&sb, "file:") // the host follows: file://host/share/...
-	} else {
-		_, _ = strings.builder_write_string(&sb, "file:///")
-		s    = strings.trim_left(s, "/")
-	}
-	url.percent_encode(&sb, s, url.UNRESERVED + "/:")
-	drive_only := len(s) == 2 && s[1] == ':'
-	if (directory || drive_only) && !strings.has_suffix(strings.to_string(&sb), "/") { _ = strings.builder_write_byte(&sb, '/') }
-	return strings.to_string(&sb)
+
+	// Each byte can take one percent triplet. Leave room for the prefix and a directory slash.
+	maximum_capacity :: int(0x7FFF_FFFF_FFFF_FFFF)
+	encoded_byte_width :: len("%00")
+	path_length := len(path_bytes) + len(drive_segment)
+	overhead    := len(prefix) + len("/")
+	if path_length > (maximum_capacity - overhead) / encoded_byte_width do return ""
+	capacity := overhead + path_length * encoded_byte_width
+	buffer   := memory.allocate_bytes_non_zeroed(capacity, 1, allocator) or { return "" }
+	builder  := strings.builder_from_bytes(buffer)
+	_, _      = strings.builder_write_string(&builder, prefix)
+	if drive_segment != "" { url.percent_encode(&builder, drive_segment, url.UNRESERVED) }
+	url.percent_encode(&builder, path_bytes, url.UNRESERVED + "/:")
+	if append_slash && !strings.has_suffix(strings.to_string(&builder), "/") { _ = strings.builder_write_byte(&builder, '/') }
+	return strings.to_string(&builder)
 }
 
 // The href of an entry of a listing, relative to the folder's URL ("my file%231.txt", "sub/").

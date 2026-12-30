@@ -1,0 +1,10 @@
+#module fuzztool
+
+#import "std:os"
+
+EXIT_USAGE :: 2
+
+run :: proc(_: []string) -> int {
+	_ = os.write_standard_error("wrentool fuzz: the native fuzz worker is unavailable on macOS\n")
+	return EXIT_USAGE
+}

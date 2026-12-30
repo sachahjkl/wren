@@ -1,0 +1,95 @@
+#module builder
+
+fmt :: #import "std:format"
+#import "std:slice"
+#import "std:strings"
+#import "std:testing"
+#import "wb:tools/tooling"
+
+@(test)
+darwin_package_finder_browser_is_debug :: proc(test: ^testing.T) {
+	program, unsupported := darwin_browser_plan(.Browser, {})
+	testing.expect_value(test, unsupported, "")
+	plan := tooling.formula_build_plan(program)
+	testing.expect(test, slice.contains(plan.compile_cmd, "DEBUG=true"))
+	testing.expect(test, !slice.contains(plan.compile_cmd, "TRAME_DEVTOOLS=false"))
+	testing.expect(test, !slice.contains(plan.compile_cmd, "TRAME_DEBUG_WINDOW=false"))
+	testing.expect(test, !slice.contains(plan.compile_cmd, "--release"))
+	testing.expect(test, slice.contains(plan.compile_cmd, "WREN_CHANNEL=dev"))
+}
+
+@(test)
+darwin_package_release_uses_prepared_browser_without_debug_controls :: proc(test: ^testing.T) {
+	// The package links prepared dependencies. An output tag and guest compiler flags belong to other builds.
+	program, unsupported := darwin_browser_plan(.Release, {
+			tag = "_comparison", js_odin_flags = {"-o:minimal"}, label = "preview",
+		})
+	testing.expect_value(test, unsupported, "")
+	testing.expect_value(test, program.out, "build/wren")
+	plan := tooling.formula_build_plan(program)
+
+	for required in ([]string {
+			"src/browser", "--release", "WREN_CHANNEL=dev", "WREN_VERSION_LABEL=preview",
+			"TRAME_DEVTOOLS=false", "TRAME_DEBUG_WINDOW=false", "WREN_SHIPPED_CODE=true",
+			"FONT_BACKEND=native", "FONT_NATIVE_LINK=false",
+		}) {
+		testing.expect(test, slice.contains(plan.compile_cmd, required))
+	}
+
+	for forbidden in ([]string {
+			"--test", "DEBUG=true", "TRAME_DEVTOOLS=true", "TRAME_DEBUG_WINDOW=true",
+			"WREN_TRACK_MEMORY=true", "WREN_POISON_MEMORY=true", "WREN_CHANNEL=release", "WREN_ACCEPT_DEV_LICENSE_KEY=true",
+			"WREN_JS_DIR=js_quick", "-o:minimal",
+		}) {
+		testing.expect(test, !slice.contains(plan.compile_cmd, forbidden))
+	}
+
+	for define in program.defines {
+		testing.expect(test, !strings.has_prefix(define, "WREN_EMBEDDED_LICENSE="))
+	}
+
+	testing.expect(test, slice.contains(plan.link_cmd, tooling.DARWIN_NATIVE_LIBRARY))
+	testing.expect(test, slice.contains(plan.link_cmd, tooling.DARWIN_LEXBOR_LIBRARY))
+	testing.expect(test, slice.contains(plan.link_cmd, fmt.temp("-Wl,-stack_size,0x{:x}", STACK_BYTES)))
+}
+
+@(test)
+darwin_package_release_rejects_build_overrides :: proc(test: ^testing.T) {
+	for extra in ([]string {
+			"--define DEBUG=true", "--define=TRAME_DEVTOOLS=true", "-D TRAME_DEBUG_WINDOW=true",
+			"-define:WREN_CHANNEL=release", "-D WREN_EMBEDDED_LICENSE=test-licence",
+			"--define=WREN_ACCEPT_DEV_LICENSE_KEY=true", "-Wl,-no_pie",
+		}) {
+		program, unsupported := darwin_browser_plan(.Release, {formula_extra = extra})
+		testing.expect_value(test, unsupported, "WREN_FORMULA_EXTRA")
+		testing.expect_value(test, program.pkg, "")
+	}
+
+	_, embedded := darwin_browser_plan(.Release, {embedded_license = "test-licence", label = "preview"})
+	testing.expect_value(test, embedded, "WREN_EMBEDDED_LICENSE")
+	_, dev_key := darwin_browser_plan(.Release, {accept_dev_key = true})
+	testing.expect_value(test, dev_key, "WREN_ACCEPT_DEV_LICENSE_KEY")
+	_, text_backend := darwin_browser_plan(.Release, {dwrite = true})
+	testing.expect_value(test, text_backend, "WREN_TEXT=dwrite")
+	_, tracy := darwin_browser_plan(.Release, {tracy = true})
+	testing.expect_value(test, tracy, "WREN_TRACY")
+}
+
+@(test)
+darwin_package_finder_browser_keeps_existing_overrides :: proc(test: ^testing.T) {
+	program, unsupported := darwin_browser_plan(.Browser, {
+			formula_extra    = "-D TRAME_DEVTOOLS=true --release",
+			embedded_license = "test-licence",
+			accept_dev_key   = true,
+			label = "preview",
+		})
+	testing.expect_value(test, unsupported, "")
+	plan := tooling.formula_build_plan(program)
+
+	for required in ([]string {
+			"--release", "DEBUG=true", "TRAME_DEVTOOLS=true", "WREN_EMBEDDED_LICENSE=test-licence",
+			"WREN_ACCEPT_DEV_LICENSE_KEY=true", "WREN_VERSION_LABEL=preview", "WREN_CHANNEL=dev",
+		}) {
+		testing.expect(test, slice.contains(plan.compile_cmd, required))
+	}
+}

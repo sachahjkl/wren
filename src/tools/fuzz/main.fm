@@ -21,7 +21,7 @@ EXIT_LEAK :: 3
 EXIT_HANG :: 4
 
 DEFAULT_SEED :: 1
-DEFAULT_SECONDS :: 60
+DEFAULT\    _SECONDS :: 60
 DEFAULT_HANG_SECONDS :: 10
 // How often the progress line is printed: a run of minutes says that it lives, a run of seconds says it once.
 PROGRESS_EVERY :: 10 * time.Second

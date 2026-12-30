@@ -1,0 +1,64 @@
+#module fetch
+
+#import "std:sys/linux"
+#import "std:sys/posix"
+
+// Match the standard library's batch size to amortize reads with fixed storage.
+@(private) DIRECTORY_BATCH_BYTES :: 8192
+
+@(private)
+Directory_Stream :: struct {
+	descriptor: i32,
+	buffer:     [DIRECTORY_BATCH_BYTES]u8,
+	length:     int,
+	offset:     int,
+}
+
+@(private)
+directory_open :: proc(stream: ^Directory_Stream, path: cstring) -> File_Status {
+	descriptor := linux.file_open(([^]u8)(path), linux.O_RDONLY | linux.O_DIRECTORY | linux.O_CLOEXEC, 0)
+	if descriptor < 0 do return file_status_of(posix.Errno(-descriptor))
+	stream.descriptor = i32(descriptor)
+	return .Ok
+}
+
+@(private)
+directory_close :: proc(stream: ^Directory_Stream) {
+	_ = linux.file_close(stream.descriptor)
+}
+
+// The name includes a trailing NUL in the stream storage. It borrows that storage until the next read.
+@(private)
+directory_next :: proc(stream: ^Directory_Stream) -> (string, File_Status) {
+	for stream.offset == stream.length {
+		length := linux.directory_read_entries(stream.descriptor, stream.buffer)
+		if length == linux.EINTR do continue
+		if length < 0 do return "", file_status_of(posix.Errno(-length))
+		if length == 0 do return "", .Ok
+		stream.length = int(length)
+		stream.offset = 0
+	}
+
+	entry, valid := linux.dirent_iterate_buf(stream.buffer[:stream.length], &stream.offset)
+	if !valid do return "", .Failed
+	name := linux.dirent_name(entry)
+	if name == "" || offset_of(linux.Dirent, name) + len(name) >= int(entry.reclen) do return "", .Failed
+	return name, .Ok
+}
+
+@(private)
+directory_attributes :: proc(descriptor: i32, name: cstring) -> (File_Attributes, bool) {
+	// Listings need only the kind, byte count and modification date.
+	LISTING_METADATA :: linux.Statx_Mask {.TYPE, .SIZE, .MTIME}
+	status: linux.Statx
+	if linux.statx(descriptor, name, { .SYMLINK_NOFOLLOW }, LISTING_METADATA, &status) != .NONE do return {}, false
+	link := posix.S_ISLNK(posix.mode_t(status.mode))
+	if link {
+		target: linux.Statx
+		if linux.statx(descriptor, name, {}, LISTING_METADATA, &target) == .NONE { status = target }
+	}
+	return {
+		folder = posix.S_ISDIR(posix.mode_t(status.mode)), size = i64(status.size),
+		modified = filetime_of(status.mtime.tv_sec, i64(status.mtime.tv_nsec)),
+	}, link
+}

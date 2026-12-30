@@ -10,6 +10,7 @@ filepath :: #import "std:path"
 #import "std:strings"
 time :: #import "std:temporal"
 #import "wb:base"
+#import "wb:host"
 #import "wb:page"
 #import "wb:tools/tooling"
 #import "wb:wasm"
@@ -84,6 +85,7 @@ timed :: proc(inst: ^wasm.Instance, name: cstring, arg: i32) -> f64 {
 Row :: struct { label: string, values: [2]string }
 
 main :: proc() {
+	host.main_stack_ensure()
 	if len(os.args) < 2 { _ = os.write_standard_error("usage: wasmbench wasmbench.wasm [module.wasm ...]\n"); os.exit(2) }
 	images := collections.array_make([]byte, 0, context.allocator)
 	names  := collections.array_make(string, 0, context.allocator)

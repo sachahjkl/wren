@@ -1,0 +1,349 @@
+#+build darwin, linux
+#module remote
+
+#import "std:collections"
+#import "std:memory"
+address :: #import "std:net/address"
+#import "std:net/socket"
+#import "std:sync"
+time :: #import "std:temporal"
+thread :: #import "std:threads"
+#import "wb:base"
+#import "wb:host"
+
+// Match the named Darwin channel's poll slice. The loop can queue work without a wake syscall.
+@(private) TCP_POLL_SLICE_MS :: 16
+@(private) TCP_QUEUE_CHUNKS :: 256 // Match the named channel's queue depth.
+@(private) TCP_READ_BYTES :: 16 << 10 // Match the existing TCP transports' receive chunk.
+@(private) TCP_WRITE_BYTES :: 1 << 20 // Bound one send before servicing another client or stopping.
+@(private) TCP_DELIVERIES_PER_TURN :: 32 // Match the named channel's loop budget.
+@(private) TCP_MAX_PORT :: 65535 // The largest unsigned 16-bit TCP port.
+
+@(private)
+Tcp_Worker_Slot_State :: enum u8 { Vacant, Open, Closed, Retired }
+
+@(private)
+Tcp_Worker_Slot :: struct {
+	state:      Atomic(Tcp_Worker_Slot_State),
+	identifier: u64,
+	close_requested: Atomic(bool),
+	stream:        socket.Tcp_Stream, // Only the worker touches sockets after start.
+	reply:         []byte,
+	reply_offset:  int,
+	input_storage: [TCP_QUEUE_CHUNKS][]byte,
+	output_storage: [TCP_QUEUE_CHUNKS][]byte,
+	inbox:  sync.Spsc_Ring([]byte),
+	outbox: sync.Spsc_Ring([]byte),
+}
+
+@(private)
+Tcp_Worker :: struct {
+	running:    bool,
+	port:       int,
+	generation: uintptr, // Owned by the caller outside a run. Keep it across stop.
+	next_identifier: u64, // Owned by successive workers. Keep it across stop.
+	loop:         ^host.Loop,
+	handler:      Tcp_Handler,
+	on_close:     Tcp_On_Close,
+	user:         rawptr,
+	listener:     socket.Tcp_Listener,
+	worker:       ^thread.Thread,
+	stopping:     Atomic(bool),
+	input_posted: Atomic(bool),
+	slots:        []Tcp_Worker_Slot,
+	polls:        []Tcp_Worker_Poll,
+	delivery_cursor: int,
+}
+
+@(private) tcp_worker: Tcp_Worker
+
+// Darwin uses these entry points in production. The Linux transport fixture uses the same worker.
+tcp_worker_start :: proc(loop: ^host.Loop, port, max_clients: int, handler: Tcp_Handler, on_close: Tcp_On_Close, user: rawptr) -> string {
+	if tcp_worker.running do return "the CDP channel is already running"
+	if port < 0 || port > TCP_MAX_PORT do return "invalid port for the CDP channel"
+
+	listener, failure := socket.tcp_listen(address.socket_address(address.IP4_LOOPBACK, u16(port)))
+	switch failure {
+	case .None:
+	case .Bind_Failed: return "cannot bind 127.0.0.1 (the port may be taken)"
+	case .Listen_Failed: return "cannot listen"
+	case: return "cannot create the listening socket"
+	}
+	defer socket.listener_close(&listener)
+	if socket.listener_set_nonblocking(&listener, true) != .None do return "cannot configure the listening socket"
+	bound, bound_error := socket.tcp_local_address(listener)
+	if bound_error != .None do return "cannot read the listening port"
+
+	allocator := base.process_allocator()
+	slots     := memory.make_slice(Tcp_Worker_Slot, max(max_clients, 1), allocator) or { return "cannot allocate TCP client slots" }
+	polls := memory.make_slice(Tcp_Worker_Poll, len(slots) + 1, allocator) or {
+		memory.free_slice(slots, allocator)
+		return "cannot allocate TCP poll descriptors"
+	}
+	tcp_worker.loop = (^host.Loop)(rawptr(loop))
+	tcp_worker.handler, tcp_worker.on_close, tcp_worker.user = handler, on_close, user
+	tcp_worker.listener, tcp_worker.port = listener, int(bound.port)
+	tcp_worker.slots, tcp_worker.polls   = slots, polls
+	tcp_worker.delivery_cursor = 0
+	tcp_worker.generation     += 1
+	tcp_worker.stopping.store(false, .Relaxed)
+	tcp_worker.input_posted.store(false, .Relaxed)
+	tcp_worker.worker = thread.create_and_start(tcp_worker_main, name = "wren-tcp")
+	if tcp_worker.worker == nil {
+		tcp_worker.listener = {} // The caller still owns the listener.
+		tcp_worker_release()
+		return "cannot start the TCP worker"
+	}
+	listener = {} // Only the worker can close it after startup succeeds.
+	tcp_worker.running = true
+	return ""
+}
+
+tcp_worker_stop :: proc() {
+	if !tcp_worker.running do return
+	tcp_worker.running = false
+	tcp_worker.stopping.store(true, .Release)
+	host.shutdown_step("cdp_stop: TCP worker")
+	thread.join(tcp_worker.worker)
+	thread.destroy(tcp_worker.worker)
+	tcp_worker.worker = nil
+	tcp_worker_release()
+}
+
+@(private)
+tcp_worker_release :: proc() {
+	for &slot in tcp_worker.slots { tcp_worker_clear_slot(&slot) }
+
+	allocator := base.process_allocator()
+	memory.free_slice(tcp_worker.slots, allocator)
+	memory.free_slice(tcp_worker.polls, allocator)
+	tcp_worker.slots, tcp_worker.polls = nil, nil
+	tcp_worker.loop, tcp_worker.handler, tcp_worker.on_close, tcp_worker.user = nil, nil, nil, nil
+	tcp_worker.port = 0
+}
+
+tcp_worker_client_count :: proc() -> int {
+	count := 0
+
+	for &slot in tcp_worker.slots { if slot.state.load(.Acquire) == .Open do count += 1 }
+
+	return count
+}
+
+tcp_worker_client_ids :: proc(allocator: Allocator) -> []u64 {
+	identifiers := collections.array_make(u64, 0, allocator)
+
+	for &slot in tcp_worker.slots {
+		if slot.state.load(.Acquire) == .Open do _ = collections.array_append(&identifiers, slot.identifier)
+	}
+
+	return collections.array_to_slice(&identifiers)
+}
+
+@(private)
+tcp_worker_find :: proc(identifier: u64) -> ^Tcp_Worker_Slot {
+	for &slot in tcp_worker.slots {
+		if slot.state.load(.Acquire) == .Open && slot.identifier == identifier do return &slot
+	}
+
+	return nil
+}
+
+tcp_worker_send :: proc(identifier: u64, data: []byte) -> bool {
+	slot := tcp_worker_find(identifier)
+	if slot == nil || slot.close_requested.load(.Relaxed) do return false
+	if len(data) == 0 do return true
+	if sync.spsc_is_full(&slot.outbox) {
+		slot.close_requested.store(true, .Release)
+		return false
+	}
+	allocator := base.process_allocator()
+	reply := memory.make_slice(byte, len(data), allocator) or {
+		slot.close_requested.store(true, .Release)
+		return false
+	}
+	copy(reply, data)
+	if sync.spsc_try_push(&slot.outbox, reply) do return true
+	memory.free_slice(reply, allocator)
+	slot.close_requested.store(true, .Release)
+	return false
+}
+
+tcp_worker_close_client :: proc(identifier: u64) {
+	if slot := tcp_worker_find(identifier); slot != nil do slot.close_requested.store(true, .Release)
+}
+
+@(private)
+tcp_worker_notify :: proc() {
+	if !tcp_worker.input_posted.exchange(true, .Acq_Rel) {
+		host.post(tcp_worker.loop, tcp_worker_on_input, rawptr(tcp_worker.generation))
+	}
+}
+
+@(private)
+tcp_worker_on_input :: proc(data: rawptr) {
+	generation := uintptr(data)
+	if !tcp_worker.running || generation != tcp_worker.generation do return
+	tcp_worker.input_posted.store(false, .Release)
+	host.quiet_note(tcp_worker.loop)
+	remaining := TCP_DELIVERIES_PER_TURN
+
+	// Each scan starts after the last client served, even when one client has a full inbox.
+	for _ in 0..<len(tcp_worker.slots) {
+		index := tcp_worker.delivery_cursor
+		tcp_worker.delivery_cursor = (index + 1) % len(tcp_worker.slots)
+		slot  := &tcp_worker.slots[index]
+		state := slot.state.load(.Acquire)
+		if state != .Open && state != .Closed do continue
+
+		for {
+			bytes := sync.spsc_try_pop(&slot.inbox) or_break
+			if tcp_worker.handler != nil do tcp_worker.handler(tcp_worker.user, slot.identifier, bytes)
+			memory.free_slice(bytes, base.process_allocator())
+			if !tcp_worker.running || generation != tcp_worker.generation do return
+			remaining -= 1
+			if remaining == 0 do return
+		}
+
+		if slot.state.load(.Acquire) == .Closed && sync.spsc_is_empty(&slot.inbox) {
+			identifier := slot.identifier
+			slot.state.store(.Retired, .Release)
+			if tcp_worker.on_close != nil do tcp_worker.on_close(tcp_worker.user, identifier)
+			if !tcp_worker.running || generation != tcp_worker.generation do return
+			remaining -= 1
+			if remaining == 0 do return
+		}
+	}
+}
+
+@(private)
+tcp_worker_accept :: proc() {
+	stream, _, failure := socket.tcp_accept_nonblocking(tcp_worker.listener)
+	if failure != .None {
+		// A pending connection can keep poll readable when accept fails, for example at the descriptor limit.
+		if failure != .Would_Block do thread.sleep(TCP_POLL_SLICE_MS * time.Millisecond)
+		return
+	}
+	defer socket.close(&stream)
+
+	for &slot in tcp_worker.slots {
+		if slot.state.load(.Acquire) != .Vacant do continue
+		slot.inbox, _  = sync.spsc_make(slot.input_storage)
+		slot.outbox, _ = sync.spsc_make(slot.output_storage)
+		slot.close_requested.store(false, .Relaxed)
+		tcp_worker.next_identifier += 1
+		slot.identifier     = tcp_worker.next_identifier
+		slot.stream, stream = stream, {}
+		slot.state.store(.Open, .Release)
+		return
+	}
+}
+
+@(private)
+tcp_worker_clear_slot :: proc(slot: ^Tcp_Worker_Slot) {
+	allocator := base.process_allocator()
+	if slot.reply != nil do memory.free_slice(slot.reply, allocator)
+	slot.reply, slot.reply_offset = nil, 0
+
+	for { bytes := sync.spsc_try_pop(&slot.inbox) or_break; memory.free_slice(bytes, allocator) }
+
+	for { bytes := sync.spsc_try_pop(&slot.outbox) or_break; memory.free_slice(bytes, allocator) }
+
+	slot.state.store(.Vacant, .Release)
+}
+
+@(private)
+tcp_worker_finish_slot :: proc(slot: ^Tcp_Worker_Slot) {
+	socket.close(&slot.stream)
+	slot.state.store(.Closed, .Release)
+}
+
+@(private)
+tcp_worker_interest :: proc(slot: ^Tcp_Worker_Slot, state: Tcp_Worker_Slot_State) -> i16 {
+	if state != .Open do return 0
+	closing := slot.close_requested.load(.Acquire)
+	if slot.reply == nil {
+		slot.reply, _     = sync.spsc_try_pop(&slot.outbox)
+		slot.reply_offset = 0
+	}
+	if closing && slot.reply == nil {
+		tcp_worker_finish_slot(slot)
+		return 0
+	}
+	events := TCP_POLL_READ if !closing && !sync.spsc_is_full(&slot.inbox) else 0
+	if slot.reply != nil do events |= TCP_POLL_WRITE
+	return events
+}
+
+@(private)
+tcp_worker_transfer :: proc(slot: ^Tcp_Worker_Slot, requested, returned: i16, buffer: []byte) -> bool {
+	if returned & TCP_POLL_READ != 0 || (requested & TCP_POLL_READ != 0 && returned & TCP_POLL_FAILURE != 0) {
+		count, failure := socket.tcp_read_nonblocking(slot.stream, buffer)
+		if failure == .None {
+			bytes := memory.make_slice(byte, count, base.process_allocator()) or { return false }
+			copy(bytes, buffer[:count])
+			if !sync.spsc_try_push(&slot.inbox, bytes) {
+				memory.free_slice(bytes, base.process_allocator())
+				return false
+			}
+		} else if failure != .Would_Block || returned & TCP_POLL_FAILURE != 0 do return false
+	}
+	if returned & TCP_POLL_WRITE != 0 {
+		end := slot.reply_offset + min(len(slot.reply) - slot.reply_offset, TCP_WRITE_BYTES)
+		count, failure := socket.tcp_write_nonblocking(slot.stream, slot.reply[slot.reply_offset:end])
+		if failure == .Would_Block do return returned & TCP_POLL_FAILURE == 0
+		if failure != .None || count <= 0 do return false
+		slot.reply_offset += count
+		if slot.reply_offset == len(slot.reply) {
+			memory.free_slice(slot.reply, base.process_allocator())
+			slot.reply = nil
+		}
+	} else if requested & TCP_POLL_READ == 0 && returned & TCP_POLL_FAILURE != 0 do return false
+	return true
+}
+
+@(private)
+tcp_worker_main :: proc() {
+	context = base.process_context()
+	defer {
+		socket.listener_close(&tcp_worker.listener)
+
+		for &slot in tcp_worker.slots {
+			if slot.state.load(.Acquire) == .Open do tcp_worker_finish_slot(&slot)
+		}
+
+		if !tcp_worker.stopping.load(.Acquire) do tcp_worker_notify()
+	}
+	buffer: [TCP_READ_BYTES]byte
+	polls := tcp_worker.polls
+
+	for !tcp_worker.stopping.load(.Acquire) {
+		polls[0] = {descriptor = i32(tcp_worker.listener.handle.raw), events = TCP_POLL_READ}
+
+		for &slot, index in tcp_worker.slots {
+			state := slot.state.load(.Acquire)
+			if state == .Retired do tcp_worker_clear_slot(&slot)
+			events := tcp_worker_interest(&slot, state)
+			// A negative descriptor suppresses hangups when neither direction can advance.
+			polls[index + 1] = { descriptor = i32(slot.stream.handle.raw) if events != 0 else -1, .events }
+			if slot.state.load(.Acquire) == .Closed || !sync.spsc_is_empty(&slot.inbox) do tcp_worker_notify()
+		}
+
+		ready := tcp_worker_poll(polls)
+		if ready < 0 do return
+		if ready == 0 do continue
+		if tcp_worker.stopping.load(.Acquire) do return
+		if polls[0].returned_events & TCP_POLL_FAILURE != 0 do return
+
+		for &slot, index in tcp_worker.slots {
+			descriptor := polls[index + 1]
+			returned   := descriptor.returned_events
+			if returned != 0 && !tcp_worker_transfer(&slot, descriptor.events, returned, buffer) {
+				tcp_worker_finish_slot(&slot)
+			}
+		}
+
+		// Check departures first and admit at most one client per poll.
+		if polls[0].returned_events & TCP_POLL_READ != 0 do tcp_worker_accept()
+	}
+}

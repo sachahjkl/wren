@@ -16,8 +16,8 @@ Value_Segment :: struct {
 }
 
 VSEGMENT_SIZE :: 32 * 1024
-VSEGMENT_FIRST_SIZE :: 4 * 1024
-VSEGMENT_SECOND_SIZE :: 16 * 1024
+VSEGMENT_FIRST\  _SIZE :: 4 * 1024
+VSEGMENT_SECOND\ _SIZE :: 16 * 1024
 
 // Segments grow with the stack: most realms never leave the first, small one.
 vsegment_size :: #force_inline proc "contextless" (index: int) -> int {

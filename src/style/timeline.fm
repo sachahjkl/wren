@@ -255,7 +255,7 @@ Frame_Value :: struct {
 Anim_Run :: struct {
 	name:         string, // heap
 	spec:         Animation_Spec,
-	spec_arena:   Small_Arena, // the spec's easing points and timeline name (0 bytes for typical animations)
+	spec\ _arena: Small_Arena, // the spec's easing points and timeline name (0 bytes for typical animations)
 	frames_arena: base.Arena,
 	frames:       []Frame_Value,
 	props:        Prop_Set,
@@ -317,8 +317,8 @@ Overlay :: struct {
 Timeline :: struct {
 	engine:      ^Engine,
 	now:         f64, // document time, ms
-	last_wall:   f64,
-	has_wall:    bool,
+	last\ _wall: f64,
+	has\  _wall: bool,
 	elements:    collections.Map(base.Handle, ^Element_Anim),
 	order:       collections.Array(^Element_Anim), // tree order (parents before children)
 	order_dirty: bool,

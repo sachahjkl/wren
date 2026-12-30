@@ -1,0 +1,73 @@
+#module tooling
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+time :: #import "std:temporal"
+
+// Match the quick build budget. Direct callers can set a different limit.
+RUN_LIMIT :: 10 * time.Minute
+
+Platform_Process :: struct {
+	child: os.Process,
+}
+
+spawn :: proc(d: Spawn) -> (p: Process, why: string) {
+	command := d.command
+	if len(command) > 0 && strings.contains_rune(command[0], '/') && command[0][0] != '/' {
+		path, path_error := os.absolute_path(command[0], context.temp_allocator)
+		if path_error != .None do return {}, fmt.temp("cannot resolve {}: {}", command[0], path_error)
+		arguments, allocation_error := slice.clone(command, context.temp_allocator)
+		if allocation_error != .None do return {}, fmt.temp("cannot copy command arguments: {}", allocation_error)
+		arguments[0] = path
+		command      = arguments
+	}
+	desc := os.Process_Desc {
+		.command,
+		working_dir = d.dir,
+		env         = d.env,
+		stdin       = os.null_file,
+		kill_tree   = true,
+	}
+	log: os.File
+	if d.log != "" {
+		err: os.Error
+		log, err = os.open(d.log, {.Write, .Create, .Append})
+		if err != .None do return {}, fmt.temp("cannot open {}: {}", d.log, err)
+		desc.stdout, desc.stderr = log, log
+	}
+	defer if os.file_is_valid(log) { _ = os.close(log) }
+	child, err := os.process_start(desc)
+	if err != .None do return {}, fmt.temp("{}", err)
+	return {platform = {.child}, began = time.monotonic_now()}, ""
+}
+
+poll :: proc(p: ^Process) -> (done: bool, code: int) {
+	state, err := os.process_wait(&p.child, 0)
+	if err == .Timeout do return false, 0
+	if err != .None {
+		_ = os.write_standard_error(fmt.temp("cannot wait for process {}: {}\n", p.child.pid, err))
+		return true, -1
+	}
+	return state.exited, state.exit_code
+}
+
+kill_tree :: proc(p: ^Process) {
+	if p.child.pid <= 0 || p.child.closed do return
+	if err := os.process_kill(&p.child); err != .None {
+		_ = os.write_standard_error(fmt.temp("cannot stop process group {}: {}\n", p.child.pid, err))
+	}
+}
+
+release :: proc(p: ^Process) {
+	if p.child.pid <= 0 || p.child.closed do return
+	if !p.child.exited {
+		kill_tree(p)
+		// A group close waits for its leader. After the wait deadline, leave collection to the non-group close.
+		p.child.kill_tree = false
+	}
+	if err := os.process_close(&p.child); err != .None {
+		_ = os.write_standard_error(fmt.temp("cannot close process {}: {}\n", p.child.pid, err))
+	}
+}

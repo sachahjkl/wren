@@ -1,0 +1,92 @@
+#+build darwin
+#module api
+
+#import "std:os"
+#import "std:sys/darwin"
+#import "std:testing"
+time :: #import "std:temporal"
+#import "wb:host"
+#import "wb:remote"
+
+@(private = "file") TEST_ROOT :: "build/apple-11-2" // A short relative path fits Darwin's socket address.
+@(private = "file") CHANNEL_NAME :: "client"
+@(private = "file") MESSAGE_LIMIT :: 4096 // Plenty for a fixture request.
+@(private = "file") CLIENT_LIMIT :: 1 // The client drives serial calls on one socket.
+@(private = "file") CONNECT_MS :: 2000 // Allow the listener to run on a busy runner.
+@(private = "file") CALL_MS :: 2000 // Bound a wait for a reply.
+@(private = "file") ABSENT_MS :: 20 // Allow more than one attempt at a missing name.
+@(private = "file") PUMP_SLICE_MS :: 20
+@(private = "file") EXCHANGE_LIMIT :: 10 * time.Second // Includes all individual client deadlines.
+
+@(private = "file")
+Exchange :: struct {
+	directory: string,
+	done:      Atomic(bool),
+	echoed:    bool,
+	rejected:  Error,
+	ended:     Error,
+	missing:   bool,
+}
+
+@(test)
+darwin_calls_round_trip_and_flush_before_close :: proc(t: ^testing.T) {
+	directory := os.make_directory_temp(TEST_ROOT, "*", context.temp_allocator) or { testing.failf(t, "create private client fixture"); return }
+	defer _ = os.remove(directory)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	handler :: proc(_: rawptr, identifier: u64, line: []byte) {
+		request, _, _ := remote.parse_request(line)
+		if request.method == "Echo" {
+			remote.send(identifier, remote.response_ok(request.id, `{"text":"héllo"}`))
+		} else {
+			remote.send(identifier, remote.response_error(request.id, remote.ERR_METHOD, "unknown method"))
+			remote.close_client(identifier)
+		}
+	}
+	testing.expect_value(t, remote.darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, handler, nil, nil), "")
+	defer { remote.stop(); host.loop_drain(&loop) }
+	exchange := Exchange {.directory}
+	worker := host.thread_start(proc(data: rawptr) {
+			state := (^Exchange)(data)
+			defer state.done.store(true, .Release)
+			connection: Conn
+			state.missing = !connect_in(&connection, state.directory, "absent", ABSENT_MS)
+			if connection.open do disconnect(&connection)
+			if !connect_in(&connection, state.directory, CHANNEL_NAME, CONNECT_MS) do return
+			defer disconnect(&connection)
+			reply, error     := call(&connection, "Echo", "", CALL_MS)
+			state.echoed      = error == .None && reply.result == `{"text":"héllo"}`
+			_, state.rejected = call(&connection, "Unknown", "", CALL_MS)
+			_, state.ended    = read_line(&connection, deadline_after(CALL_MS))
+		}, &exchange)
+	if worker == nil { testing.failf(t, "start client worker"); return }
+	deadline := time.monotonic_advance(time.monotonic_now(), EXCHANGE_LIMIT)
+
+	for !exchange.done.load(.Acquire) && time.monotonic_diff(time.monotonic_now(), deadline) > 0 {
+		host.loop_wait(&loop, PUMP_SLICE_MS)
+	}
+
+	host.thread_join(worker)
+	testing.expect(t, exchange.missing)
+	testing.expect(t, exchange.echoed)
+	testing.expect_value(t, exchange.rejected, Error.Server)
+	testing.expect_value(t, exchange.ended, Error.Closed)
+}
+
+@(test)
+darwin_read_distinguishes_timeout_from_peer_close :: proc(t: ^testing.T) {
+	pair: [2]i32
+	default_protocol :: i32(0) // AF_UNIX uses its default protocol.
+	if darwin.socketpair(darwin.AF_UNIX, darwin.SOCK_STREAM, default_protocol, &pair) != 0 {
+		testing.failf(t, "create pair of test sockets")
+		return
+	}
+	connection := Conn {sock = pair[0], open = true}
+	defer disconnect(&connection)
+	_, expired := read_line(&connection, deadline_after(ABSENT_MS))
+	darwin.close(pair[1])
+	_, closed := read_line(&connection, deadline_after(CALL_MS))
+	testing.expect_value(t, expired, Error.Timeout)
+	testing.expect_value(t, closed, Error.Closed)
+}

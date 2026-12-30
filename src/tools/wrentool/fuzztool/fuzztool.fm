@@ -1,3 +1,4 @@
+#+build !darwin
 // wrentool fuzz: the driver of the fuzzer of the parsers (src/md/features/fuzzing.md). It builds the worker
 // (src/tools/fuzz), runs one per target with a time limit, and keeps the input of each abnormal end with the command
 // that replays it. wrentool links no native library: the targets live in the worker.
@@ -23,7 +24,7 @@ WORKER_HANG :: 4
 WORKER :: "build/fuzz_worker"
 WORKER_ASAN :: "build/fuzz_worker_asan"
 FUZZ_DIR :: "build/fuzz"
-DEFAULT_SECONDS :: 60
+DEFAULT\    _SECONDS :: 60
 DEFAULT_HANG_SECONDS :: 10
 // What a worker gets past its -Seconds before the driver ends it: the reading of its corpus, the warm-up of every seed,
 // and one input that runs up to the hang limit. Past it the worker hangs where its watchdog cannot see (a native call

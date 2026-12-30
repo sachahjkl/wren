@@ -8,7 +8,7 @@ ucd :: #import "wb:jsrt/unicode"
 #import "std:collections"
 #import "std:memory"
 
-REGEX_MAX_NESTING :: 256 // groups and alternatives nested in a pattern
+REGEX_MAX\     _NESTING :: 256 // groups and alternatives nested in a pattern
 REGEX_CLASS_MAX_NESTING :: 64 // character classes nested in one another (the `v` flag)
 REGEX_REPEAT_SATURATE :: 1 << 24 // a repetition count {n,m} stops growing here
 

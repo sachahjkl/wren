@@ -1,0 +1,68 @@
+#+build linux, darwin
+#module vault
+
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:testing"
+#import "wb:base"
+#import "wb:host"
+
+@(private = "file")
+PIPE_TEST_PAYLOAD :: "x" // One inert byte is enough to trigger a pipe write.
+@(private = "file")
+PIPE_TEST_FRAME_COUNT :: 2 // One frame reaches the write. One frame still needs discarding.
+
+@(private = "file")
+pipe_test_queue :: proc() -> collections.Array([]u8) {
+	allocator := base.process_allocator()
+	queue     := collections.array_make([]u8, PIPE_TEST_FRAME_COUNT, allocator)
+
+	for _ in 0..<PIPE_TEST_FRAME_COUNT {
+		frame, _ := memory.make_slice(u8, len(PIPE_TEST_PAYLOAD), allocator)
+		copy(frame, transmute([]u8) PIPE_TEST_PAYLOAD)
+		_ = collections.append(&queue, frame)
+	}
+
+	return queue
+}
+
+@(test)
+vault_helper_pipe_closed_reader :: proc(t: ^testing.T) {
+	reader, writer, failure := os.pipe()
+	if !testing.expect_value(t, failure, os.Error.None) do return
+	_ = os.close(reader)
+
+	transport := Proc_Transport {started = true, input = writer, queue = pipe_test_queue()}
+	ran       := host.thread_call(process_writer, &transport, "vault-test-writer")
+	if !testing.expect(t, ran) {
+		_ = os.close(writer)
+
+		for frame in collections.to_slice(&transport.queue) { frame_free(frame) }
+
+		collections.destroy(&transport.queue)
+		return
+	}
+	testing.expect_value(t, transport.writer_protection, Writer_Protection.Ready)
+	testing.expect(t, transport.closing)
+	testing.expect(t, transport.queue.data == nil)
+}
+
+@(test)
+vault_helper_pipe_failed_protection :: proc(t: ^testing.T) {
+	reader, writer, failure := os.pipe()
+	if !testing.expect_value(t, failure, os.Error.None) do return
+	defer _ = os.close(reader)
+
+	// A writable input would expose a write that ignores the protection result.
+	transport := Proc_Transport {started = true, input = writer, queue = pipe_test_queue()}
+	process_write_frames(&transport, writer, false)
+	testing.expect_value(t, transport.writer_protection, Writer_Protection.Failed)
+	testing.expect(t, transport.closing)
+	testing.expect(t, transport.queue.data == nil)
+
+	received: [len(PIPE_TEST_PAYLOAD)]u8
+	count, read_error := os.read(reader, received)
+	testing.expect_value(t, count, 0)
+	testing.expect_value(t, read_error, os.Error.EOF)
+}

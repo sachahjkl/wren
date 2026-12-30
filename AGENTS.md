@@ -2,12 +2,16 @@
 
 A web browser in Formula (`.fm`) where WebAssembly is the only execution engine: the JavaScript engine (`native/js/odin`)
 is Odin compiled to Wasm, run by Wasmtime. The UI comes from Trame (`ext/trame`, imported as `trame:` and
-`vendor:`). Releases target Windows x64 and Linux (Wayland, X11); see [docs/portability.md](docs/portability.md).
+`vendor:`). Releases target Windows x64 and Linux (Wayland, X11). Apple Silicon has a development build.
+See [docs/portability.md](docs/portability.md).
 
 Read first: [docs/architecture.md](docs/architecture.md) (design rules, security model),
 [CONTRIBUTING.md](CONTRIBUTING.md) (workflow, tools, releases), [docs/testing.md](docs/testing.md).
 
 ## Build and test
+
+Apple Silicon: follow [Build on Apple Silicon](CONTRIBUTING.md#build-on-apple-silicon).
+Build the native archive and JavaScript image on macOS. Run `./build/wrentool test darwin` after `./build/wrentool build tests`.
 
 Windows:
 

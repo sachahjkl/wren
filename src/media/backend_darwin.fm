@@ -1,0 +1,16 @@
+#+build darwin
+#module media
+
+#import "std:sys/darwin"
+#import "std:threads"
+
+// Match the clock that stamps Rust's audio callback positions.
+mono_ns :: proc() -> i64 { return i64(darwin.clock_gettime_nsec_np(darwin.CLOCK_MONOTONIC)) }
+
+name_current_thread :: proc(name: string) { threads.set_current_thread_name(name) }
+
+// The built-in decoders need no thread-local component runtime.
+com_thread_init_any :: proc() {}
+
+// No H.264 decoder is built for Darwin. A Linux preference cannot enable one.
+apply_h264_prefs :: proc(_: string, _: string) {}

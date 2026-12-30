@@ -1,0 +1,11 @@
+#module vault
+
+#import "std:os"
+#import "std:sys/linux"
+
+@(private)
+protect_writer_pipe :: proc(_: os.File) -> bool {
+	// Linux sigset_t uses bit n - 1 for signal n.
+	mask := linux.Sig_Set(1) << (uint(linux.Signal.SIGPIPE) - 1)
+	return linux.rt_sigprocmask(.SIG_BLOCK, &mask, nil) == .NONE
+}

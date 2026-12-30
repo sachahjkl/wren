@@ -1,0 +1,616 @@
+#+build linux, darwin
+#module browser
+
+#import "std:collections"
+#import "std:os"
+#import "std:path"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:forms"
+#import "wb:host"
+#import "wb:page"
+
+// One pixel is enough: the fixture targets the body without layout or a real window.
+@(private = "file") DROP_VIEWPORT :: 1
+// One worker is enough to prepare this fixture and makes release order reproducible.
+@(private = "file") DROP_WORKERS :: 1
+// Allow for a busy test runner; these bounds do not measure drag latency.
+@(private = "file") DROP_DEADLINE :: 10 * time.Second
+@(private = "file") DROP_WAIT_MS :: 20
+
+@(private = "file")
+Drop_Probe :: struct {
+	test: ^testing.T,
+	p:    ^page.Page,
+	enters, overs, drops, leaves: int,
+	replace_during: string,
+	replacement:    u64,
+}
+
+@(private = "file")
+drop_probe_event :: proc(data: rawptr, _: dom.Listener, event: base.Handle) -> bool {
+	probe := (^Drop_Probe)(data)
+	p     := probe.p
+	ev    := base.pool_get(&p.dp.events, event)
+	c     := page.Call {page = p}
+	dt    := page.Api_DataTransfer {handle = ev.object, data = page.api_host_lookup_data_transfer(&c, ev.object)}
+	if !testing.expect(probe.test, !ev.untrusted && dt.data != nil) do return true
+	switch ev.type {
+	case "dragenter", "dragover":
+		if ev.type == "dragenter" { probe.enters += 1 } else { probe.overs += 1 }
+		ev.default_prevented = true
+		testing.expect_value(probe.test, page.api_host_data_transfer_type_list(&c, dt), "text/plain\nFiles")
+		testing.expect_value(probe.test, page.api_host_data_transfer_get_data(&c, dt, "text/plain"), "")
+		testing.expect_value(probe.test, page.api_host_data_transfer_file_count(&c, dt), 0)
+		// The plain text is first, followed by the protected file slots.
+		kind, _   := page.api_host_data_transfer_item_kind(&c, dt, 1)
+		mime, _   := page.api_host_data_transfer_item_type(&c, dt, 1)
+		handle, _ := page.api_host_data_transfer_item_fs_handle(&c, dt, 1)
+		testing.expect_value(probe.test, kind, page.Api_DragItemKind.File)
+		testing.expect_value(probe.test, mime, "")
+		testing.expect_value(probe.test, handle, "")
+	case "dragleave":
+		probe.leaves += 1
+	case "drop":
+		probe.drops         += 1
+		ev.default_prevented = true
+		testing.expect_value(probe.test, page.api_host_data_transfer_get_data(&c, dt, "text/plain"), "fixture text")
+		// Only the two existing entries are included. The missing entry was between them in the offer.
+		testing.expect_value(probe.test, page.api_host_data_transfer_file_count(&c, dt), 2)
+
+		for expected, index in ([]string { "first.txt", "folder" }) {
+			// The preceding plain text item shifts file item indices by one.
+			item      := i32(index + 1)
+			handle, _ := page.api_host_data_transfer_item_fs_handle(&c, dt, item)
+			testing.expect(probe.test, handle != "")
+			file, _ := page.api_host_data_transfer_item_file(&c, dt, item)
+			local   := page.api_host_lookup_local_file(&c, file)
+			if testing.expect(probe.test, local != nil) {
+				testing.expect_value(probe.test, local.file.name, expected)
+				testing.expect_value(probe.test, local.file.size, index == 0 ?i64(len("fixture file")): 0)
+			}
+			if file != 0 { page.object_release(p, file) }
+		}
+	}
+	if ev.type == probe.replace_during {
+		page.drag_external_begin(p, {}, {.Copy}, 0, false)
+		probe.replacement = page.drag_session(p).store
+	}
+	return true
+}
+
+// Immediate releases include the enter in the same poll. Use the actual terminal event and its offer.
+@(private)
+injected_drop_event :: proc(t: ^testing.T, win: ^platform.Window, kind: platform.Event_Kind) -> (platform.Event, bool) {
+	events := platform.poll_events(win, false)
+	if !testing.expect(t, len(events) > 0, "the native queue contains the injected event") do return {}, false
+	event := events[len(events) - 1]
+	return event, testing.expect(t, event.kind == kind && event.injected && event.drop_offer != 0,
+		"the injected event identifies its own offer")
+}
+
+@(private = "file")
+drop_wait_ready :: proc(t: ^testing.T, app: ^App) -> bool {
+	started := time.monotonic_now()
+
+	for app.dnd.pending != nil && !app.dnd.pending.ready && time.monotonic_since(started) < DROP_DEADLINE {
+		host.loop_wait(&app.loop, DROP_WAIT_MS)
+	}
+
+	return testing.expect(t, app.dnd.pending != nil && app.dnd.pending.ready, "the release worker published a result")
+}
+
+@(private = "file")
+Delivery_Case :: enum { Deliver, Escape, Leave, Replace_Over, Replace_Leave, Replace_Drop, Multiple_Offers, Closed_Pool }
+
+@(private = "file")
+drop_delivery_fixture :: proc(t: ^testing.T, immediate: bool, scenario: Delivery_Case = .Deliver) {
+	app := test_app(t)
+	host.blocking_init(&app.blocking, &app.loop, DROP_WORKERS)
+	if scenario == .Closed_Pool { host.blocking_destroy(&app.blocking) }
+	defer {
+		file_drop_cancel(app)
+		if scenario != .Closed_Pool { host.blocking_destroy(&app.blocking) }
+		host.loop_drain(&app.loop)
+	}
+	win := platform.open_window_offscreen("file delivery fixture", {DROP_VIEWPORT, DROP_VIEWPORT})
+	if !testing.expect(t, win != nil) do return
+	defer platform.destroy_window(win)
+	if !testing.expect(t, dnd_target_enable(win)) do return
+	app.bare.win = win
+	defer app.bare.win = nil
+	app.bare.page_rect = {{0, 0}, {DROP_VIEWPORT, DROP_VIEWPORT}}
+	app.dnd.cfg.src_page_events = true
+	tab      := tab_new_bare(app, &app.bare)
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("file drop fixture")
+	defer base.scope_close(scope)
+	app.loader.loop, app.loader.blocking = &app.loop, &app.blocking
+	p       := page.page_create(&app.loop, &app.loader, &settings, scope, "https://fixture.invalid/")
+	tab.page = p
+	defer { tab.page = nil; page.page_close(p) }
+	page.load_html(p, transmute([]u8) string("<body>File drop fixture</body>"))
+	probe := Drop_Probe {test = t, .p}
+	#partial switch scenario {
+	case .Replace_Over: probe.replace_during = "dragover"
+	case .Replace_Leave: probe.replace_during = "dragleave"
+	case .Replace_Drop: probe.replace_during = "drop"
+	}
+	// Window dispatch expects a page as user data. This fixture has no window listeners.
+	p.dp.invoke, p.dp.user, p.dp.window = drop_probe_event, &probe, nil
+
+	for name, index in ([]string { "dragenter", "dragover", "drop", "dragleave" }) {
+		// Use a distinct synthetic listener identifier for each event.
+		_, _ = dom.add_listener(p.doc, p.body, name, u32(index + 1), 0, false, false, false)
+	}
+
+	folder, err := os.make_directory_temp("", "wren-drop-delivery-*", context.temp_allocator)
+	if !testing.expect_value(t, err, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	first     := path.join(folder, "first.txt", allocator = context.temp_allocator)
+	missing   := path.join(folder, "missing.txt", allocator = context.temp_allocator)
+	directory := path.join(folder, "folder", allocator = context.temp_allocator)
+	if !testing.expect_value(t, os.make_directory(directory), os.Error.None) do return
+	data := platform.Drag_Data {text = "fixture text"}
+	defer collections.destroy(&data.files)
+	_ = collections.append_slice(&data.files, []string {first, missing, directory})
+	if !testing.expect(t, platform.drop_inject(win, .Drop_Enter, {}, &data, { .Copy })) do return
+	if !immediate {
+		enter, entered := injected_drop_event(t, win, .Drop_Enter)
+		if !entered do return
+		dnd_external(app, enter)
+		testing.expect(t, app.dnd.pending == nil)
+		if !testing.expect(t, platform.drop_inject(win, .Drop_Over, {}, allowed = { .Copy })) do return
+		over, moved := injected_drop_event(t, win, .Drop_Over)
+		if !moved || !testing.expect_value(t, over.drop_offer, enter.drop_offer) do return
+		dnd_external(app, over)
+	}
+	// This file did not exist during hover. The worker must classify the terminal payload instead.
+	if !testing.expect_value(t, os.write_entire_file(first, transmute([]u8) string("fixture file")), os.Error.None) do return
+	if !testing.expect(t, platform.drop_inject(win, .Drop, {}, allowed = { .Copy })) do return
+	if scenario == .Multiple_Offers {
+		drop_queued_offers(t, app, win, &data, &probe)
+		return
+	}
+	release, released := injected_drop_event(t, win, .Drop)
+	if !released do return
+	dnd_external(app, release)
+	testing.expect_value(t, probe.drops, 0)
+	// A refused submission and a replaced listener both return without posting a result.
+	if scenario != .Replace_Over && scenario != .Closed_Pool && !drop_wait_ready(t, app) do return
+	#partial switch scenario {
+	case .Escape, .Leave, .Replace_Leave:
+		kind := scenario == .Escape ?platform.Event_Kind.Key_Press: platform.Event_Kind.Drop_Leave
+		dnd_events(app, []platform.Event {{.kind, key = .Escape, drop_offer = release.drop_offer}})
+		testing.expect_value(t, probe.drops, 0)
+		testing.expect_value(t, probe.leaves, 1)
+	case .Deliver, .Replace_Drop:
+		file_drop_advance(app)
+		testing.expect_value(t, probe.drops, 1)
+		testing.expect_value(t, probe.leaves, 0)
+	case .Replace_Over, .Closed_Pool:
+		testing.expect(t, !platform.drop_has_files(win, release.drop_offer))
+	}
+	testing.expect(t, app.dnd.pending == nil && app.dnd.ext_page == nil)
+	if probe.replace_during != "" {
+		session := page.drag_session(p)
+		testing.expect(t, session != nil && session.store == probe.replacement, "preserve the listener's new session")
+		testing.expect(t, !platform.drop_has_files(win, release.drop_offer))
+	} else {
+		testing.expect(t, page.drag_session(p) == nil)
+	}
+	testing.expect_value(t, probe.enters, 1)
+	MOTION_UPDATES :: 3 // Enter, motion, then release.
+	testing.expect_value(t, probe.overs, immediate ?1: MOTION_UPDATES)
+}
+
+// Two completed offers and a third hover share one poll. The new hover cancels the undelivered jobs.
+@(private = "file")
+drop_queued_offers :: proc(t: ^testing.T, app: ^App, win: ^platform.Window, data: ^platform.Drag_Data, probe: ^Drop_Probe) {
+	if !testing.expect(t, platform.drop_inject(win, .Drop_Enter, {}, data, { .Copy })) do return
+	if !testing.expect(t, platform.drop_inject(win, .Drop, {}, allowed = { .Copy })) do return
+	if !testing.expect(t, platform.drop_inject(win, .Drop_Enter, {}, data, { .Copy })) do return
+	events := platform.poll_events(win, false)
+	COMPLETED :: 2 // The final offer remains active.
+	offers: [COMPLETED + 1]u64
+	count := 0
+
+	for ev in events {
+		if ev.kind != .Drop_Enter do continue
+		if !testing.expect(t, count < len(offers) && ev.drop_offer != 0) do return
+		offers[count] = ev.drop_offer
+		count        += 1
+	}
+
+	if !testing.expect_value(t, count, len(offers)) do return
+	dnd_events(app, events)
+	active := offers[COMPLETED]
+	testing.expect_value(t, probe.enters, len(offers))
+	testing.expect_value(t, probe.drops, 0)
+	testing.expect(t, app.dnd.pending == nil && app.dnd.ext_offer == active)
+
+	for id in offers[:COMPLETED] {
+		testing.expect(t, platform.drop_data(win, id) == nil, "both terminal batches left the window")
+		dnd_external(app, {kind = .Drop_Leave, drop_offer = id})
+	}
+
+	testing.expect(t, platform.drop_active(win, active) && platform.drop_has_files(win, active))
+	testing.expect_value(t, probe.leaves, 0)
+	// A stale or unidentified release must not steal the active payload or end its page session.
+	dnd_external(app, {kind = .Drop})
+	if !testing.expect(t, platform.drop_inject(win, .Drop_Leave, {})) do return
+	leave, ok := injected_drop_event(t, win, .Drop_Leave)
+	if !ok || !testing.expect_value(t, leave.drop_offer, active) do return
+	dnd_external(app, leave)
+	testing.expect_value(t, probe.leaves, 1)
+	testing.expect(t, platform.drop_data(win, active) == nil && app.dnd.ext_page == nil)
+}
+
+@(test)
+external_file_drop_delivers_prepared_files :: proc(t: ^testing.T) { drop_delivery_fixture(t, false) }
+
+@(test)
+external_file_drop_immediate_release_delivers_files :: proc(t: ^testing.T) { drop_delivery_fixture(t, true) }
+
+@(test)
+external_file_drop_escape_discards_ready_files :: proc(t: ^testing.T) { drop_delivery_fixture(t, true, .Escape) }
+
+@(test)
+external_file_drop_leave_discards_ready_files :: proc(t: ^testing.T) { drop_delivery_fixture(t, false, .Leave) }
+
+@(test)
+external_file_drop_preserves_replacement_in_final_over :: proc(t: ^testing.T) {
+	drop_delivery_fixture(t, true, .Replace_Over)
+}
+
+@(test)
+external_file_drop_preserves_replacement_in_leave :: proc(t: ^testing.T) {
+	drop_delivery_fixture(t, true, .Replace_Leave)
+}
+
+@(test)
+external_file_drop_preserves_replacement_in_drop :: proc(t: ^testing.T) { drop_delivery_fixture(t, true, .Replace_Drop) }
+
+@(test)
+external_file_drop_matches_all_offers_in_one_poll :: proc(t: ^testing.T) { drop_delivery_fixture(t, true, .Multiple_Offers) }
+
+@(test)
+external_file_drop_releases_a_refused_batch :: proc(t: ^testing.T) { drop_delivery_fixture(t, true, .Closed_Pool) }
+
+@(test)
+external_file_drop_keeps_the_order_and_encoding_of_browser_urls :: proc(t: ^testing.T) {
+	app := test_app(t)
+	host.blocking_init(&app.blocking, &app.loop, DROP_WORKERS)
+	defer {
+		file_drop_stop(app)
+		host.blocking_destroy(&app.blocking)
+		host.loop_drain(&app.loop)
+	}
+	win := platform.open_window_offscreen("file URL fixture", {DROP_VIEWPORT, DROP_VIEWPORT})
+	if !testing.expect(t, win != nil) do return
+	defer platform.destroy_window(win)
+	if !testing.expect(t, dnd_target_enable(win)) do return
+	app.bare.win = win
+	defer app.bare.win = nil
+	app.dnd.cfg.open_files = true
+	// A browser action keeps even missing files. Preserve the decomposed accent supplied by Finder.
+	paths    := []string {"/first #.txt", "/café", "/last%"}
+	expected := []string {"file:///first%20%23.txt", "file:///cafe%CC%81", "file:///last%25"}
+	data: platform.Drag_Data
+	defer collections.destroy(&data.files)
+	_ = collections.append_slice(&data.files, paths)
+	if !testing.expect(t, platform.drop_inject(win, .Drop_Enter, {}, &data, { .Copy })) do return
+	if !testing.expect(t, platform.drop_inject(win, .Drop, {}, allowed = { .Copy })) do return
+	release, ok := injected_drop_event(t, win, .Drop)
+	if !ok do return
+	batch := platform.drop_data_take(win, release.drop_offer)
+	defer platform.drop_batch_destroy(&batch)
+	if !testing.expect_value(t, batch.data.files.count, len(paths)) do return
+	file_drop_submit(app, &app.bare, nil, &batch, 0, false, false)
+	if !drop_wait_ready(t, app) do return
+	file_drop_advance(app)
+	job := app.dnd.open_head
+	if !testing.expect(t, job != nil && job == app.dnd.open_tail && app.dnd.pending == nil) do return
+	if !testing.expect_value(t, len(job.boundaries), len(expected) + 1) do return
+
+	for address, index in expected {
+		testing.expect_value(t, file_drop_address(job, index), address)
+	}
+
+	file_drop_stop(app)
+	testing.expect(t, app.dnd.open_head == nil && app.dnd.open_tail == nil)
+}
+
+@(test)
+external_file_drop_close_discards_ready_browser_open :: proc(t: ^testing.T) {
+	app         := test_app(t)
+	app.headless = true
+	app_fonts_init(app)
+	host.blocking_init(&app.blocking, &app.loop, DROP_WORKERS)
+	defer {
+		file_drop_stop(app)
+		host.blocking_destroy(&app.blocking)
+		host.loop_drain(&app.loop)
+	}
+	size := [2]int {DROP_VIEWPORT, DROP_VIEWPORT}
+	win  := platform.open_window_offscreen("surviving file drop window", size)
+	if !testing.expect(t, win != nil) do return
+	primary := window_adopt_primary(app, win)
+	target  := window_open(app, size, show = false)
+	if !testing.expect(t, target != nil) do return
+	target_id := target.id
+	defer window_close(app, window_by_id(app, target_id))
+	if !testing.expect(t, dnd_target_enable(target.win)) do return
+	app.dnd.cfg.open_files = true
+	window_activate(app, target)
+
+	folder, err := os.make_directory_temp("", "wren-drop-close-*", context.temp_allocator)
+	if !testing.expect_value(t, err, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	filename := path.join(folder, "browser-open.txt", allocator = context.temp_allocator)
+	data: platform.Drag_Data
+	defer collections.destroy(&data.files)
+	_ = collections.append(&data.files, filename)
+	if !testing.expect(t, platform.drop_inject(target.win, .Drop_Enter, {}, &data, { .Copy })) do return
+	if !testing.expect(t, platform.drop_inject(target.win, .Drop, {}, allowed = { .Copy })) do return
+	release := injected_drop_event(t, target.win, .Drop) or { return }
+	dnd_external(app, release)
+	if !drop_wait_ready(t, app) do return
+	// No page watch can cancel a browser-open job.
+	if !testing.expect_value(t, app.dnd.pending.store, u64(0)) do return
+	window_close(app, target)
+	testing.expect(t, window_front(app) == primary && window_by_id(app, target_id) == nil)
+	testing.expect(t, app.dnd.pending == nil && app.dnd.open_head == nil && app.dnd.open_tail == nil)
+}
+
+// Keep two matches so a third accepted file can distinguish the upload limit from filtering.
+@(private = "file") DROP_INPUT_LIMIT :: 2
+
+@(private = "file")
+Input_Drop_Case :: enum {
+	Multiple, Single, No_Matches, Missing_Only, Prevent, Disable, Detach, Escape, Compare_Again,
+	Replace_Session, Replace_Document, Replace_Tab, Replace_Window,
+}
+
+@(private = "file")
+Input_Drop_Probe :: struct {
+	test:     ^testing.T,
+	p:        ^page.Page,
+	input:    base.Handle,
+	scenario: Input_Drop_Case,
+	drops, inputs, changes, cancels, leaves: int,
+	replacement: u64,
+}
+
+@(private = "file")
+input_drop_event :: proc(data: rawptr, _: dom.Listener, event: base.Handle) -> bool {
+	probe := (^Input_Drop_Probe)(data)
+	p     := probe.p
+	ev    := base.pool_get(&p.dp.events, event)
+	switch ev.type {
+	case "drop":
+		probe.drops += 1
+		if probe.scenario == .Missing_Only {
+			call     := page.Call {page = p}
+			transfer := page.Api_DataTransfer {handle = ev.object, data = page.api_host_lookup_data_transfer(&call, ev.object)}
+			if testing.expect(probe.test, transfer.data != nil) {
+				testing.expect_value(probe.test, page.api_host_data_transfer_file_count(&call, transfer), 0)
+			}
+		}
+		dom.set_attribute(p.doc, probe.input, "accept", probe.scenario == .No_Matches ?".pdf": ".txt")
+		if probe.scenario == .Single { dom.remove_attribute(p.doc, probe.input, "multiple") }
+		if probe.scenario == .Disable { dom.set_attribute(p.doc, probe.input, "disabled", "") }
+		if probe.scenario == .Prevent { ev.default_prevented = true }
+		if probe.scenario == .Replace_Session {
+			page.drag_external_begin(p, {}, {.Copy}, 0, false)
+			probe.replacement = page.drag_session(p).store
+		}
+	case "input": probe.inputs += 1
+	case "change": probe.changes += 1
+	case "cancel": probe.cancels += 1
+	case "dragleave": probe.leaves += 1
+	case:
+	}
+	return true
+}
+
+@(private = "file")
+input_drop_release :: proc(t: ^testing.T, app: ^App, win: ^platform.Window, paths: []string) -> bool {
+	data: platform.Drag_Data
+	defer collections.destroy(&data.files)
+	_ = collections.append_slice(&data.files, paths)
+	if !testing.expect(t, platform.drop_inject(win, .Drop_Enter, {}, &data, { .Copy })) do return false
+	if !testing.expect(t, platform.drop_inject(win, .Drop, {}, allowed = { .Copy })) do return false
+	release := injected_drop_event(t, win, .Drop) or_return
+	dnd_external(app, release)
+	if !drop_wait_ready(t, app) do return false
+	file_drop_advance(app)
+	return true
+}
+
+@(private = "file")
+input_drop_expect_files :: proc(t: ^testing.T, f: ^forms.Forms, input: base.Handle, names: []string) {
+	list := forms.files(f, input)
+	if !testing.expect_value(t, len(list), len(names)) do return
+
+	for name, index in names { testing.expect_value(t, list[index].name, name) }
+}
+
+@(private = "file")
+input_drop_fixture :: proc(t: ^testing.T, scenario: Input_Drop_Case) {
+	app := test_app(t)
+	host.blocking_init(&app.blocking, &app.loop, DROP_WORKERS)
+	defer {
+		file_drop_stop(app)
+		host.blocking_destroy(&app.blocking)
+		host.loop_drain(&app.loop)
+	}
+	win := platform.open_window_offscreen("file input drop fixture", {DROP_VIEWPORT, DROP_VIEWPORT})
+	if !testing.expect(t, win != nil) do return
+	defer platform.destroy_window(win)
+	app.bare.win = win
+	defer app.bare.win = nil
+	if !testing.expect(t, dnd_target_enable(win)) do return
+	app.bare.page_rect = {{0, 0}, {DROP_VIEWPORT, DROP_VIEWPORT}}
+	app.dnd.cfg.src_page_events = true
+	app.dnd.cfg.open_files      = scenario == .Missing_Only
+	tab      := tab_new_bare(app, &app.bare)
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html     = false
+	settings.forms.upload_max_files = DROP_INPUT_LIMIT
+	scope := base.scope_make("file input drop fixture")
+	defer base.scope_close(scope)
+	app.loader.loop, app.loader.blocking = &app.loop, &app.blocking
+	p       := page.page_create(&app.loop, &app.loader, &settings, scope, "https://fixture.invalid/")
+	tab.page = p
+	defer { tab.page = nil; page.page_close(p) }
+	page.load_html(p, transmute([]u8) string("<body><input id=upload type=file multiple accept=.png></body>"))
+	input := dom.find_by_id(p.doc, "upload")
+	if !testing.expect(t, input != base.NIL_HANDLE) do return
+	body  := p.body
+	p.body = input // The shell uses the body as its hit target without layout.
+	defer p.body = body
+	f     := page.page_forms(p)
+	probe := Input_Drop_Probe {test = t, .p, .input, .scenario}
+	p.dp.invoke, p.dp.user, p.dp.window = input_drop_event, &probe, nil
+
+	for name, index in ([]string { "drop", "input", "change", "cancel", "dragleave" }) {
+		_, _ = dom.add_listener(p.doc, input, name, u32(index + 1), 0, false, false, false)
+	}
+
+	folder, err := os.make_directory_temp("", "wren-drop-input-*", context.temp_allocator)
+	if !testing.expect_value(t, err, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	png       := path.join(folder, "skip.png", allocator = context.temp_allocator)
+	directory := path.join(folder, "skip.txt", allocator = context.temp_allocator)
+	first     := path.join(folder, "first.txt", allocator = context.temp_allocator)
+	second    := path.join(folder, "second.txt", allocator = context.temp_allocator)
+	third     := path.join(folder, "third.txt", allocator = context.temp_allocator)
+
+	for filename in ([]string { png, first, second, third }) {
+		if !testing.expect_value(t, os.write_entire_file(filename, []u8 {}), os.Error.None) do return
+	}
+
+	if !testing.expect_value(t, os.make_directory(directory), os.Error.None) do return
+	paths := []string {png, directory, first, second, third}
+	before: []string
+	if scenario == .No_Matches || scenario == .Missing_Only {
+		forms.set_files_quiet(f, input, []forms.File {forms.file_clone({path = first, name = "first.txt"})})
+		before = {"first.txt"}
+	}
+	if scenario == .Missing_Only { paths = { path.join(folder, "missing.txt", allocator = context.temp_allocator) } }
+	if !input_drop_release(t, app, win, paths) do return
+	testing.expect_value(t, probe.drops, 1)
+	input_drop_expect_files(t, f, input, before)
+	if scenario == .Replace_Session {
+		s := page.drag_session(p)
+		if testing.expect(t, s != nil) { testing.expect_value(t, s.store, probe.replacement) }
+	} else if scenario == .Prevent || scenario == .Disable || scenario == .Missing_Only {
+		testing.expect(t, page.drag_session(p) == nil)
+	} else {
+		if !testing.expect(t, app.dnd.pending != nil) do return
+		call     := page.Call {page = p}
+		store    := app.dnd.pending.store
+		transfer := page.Api_DataTransfer {handle = store, data = page.api_host_lookup_data_transfer(&call, store)}
+		if testing.expect(t, transfer.data != nil) {
+			testing.expect_value(t, page.api_host_data_transfer_file_count(&call, transfer), 0)
+		}
+		if !drop_wait_ready(t, app) do return
+		replacement_window: ^platform.Window
+		switch scenario {
+		case .Detach: dom.remove_child(p.doc, body, input)
+		case .Escape: dnd_events(app, []platform.Event {{kind = .Key_Press, key = .Escape}})
+		case .Compare_Again:
+			// A later update installs the exact paths before the worker's first comparison can commit.
+			forms.set_files_quiet(f, input, []forms.File {
+					forms.file_clone({path = first, name = "first.txt"}),
+					forms.file_clone({path = second, name = "second.txt"}),
+				})
+		case .Replace_Document:
+			tab.page = nil
+		case .Replace_Tab:
+			tab_new_bare(app, &app.bare)
+			app.bare.current = app.bare.tabs.count - 1
+		case .Replace_Window:
+			replacement_window = platform.open_window_offscreen("replacement file drop fixture", {DROP_VIEWPORT, DROP_VIEWPORT})
+			if !testing.expect(t, replacement_window != nil) do return
+			if !testing.expect(t, dnd_target_enable(replacement_window)) do return
+			app.bare.win = replacement_window
+		case:
+		}
+		file_drop_advance(app)
+		if replacement_window != nil {
+			app.bare.win = win
+			platform.destroy_window(replacement_window)
+		}
+		if scenario == .Compare_Again {
+			if !drop_wait_ready(t, app) do return
+			file_drop_advance(app)
+		}
+	}
+	testing.expect(t, app.dnd.pending == nil)
+	testing.expect(t, app.dnd.open_head == nil && app.dnd.open_tail == nil)
+	testing.expect_value(t, probe.drops, 1)
+	testing.expect_value(t, probe.leaves, 0)
+	switch scenario {
+	case .Multiple:
+		input_drop_expect_files(t, f, input, {"first.txt", "second.txt"})
+		testing.expect_value(t, probe.inputs, 1)
+		testing.expect_value(t, probe.changes, 1)
+		if !input_drop_release(t, app, win, paths) || !drop_wait_ready(t, app) do return
+		file_drop_advance(app)
+		testing.expect_value(t, probe.cancels, 1)
+		if !input_drop_release(t, app, win, { second, first, third }) || !drop_wait_ready(t, app) do return
+		file_drop_advance(app)
+		input_drop_expect_files(t, f, input, {"second.txt", "first.txt"})
+		testing.expect_value(t, probe.inputs, 2)
+		testing.expect_value(t, probe.changes, 2)
+		testing.expect_value(t, probe.drops, 3)
+	case .Single:
+		input_drop_expect_files(t, f, input, {"first.txt"})
+		testing.expect_value(t, probe.inputs, 1)
+		testing.expect_value(t, probe.changes, 1)
+	case .Compare_Again:
+		input_drop_expect_files(t, f, input, {"first.txt", "second.txt"})
+		testing.expect_value(t, probe.cancels, 1)
+		testing.expect_value(t, probe.inputs, 0)
+		testing.expect_value(t, probe.changes, 0)
+	case:
+		input_drop_expect_files(t, f, input, before)
+		testing.expect_value(t, probe.inputs, 0)
+		testing.expect_value(t, probe.changes, 0)
+		testing.expect_value(t, probe.cancels, 0)
+	}
+}
+
+@(test) external_file_input_drop_filters_limits_and_compares :: proc(t: ^testing.T) { input_drop_fixture(t, .Multiple) }
+
+@(test) external_file_input_drop_uses_multiple_after_event :: proc(t: ^testing.T) { input_drop_fixture(t, .Single) }
+
+@(test) external_file_input_drop_keeps_selection_without_matches :: proc(t: ^testing.T) { input_drop_fixture(t, .No_Matches) }
+
+@(test) external_file_input_drop_consumes_missing_paths :: proc(t: ^testing.T) { input_drop_fixture(t, .Missing_Only) }
+
+@(test) external_file_input_drop_honors_prevent_default :: proc(t: ^testing.T) { input_drop_fixture(t, .Prevent) }
+
+@(test) external_file_input_drop_rechecks_disabled_after_event :: proc(t: ^testing.T) { input_drop_fixture(t, .Disable) }
+
+@(test) external_file_input_drop_discards_detached_target :: proc(t: ^testing.T) { input_drop_fixture(t, .Detach) }
+
+@(test) external_file_input_drop_escape_cancels_default :: proc(t: ^testing.T) { input_drop_fixture(t, .Escape) }
+
+@(test) external_file_input_drop_compares_current_selection :: proc(t: ^testing.T) { input_drop_fixture(t, .Compare_Again) }
+
+@(test) external_file_input_drop_preserves_new_session :: proc(t: ^testing.T) { input_drop_fixture(t, .Replace_Session) }
+
+@(test) external_file_input_drop_discards_replaced_document :: proc(t: ^testing.T) { input_drop_fixture(t, .Replace_Document) }
+
+@(test) external_file_input_drop_discards_replaced_tab :: proc(t: ^testing.T) { input_drop_fixture(t, .Replace_Tab) }
+
+@(test) external_file_input_drop_discards_replaced_window :: proc(t: ^testing.T) { input_drop_fixture(t, .Replace_Window) }

@@ -26,7 +26,7 @@ Attach_Stats :: struct {
 	failed:     int,
 	bytes:      int, // of the modules
 	compile_ns: i64, // Cranelift (wasmtime_module_new)
-	link_ns:    i64, // instantiation and table update
+	link\  _ns: i64, // instantiation and table update
 }
 
 @(private)

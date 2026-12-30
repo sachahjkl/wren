@@ -7,18 +7,70 @@
 // set for the taskbar and Alt+Tab (hud.odin). The standard window.system_title brings the title bar of the system back, at
 // once. A right click on the free space opens the toolbar's menu (toolbar_menu.odin), whose last item is the
 // system menu; the free space is never less than browser.window.min_drag_em, in every layout of the tabs.
+// In a native macOS window, Trame places the AppKit buttons at the leading edge of the caption.
 //
 // Full screen (F11): no frame, no title bar, no tabs nor address bar; they slide down over the page while the pointer
 // is at the top edge of the screen (browser.window.fullscreen_reveal), and go when it leaves them.
 
 #import "std:collections"
+#import "std:math"
 #import "std:strings"
+target :: #import "base:target"
 #import "trame:draw"
 #import "trame:platform"
 prefs_page :: #import "trame:prefs_page"
 #import "trame:render"
 #import "trame:ui"
 config :: #import "trame:config"
+
+// Keep the integrated row at least as high as the standard Trame caption.
+CHROME_TITLE_MIN_HEIGHT :: 32
+// Match the tab strip height when the interface font sets a taller row.
+CHROME_TITLE_HEIGHT_EM :: 2.6
+// The caption has one button for each window action: minimize, maximize or restore, and close.
+CHROME_TITLE_BUTTON_COUNT :: 3
+// Keep the app icon clear of the window edge and its next control.
+CHROME_ICON_LEADING\  _PAD :: 10
+CHROME_ICON_TRAILING\ _PAD :: 6
+// Keep the legacy horizontal tab budget at the standard app icon and gutter width.
+CHROME_STRIP_LEADING_ROOM :: 32
+
+window_has_native_caption :: proc(w: ^platform.Window) -> bool {
+	#if target.OS == .Darwin { return platform.darwin_has_native_caption(w) }
+	#else {return false}
+}
+
+// A native caption can report zero width during a full-screen transition.
+window_native_title_inset :: proc(w: ^platform.Window) -> Maybe(f32) {
+	#if target.OS == .Darwin {
+		if window_has_native_caption(w) && platform.is_integrated_title(w) && !platform.is_fullscreen(w) {
+			return platform.darwin_caption_left_width(w)
+		}
+	}
+	return {}
+}
+
+chrome_title_button_width :: proc(dpi: f32, native: bool) -> f32 {
+	return native ?0: CHROME_TITLE_BUTTON_COUNT * math.round(ui.CAPTION_BUTTON_WIDTH * dpi)
+}
+
+// Only the native row needs Trame to track its center and insert the left inset.
+chrome_title_row :: proc(native: bool, flags: ui.Box_Flags, data: $Data, build: proc(^ui.Box, Data)) -> ^ui.Box {
+	if native {
+		face := ui.top_style().font
+		if ui.title_bar("###tabstrip", flags) {
+			bar := ui.parent_box()
+			// Wren supplies its own caption paint and chooses which text uses the caption face.
+			bar.custom, bar.custom_user, bar.ink = nil, nil, {}
+			ui.top_style().font = face
+			build(bar, data)
+			return bar
+		}
+	}
+	bar := ui.build_box(flags, "###tabstrip")
+	if ui.parent(bar) { build(bar, data) }
+	return bar
+}
 
 WINDOW_PREFS := [7]config.Def {
 	{name = "browser.window.min_drag_em", kind = .Float, default = {f = 3}, bounded = true, min = 0, max = 40, value_kind = .Length, unit = .Em,

@@ -7,24 +7,6 @@
 #import "wb:base"
 #import "wb:host"
 #import "std:memory"
-#import "base:target"
-
-#if target.OS == .Windows {
-	wren_native_media :: #foreign {
-		"../../build/native/wren_native.lib",
-		"system:ws2_32.lib",
-		"system:advapi32.lib",
-		"system:userenv.lib",
-		"system:ntdll.lib",
-		"system:kernel32.lib",
-		"system:bcrypt.lib",
-		"system:libcmt.lib",
-		"system:libucrt.lib",
-		"system:libvcruntime.lib",
-	}
-} else {
-	wren_native_media :: #foreign { "../../build/native-linux/libwren_native.a", "system:fontconfig", "system:opus", "system:asound", "system:dl", "system:pthread", "system:m" }
-}
 
 @(private)
 Av1_Picture :: struct {

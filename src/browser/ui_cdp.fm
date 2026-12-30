@@ -1,27 +1,63 @@
 #module browser
 
-// The toolkit's interface endpoint (trame docs/devtools.md): tools drive Wren's own interface, the chrome, over the
-// Chrome DevTools Protocol, read its box tree, take its pictures and enter its demo states (demo_states.odin). It serves
-// the first window, and only when TRAME_DEVTOOLS=<port> is in the environment of a build that has the endpoint (a
-// -debug build: dev, quick, debug, check); otherwise app.ui_cdp stays nil and nothing here does anything.
-//
-// It is not Wren's CDP (cdp.odin, --remote-debugging-port), which serves the pages to Puppeteer and Playwright, nor the
-// remote control of `wren ctl` (remote_shell.odin, a pipe): each has its own port or channel. Given the same port as
-// --remote-debugging-port, it starts second and finds the port taken: it says so on stderr and stays off.
+// The toolkit's interface endpoint serves the initial window's chrome, box tree, captures and demo states.
+// An enabled build listens only when TRAME_DEVTOOLS supplies a port. The separate page CDP starts first.
 
+#import "base:target"
+#import "std:log"
+debug :: #import "trame:debug"
 ui_devtools :: #import "trame:devtools"
+#import "trame:platform"
+#import "trame:tasks"
+#import "trame:ui"
+#import "wb:host"
 
-// Once the first window, its State and the renderer exist (app_start), after the shells its demo states touch.
-ui_cdp_start :: proc(app: ^App) {
-	app.ui_cdp = ui_devtools.start_from_env(active_window(app).win, APP_NAME)
-	if app.ui_cdp != nil { demo_states_register(app) }
+@(private)
+browser_toolkit_prepare :: proc(data: rawptr) {
+	app := (^App)(data)
+	app.ui_chores_prepared = ui.chores() != nil
+	if !app.ui_chores_prepared do return
+	app.ui_cdp, _ = ui_devtools.start_prepare(APP_NAME)
+	if app.ui_cdp == nil do return
+	// One endpoint can publish one finish. Reserve its slot before the UI can close the window.
+	tasks.start(&app.ui_cdp_finish_pool, {threads = 1, submission_capacity = 1})
+	app.ui_cdp_finish_pool_started = true
+}
+
+ui_cdp_start :: proc(app: ^App, window: ^Browser_Window) -> ui_devtools.Start_Status {
+	if app.ui_cdp == nil || app.ui_cdp_owner != nil do return ui_devtools.start_status(app.ui_cdp)
+	app.ui_cdp_owner = window
+	return ui_devtools.start_from_env_async(app.ui_cdp, window.win)
+}
+
+// Only the window served by this endpoint can identify the tab shown in its capture.
+@(private = "file")
+ui_cdp_page :: proc(window: ^Browser_Window) {
+	if the_app == nil do return
+	tab := window_current_tab(the_app, window)
+	if tab == nil do return
+	if debug.section("Page") {
+		debug.watch("address", tab.url)
+		debug.watch("title", tab.title)
+		if window.current > 0 { debug.watch("previous title", window.tabs.data[window.current - 1].title) }
+		debug.watch("bundled demos", the_app.demo_files.local_source == .Package)
+		#if target.OS == .Darwin && ui_devtools.TRAME_DEVTOOLS {
+			finder_debug_watches(window)
+		}
+	}
 }
 
 // Each frame of a window (frame), before its poll_events: what the clients sent is done for this frame's build. The
 // endpoint reads the last build's tree, which is still alive here.
 ui_cdp_frame :: proc(app: ^App, w: ^Browser_Window) {
 	srv := app.ui_cdp
-	if srv == nil || srv.win != w.win do return
+	if app.ui_cdp_owner != w || app.shutting_down || platform.is_closed(w.win) do return
+	if ui_devtools.start_status(srv) != .Ready do return
+	if !app.ui_cdp_registered {
+		debug.panel(w.ui, APP_NAME, ui_cdp_page, w)
+		demo_states_register(app)
+		app.ui_cdp_registered = true
+	}
 	ui_devtools.service(srv, w.ui, &app.r)
 	// (Wren makes no frame for a wake that brings no cause, windows_pass: a wait, a picture or a click's release asked of the
 	// endpoint needs builds, and the endpoint only wakes the window for them. Its own count of what it waits for.)
@@ -31,13 +67,31 @@ ui_cdp_frame :: proc(app: ^App, w: ^Browser_Window) {
 // The window it serves closes (window_close): it ends with it, before the window's State goes. Another window is not
 // taken over: a tool's endpoint names one window, and a tool that closes it is done with it.
 ui_cdp_window_closing :: proc(app: ^App, w: ^Browser_Window) {
-	if app.ui_cdp == nil || app.ui_cdp.win != w.win do return
-	ui_devtools.stop(app.ui_cdp, w.ui)
-	app.ui_cdp = nil
+	srv := app.ui_cdp
+	if srv == nil || app.ui_cdp_owner != w do return
+	ui_devtools.stop_begin(srv, w != nil ?w.ui: nil)
+	app.ui_cdp       = nil
+	app.ui_cdp_owner = nil
+	if !app.shutting_down && app.ui_cdp_finish_pool_started &&
+	tasks.submit(&app.ui_cdp_finish_pool, ui_cdp_finish, srv) do return
+	app.ui_cdp_ending = srv
 }
 
-// The browser ends (app_stop): its clients go before the windows do.
-ui_cdp_stop :: proc(app: ^App) {
-	ui_devtools.stop(app.ui_cdp)
-	app.ui_cdp = nil
+@(private = "file")
+ui_cdp_finish :: proc(data: rawptr) {
+	ui_devtools.stop_finish((^ui_devtools.Server)(data))
+}
+
+@(private)
+ui_cdp_shutdown_finish :: proc(app: ^App) {
+	if app.ui_cdp_finish_pool_started {
+		// An accepted finish can still need the chores to complete its startup job.
+		if !tasks.stop(&app.ui_cdp_finish_pool, bound = browser_shutdown_bound(app.cfg.shutdown_force_ms)) {
+			log.error("The interface endpoint worker did not stop before toolkit teardown.")
+			host.process_end(1)
+		}
+		app.ui_cdp_finish_pool_started = false
+	}
+	ui_devtools.stop_finish(app.ui_cdp_ending)
+	app.ui_cdp_ending = nil
 }

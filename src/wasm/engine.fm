@@ -579,11 +579,14 @@ wt_enter :: proc(inst: ^Instance) -> bool {
 		return false
 	}
 	if inst.depth == 0 {
-		low  := thread_stack_low()
-		here := uintptr(&low)
-		need := uintptr(wt.rs.max_stack_bytes + wt.rs.host_stack_reserve)
-		if here < low || here - low < need {
-			set_error(inst, fmt.temp("not enough native stack on this thread to call the module ({} KiB left, {} KiB needed: wasm.wasmtime.max_stack_bytes + wasm.wasmtime.host_stack_reserve_bytes)", (here - low) >> 10, need >> 10))
+		marker: byte
+		here := uintptr(&marker)
+		left := native_stack_remaining(here)
+		need := native_stack_required()
+		if left < need {
+			// The message reports bytes in binary kilobytes.
+			BYTES_PER_KIBIBYTE :: 1024
+			set_error(inst, fmt.temp("not enough native stack on this thread to call the module ({} KiB left, {} KiB needed: wasm.wasmtime.max_stack_bytes + wasm.wasmtime.host_stack_reserve_bytes)", left / BYTES_PER_KIBIBYTE, need / BYTES_PER_KIBIBYTE))
 			return false
 		}
 		s.stack_base = here

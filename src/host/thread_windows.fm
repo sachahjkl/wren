@@ -66,10 +66,12 @@ native_thread_boost :: proc(t: ^Thread) {
 }
 
 @(private)
-native_thread_wait :: proc(t: ^Thread) { win.WaitForSingleObject(t.native.handle, win.INFINITE) }
-
-@(private)
-native_thread_close :: proc(t: ^Thread) { win.CloseHandle(t.native.handle) }
+native_thread_join :: proc(t: ^Thread) {
+	// A lower priority worker can starve while the joining thread waits, especially with every core busy.
+	if !thread_finished(t) && t.priority != .Normal { native_thread_boost(t) }
+	_ = win.WaitForSingleObject(t.native.handle, win.INFINITE)
+	_ = win.CloseHandle(t.native.handle)
+}
 
 @(private)
 native_processor_count :: proc() -> int {

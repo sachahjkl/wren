@@ -96,7 +96,7 @@ Limits :: struct {
 	max_pixels:        i64,
 	max_frames:        int,
 	max_image_bytes:   i64, // decoded size of one image, every frame included
-	min_delay_ms:      int, // animation frames shorter than this get default_delay_ms (what browsers do with 0 / 10 ms)
+	min_delay\   _ms:  int, // animation frames shorter than this get default_delay_ms (what browsers do with 0 / 10 ms)
 	default_delay_ms:  int,
 	color_manage:      bool, // convert tagged images (ICC, CICP, EXIF Adobe RGB) to sRGB
 	system_decoders:   bool, // PNG, JPEG, GIF, BMP, ICO, TIFF through the system's codecs (WIC) where there are; else built in

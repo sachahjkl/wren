@@ -1,0 +1,122 @@
+#+build darwin
+#module api
+
+#import "std:collections"
+#import "std:strings"
+#import "std:sys/darwin"
+time :: #import "std:temporal"
+#import "std:threads"
+#import "wb:remote"
+
+@(private) CONNECT_RETRY :: 10 * time.Millisecond // Check for a starting listener without spinning.
+@(private) REPLY_CHUNK_BYTES :: 64 << 10 // Keep one receive small on the client stack.
+@(private) REQUEST_CHUNK_BYTES :: 1 << 20 // Recheck the deadline between parts of a large request.
+
+Conn :: struct {
+	sock:    i32,
+	open:    bool,
+	pending: collections.Array(byte),
+	next_id: int,
+	pid:     int, // The process layer supplies the server's process ID.
+}
+
+connect :: proc(connection: ^Conn, name: string, wait_ms: int) -> bool {
+	return connect_in(connection, remote.darwin_runtime_dir(), name, wait_ms)
+}
+
+@(private)
+connect_in :: proc(connection: ^Conn, directory, name: string, wait_ms: int) -> bool {
+	if connection.open do return false
+	address  := darwin.unix_socket_address(remote.darwin_socket_path(directory, name)) or { return false }
+	deadline := deadline_after(wait_ms)
+
+	for {
+		if remote.darwin_socket_directory_safe(directory) {
+			descriptor := remote.darwin_open_socket()
+			if descriptor < 0 do return false
+			if connect_socket(descriptor, &address, deadline) && remote.darwin_socket_is_owner(descriptor) {
+				connection.sock, connection.open = descriptor, true
+				return true
+			}
+			darwin.close(descriptor)
+		}
+		left := time.monotonic_diff(time.monotonic_now(), deadline)
+		if left <= 0 do return false
+		threads.sleep(min(left, CONNECT_RETRY))
+	}
+}
+
+@(private)
+connect_socket :: proc(descriptor: i32, address: ^darwin.Sockaddr_Un, deadline: time.Monotonic_Instant) -> bool {
+	if darwin.connect(descriptor, address, u32(address.sun_len)) == 0 do return true
+	error := darwin.__error()^
+	if error != darwin.EINPROGRESS && error != darwin.EINTR do return false
+	if ready(descriptor, darwin.POLLOUT, deadline) != .None do return false
+	length := darwin.Socklen(size_of(i32))
+	return darwin.getsockopt(descriptor, darwin.SOL_SOCKET, darwin.SO_ERROR, &error, &length) == 0 && error == 0
+}
+
+disconnect :: proc(connection: ^Conn) {
+	if connection.open do darwin.close(connection.sock)
+	collections.array_destroy(&connection.pending)
+	connection^ = {}
+}
+
+@(private)
+deadline_after :: proc(milliseconds: int) -> time.Monotonic_Instant {
+	return time.monotonic_advance(time.monotonic_now(), time.Duration(clamp(milliseconds, 0, int(max(i32)))) * time.Millisecond)
+}
+
+@(private)
+ready :: proc(descriptor: i32, events: i16, deadline: time.Monotonic_Instant) -> Error {
+	descriptor_poll := darwin.Poll_Descriptor {.descriptor, .events}
+
+	for {
+		left := time.monotonic_diff(time.monotonic_now(), deadline)
+		if left <= 0 do return .Timeout
+		// Round up a partial millisecond so a positive remainder never becomes a busy poll.
+		milliseconds := min((left + time.Millisecond - time.Nanosecond) / time.Millisecond, time.Duration(max(i32)))
+		result       := darwin.poll(&descriptor_poll, 1, i32(milliseconds))
+		if result < 0 && darwin.__error()^ == darwin.EINTR do continue
+		if result < 0 || descriptor_poll.returned_events & darwin.POLLNVAL != 0 do return .Closed
+		if result > 0 do return .None // Let the socket report an error or EOF, including after POLLHUP.
+	}
+}
+
+write_line :: proc(connection: ^Conn, line: string, timeout_ms: int) -> Error {
+	if !connection.open do return .Closed
+	text     := strings.concatenate([]string { line, "\n" }, context.temp_allocator) or { return .Closed }
+	data     := transmute([]byte) text
+	deadline := deadline_after(timeout_ms)
+
+	for len(data) > 0 {
+		if state := ready(connection.sock, darwin.POLLOUT, deadline); state != .None do return state
+		count := darwin.sendto(connection.sock, raw_data(data), uint(min(len(data), REQUEST_CHUNK_BYTES)), darwin.MSG_DONTWAIT, nil, 0)
+		if count < 0 {
+			error := darwin.__error()^
+			if error == darwin.EINTR || error == darwin.EAGAIN do continue
+		}
+		if count <= 0 do return .Closed
+		data = data[count:]
+	}
+
+	return .None
+}
+
+read_line :: proc(connection: ^Conn, deadline: time.Monotonic_Instant) -> (string, Error) {
+	if !connection.open do return "", .Closed
+	buffer: [REPLY_CHUNK_BYTES]byte
+
+	for {
+		if line, ok := take_line(&connection.pending); ok do return line
+		if state := ready(connection.sock, darwin.POLLIN, deadline); state != .None do return "", state
+		count := darwin.recvfrom(connection.sock, &buffer[0], len(buffer), darwin.MSG_DONTWAIT, nil, nil)
+		if count < 0 {
+			error := darwin.__error()^
+			if error == darwin.EINTR || error == darwin.EAGAIN do continue
+		}
+		if count <= 0 || collections.append_slice(&connection.pending, buffer[:count]) != .None do return "", .Closed
+	}
+}
+
+channel_forget :: proc(name: string) { remote.darwin_forget_socket(remote.darwin_runtime_dir(), name) }

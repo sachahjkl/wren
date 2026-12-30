@@ -19,16 +19,16 @@ thread :: #import "std:threads"
 Side :: struct {
 	barrier:      ^_Odin2fm_Barrier,
 	other:        ^Side,
-	page_ids:     [SIDE_PAGES]u64,
-	nav_ids:      [SIDE_PAGES]u64,
+	page\ _ids:   [SIDE_PAGES]u64,
+	nav\  _ids:   [SIDE_PAGES]u64,
 	styled:       int, // pages whose style pass gave a result
 	listed:       int, // live_page_list on this thread, all pages open
-	own_found:    int, // of its page ids, those page_by_id finds on this thread
+	own\ _found:  int, // of its page ids, those page_by_id finds on this thread
 	other_found:  int, // ... of the other thread's
-	own_navs:     int, // of its navigable ids, those navigable_by_id finds on this thread
+	own\ _navs:   int, // of its navigable ids, those navigable_by_id finds on this thread
 	other_navs:   int, // ... of the other thread's
 	listed_after: int, // live_page_list once its pages are closed
-	navs_after:   int, // of its navigables, those still found then
+	navs\ _after: int, // of its navigables, those still found then
 }
 
 @(private = "file")

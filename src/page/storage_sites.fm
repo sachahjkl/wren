@@ -28,8 +28,8 @@ Site_Data :: struct {
 	session_keys:    int,
 	idb_bytes:       i64,
 	idb_dbs:         int, // -1: not loaded (only its file's size is known)
-	opfs_bytes:      i64, // its origin private file system (counted in idb_bytes too: "Clear site data" removes both)
-	cache_bytes:     i64, // its Cache API caches (counted in idb_bytes too, removed with it, as its service workers)
+	opfs\  _bytes:   i64, // its origin private file system (counted in idb_bytes too: "Clear site data" removes both)
+	cache\ _bytes:   i64, // its Cache API caches (counted in idb_bytes too, removed with it, as its service workers)
 	cache_count:     int,
 	service_workers: int, // its service worker registrations
 }

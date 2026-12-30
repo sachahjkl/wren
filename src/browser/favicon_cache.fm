@@ -197,7 +197,7 @@ favicon_of_url :: proc(app: ^App, address: string, hint: string = "") -> (tex: r
 	allocator   := ui.frame_effect_allocator()
 	effect      := memory.new(Effect, allocator) or { return }
 	origin_copy := strings.clone(origin, allocator) or { return }
-	hint_copy   := strings.clone(hint, allocator) or { return }
+	hint\ _copy := strings.clone(hint, allocator) or { return }
 	effect^      = {app, origin_copy, hint_copy}
 	ui.frame_effect(&app.favs, effect, proc(data: rawptr) {
 			effect := (^Effect)(data)

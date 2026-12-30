@@ -1,0 +1,21 @@
+#+build darwin
+#module browser
+
+#import "std:os"
+#import "std:path"
+#import "std:strings"
+
+@(private)
+demos_bundle_folder :: proc(executable: string) -> string {
+	// A launcher link outside the bundle must still find the bundle's resources.
+	resolved := os.canonical_path(executable, context.temp_allocator) or { return "" }
+	macos    := path.parent(resolved)
+	contents := path.parent(macos)
+	bundle   := path.parent(contents)
+	if path.base_name(macos) != "MacOS" || path.base_name(contents) != "Contents" ||
+	!strings.has_suffix(path.base_name(bundle), ".app") do return ""
+
+	folder := path.join(contents, "Resources", "demos", allocator = context.temp_allocator)
+	if is_file(path.join(folder, "index.html", allocator = context.temp_allocator)) do return folder
+	return ""
+}

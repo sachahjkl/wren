@@ -17,12 +17,12 @@ Pages :: struct {
 	embedder:    Embedder_Hooks,
 	frame_hooks: Frame_Hooks,
 	fs_embedder: Fs_Embedder,
-	fullscreen_embedder: Fullscreen_Embedder,
-	clipboard_embedder:  Clipboard_Embedder,
-	sw_embedder:         Sw_Embedder,
+	fullscreen\ _embedder: Fullscreen_Embedder,
+	clipboard\  _embedder: Clipboard_Embedder,
+	sw_embedder: Sw_Embedder,
 	storage_access_embedder: Storage_Access_Embedder,
-	webauthn_embedder:       Webauthn_Embedder,
-	notification_embedder:   Notification_Embedder, // notification.odin: the permission, the system's notifications
+	webauthn\     _embedder: Webauthn_Embedder,
+	notification\ _embedder: Notification_Embedder, // notification.odin: the permission, the system's notifications
 	canvas_text_engine:      canvas2d.Text_Engine, // the embedder's fonts; `user` is replaced by the page when a context is made
 	canvas_gpu_host:         ^canvas2d.Gpu_Host, // the GPU a canvas draws on; nil: every canvas is drawn in software
 	dev_console_max:         int, // devtools_api.odin: console calls describe their arguments while the developer tools are open
@@ -37,7 +37,7 @@ Pages :: struct {
 	// the profile's stores (locked where workers ask from their threads)
 	lock_registry: Lock_Registry, // bindings_locks.odin: the Web Locks
 	cache_store:   Cache_Store, // cache_store.odin: the Cache API's index of every origin
-	fs_store:      Fs_Store, // fs_store.odin: file system roots, writables, locks
+	fs\  _store:   Fs_Store, // fs_store.odin: file system roots, writables, locks
 	sw_registry:   Sw_Registry, // service_worker.odin: the service worker registrations
 	extensions:    extensions.Registry, // the installed extensions (src/extensions; loop thread; the loader reads it through fetch.Loader.extensions)
 	ext_router:    Ext_Router, // ext_router.odin: the extension contexts, their calls, events, messages and ports (loop thread)

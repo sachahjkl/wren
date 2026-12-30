@@ -723,7 +723,7 @@ fs_write :: proc(id: u64, at: i64, data: []byte, max_bytes: i64) -> (int, Fs_Err
 	if !o.sync_handle && !fs_quota_ok(o.root, max(end, o.size) - o.base, max_bytes) { return 0, .Quota }
 	if pos > o.size {
 		// (a write past the end: the gap is zeros)
-		if !fs_file_truncate(&o.file, pos) do return 0, .Io
+		if os.truncate(o.file, pos) != .None do return 0, .Io
 	}
 	n, e := os.write_at(o.file, data, pos)
 	if e != .None do return n, .Io
@@ -772,7 +772,7 @@ fs_truncate :: proc(id: u64, size: i64, max_bytes: i64) -> Fs_Error {
 	defer sync.mutex_unlock(&o.op_mu)
 	if o.closed || o.file.kind == .Closed do return .Not_Found
 	if !fs_quota_ok(o.root, size - max(o.size, o.base), max_bytes) do return .Quota
-	if !fs_file_truncate(&o.file, size) do return .Io
+	if os.truncate(o.file, size) != .None do return .Io
 	if o.sync_handle { fs_usage_add(o.root, size - o.size); o.base = size }
 	o.size   = size
 	o.cursor = min(o.cursor, size)

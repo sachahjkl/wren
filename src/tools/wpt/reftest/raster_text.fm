@@ -13,11 +13,11 @@ lay :: #import "wb:layout"
 //
 // Spacing is what layout measured: letter-spacing after each character, word-spacing and justification after each space.
 
-AHEM_FONT :: lay.Font(2)
-OTHER_FONT :: lay.Font(1)
+AHEM\  _FONT :: lay.Font(2)
+OTHER\ _FONT :: lay.Font(1)
 OTHER_ADVANCE_EM :: 0.5
-ASCENT_EM :: 0.8
-DESCENT_EM :: 0.2
+ASCENT\      _EM :: 0.8
+DESCENT\     _EM :: 0.2
 
 // Ahem's glyphs: 'p' is only what is below the baseline, 'É' only what is above it, whitespace is empty, every other glyph
 // (x, X, ...) is the whole em box.

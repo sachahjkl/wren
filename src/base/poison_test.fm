@@ -59,6 +59,66 @@ an_emptied_arena_says_so_and_moves_on :: proc(t: ^testing.T) {
 	testing.expect_value(t, second[0], 0)
 }
 
+#if QUEUE_MEMORY {
+	@(private = "file", active, nonblocking)
+	poison_arena_frame_cycle :: proc(arena: ^Arena, bytes: int) -> (first, next: []u8, error: mem.Allocator_Error) {
+		allocator   := arena_allocator(arena)
+		first, error = mem.allocate_bytes(bytes, allocator = allocator)
+		if error != .None do return
+		arena_free_all(arena)
+		next, error = mem.allocate_bytes(bytes, allocator = allocator)
+		return
+	}
+
+	@(test)
+	poison_arena_frame_cycle_queues_release :: proc(t: ^testing.T) {
+		arena: Arena
+		_ = arena_init_growing(&arena)
+		defer arena_destroy(&arena)
+		first, next, error := poison_arena_frame_cycle(&arena, POISON_TEST_BYTES)
+		// Keep the test valid even when it runs alone, without a diagnostics worker.
+		testing.expect(t, error == .None)
+		if error != .None do return
+		testing.expect(t, raw_data(first) != raw_data(next))
+		testing.expect(t, all_poison(raw_data(first), len(first)))
+		testing.expect_value(t, next[0], 0)
+	}
+
+	@(test)
+	poison_heap_preserves_alignment_and_failed_resize :: proc(t: ^testing.T) {
+		ALIGNMENT :: 256 // Exceed the backing heap's default alignment.
+		BYTES :: 13 // Exercise poisoning after the last complete word.
+		SENTINEL :: u8(42) // Distinguish copied data from zero and poison.
+		allocator    := process_allocator()
+		block, error := mem.allocate_bytes(BYTES, ALIGNMENT, allocator)
+		testing.expect(t, error == .None)
+		if error != .None do return
+		defer mem.free(block, allocator)
+		testing.expect_value(t, uintptr(raw_data(block)) % ALIGNMENT, 0)
+		block[0] = SENTINEL
+
+		_, failed_resize := mem.resize_bytes(block, max(int), ALIGNMENT, allocator)
+		testing.expect(t, failed_resize == .Out_Of_Memory)
+		if failed_resize == .None { block = nil; return }
+		testing.expect_value(t, block[0], SENTINEL)
+
+		first := raw_data(block)
+		grown, grow_error := mem.resize_bytes(block, BYTES * 2, ALIGNMENT, allocator)
+		testing.expect(t, grow_error == .None)
+		if grow_error != .None do return
+		block = grown
+		testing.expect(t, raw_data(block) != first)
+		testing.expect_value(t, uintptr(raw_data(block)) % ALIGNMENT, 0)
+		testing.expect_value(t, block[0], SENTINEL)
+		testing.expect_value(t, block[BYTES], 0)
+		testing.expect(t, all_poison(first, BYTES))
+
+		empty, shrink_error := mem.resize_bytes(block, 0, ALIGNMENT, allocator)
+		testing.expect(t, shrink_error == .None && raw_data(empty) == nil)
+		if shrink_error == .None { block = empty }
+	}
+}
+
 @(test)
 an_arena_temp_rolled_back_is_poison :: proc(t: ^testing.T) {
 	#if !POISON_MEMORY { return }
@@ -111,31 +171,33 @@ a_removed_pool_slot_is_poison :: proc(t: ^testing.T) {
 	testing.expect(t, pool_get(&pool, h) == nil)
 }
 
-#if target.OS == .Windows {
-	libc :: #foreign "system:libucrt.lib"
-	@(private = "file", default_calling_convention = "c")
-	#foreign _ {
-		@(link_name = "malloc") c_malloc :: proc "c" (size: uint) -> rawptr ---
-		@(link_name = "free") c_free :: proc "c" (p: rawptr) ---
+#if target.OS == .Linux || target.OS == .Windows {
+	#if target.OS == .Windows {
+		libc :: #foreign "system:libucrt.lib"
+		@(private = "file", default_calling_convention = "c")
+		#foreign _ {
+			@(link_name = "malloc") c_malloc :: proc "c" (size: uint) -> rawptr ---
+			@(link_name = "free") c_free :: proc "c" (p: rawptr) ---
+		}
+	} else {
+		libc :: #foreign "system:c"
+		@(private = "file", default_calling_convention = "c")
+		#foreign _ {
+			@(link_name = "malloc") c_malloc :: proc "c" (size: uint) -> rawptr ---
+			@(link_name = "dlsym") c_dlsym :: proc "c" (handle: rawptr, sym: cstring) -> rawptr ---
+		}
+		@(private = "file")
+		c_free :: proc(p: rawptr) {
+			fn := transmute(proc "c" (rawptr))(c_dlsym(nil, "free"))
+			fn(p)
+		}
 	}
-} else {
-	libc :: #foreign "system:c"
-	@(private = "file", default_calling_convention = "c")
-	#foreign _ {
-		@(link_name = "malloc") c_malloc :: proc "c" (size: uint) -> rawptr ---
-		@(link_name = "dlsym") c_dlsym :: proc "c" (handle: rawptr, sym: cstring) -> rawptr ---
-	}
-	@(private = "file")
-	c_free :: proc(p: rawptr) {
-		fn := transmute(proc "c" (rawptr))(c_dlsym(nil, "free"))
-		fn(p)
-	}
-}
 
-@(test)
-what_the_c_runtime_frees_is_poison :: proc(t: ^testing.T) {
-	#if !POISON_MEMORY { return }
-	p := c_malloc(POISON_TEST_BYTES)
-	c_free(p)
-	testing.expect(t, all_poison(p, POISON_TEST_BYTES))
+	@(test)
+	what_the_c_runtime_frees_is_poison :: proc(t: ^testing.T) {
+		#if !POISON_MEMORY { return }
+		p := c_malloc(POISON_TEST_BYTES)
+		c_free(p)
+		testing.expect(t, all_poison(p, POISON_TEST_BYTES))
+	}
 }

@@ -166,7 +166,7 @@ pin_ask :: proc(token: ^Cancel_Token, rp_id: string, retries: int, wrong: bool, 
 // allowCredentials list): the key gives one assertion per passkey, the person chooses one, as in Chrome. The same
 // pattern as the PIN: the ceremony's thread asks (choose_ask) and waits, the interface reads (choose_question) and
 // answers (choose_answer) with the question's number.
-CHOOSE_MAX :: 16 // the accounts shown (a key holds a few per site; more do not fit a dialog)
+CHOOSE\    _MAX :: 16 // the accounts shown (a key holds a few per site; more do not fit a dialog)
 CHOOSE_NAME_MAX :: 128 // bytes of each name kept (cut on a UTF-8 boundary)
 
 Choose_Account :: struct {

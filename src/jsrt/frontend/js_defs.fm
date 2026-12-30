@@ -15,20 +15,20 @@ TOK_STRING :: -127
 TOK_TEMPLATE :: -126
 TOK_IDENT :: -125
 TOK_REGEXP :: -124
-TOK_MUL_ASSIGN :: -123
-TOK_DIV_ASSIGN :: -122
-TOK_MOD_ASSIGN :: -121
-TOK_PLUS_ASSIGN :: -120
-TOK_MINUS_ASSIGN :: -119
-TOK_SHL_ASSIGN :: -118
-TOK_SAR_ASSIGN :: -117
-TOK_SHR_ASSIGN :: -116
-TOK_AND_ASSIGN :: -115
-TOK_XOR_ASSIGN :: -114
-TOK_OR_ASSIGN :: -113
-TOK_POW_ASSIGN :: -112
-TOK_LAND_ASSIGN :: -111
-TOK_LOR_ASSIGN :: -110
+TOK_MUL\   _ASSIGN :: -123
+TOK_DIV\   _ASSIGN :: -122
+TOK_MOD\   _ASSIGN :: -121
+TOK_PLUS\  _ASSIGN :: -120
+TOK_MINUS\ _ASSIGN :: -119
+TOK_SHL\   _ASSIGN :: -118
+TOK_SAR\   _ASSIGN :: -117
+TOK_SHR\   _ASSIGN :: -116
+TOK_AND\   _ASSIGN :: -115
+TOK_XOR\   _ASSIGN :: -114
+TOK_OR\    _ASSIGN :: -113
+TOK_POW\   _ASSIGN :: -112
+TOK_LAND\  _ASSIGN :: -111
+TOK_LOR\   _ASSIGN :: -110
 TOK_DOUBLE_QUESTION_MARK_ASSIGN :: -109
 TOK_DEC :: -108
 TOK_INC :: -107
@@ -39,9 +39,9 @@ TOK_LT :: -103
 TOK_LTE :: -102
 TOK_GT :: -101
 TOK_GTE :: -100
-TOK_EQ :: -99
+TOK\      _EQ :: -99
 TOK_STRICT_EQ :: -98
-TOK_NEQ :: -97
+TOK\      _NEQ :: -97
 TOK_STRICT_NEQ :: -96
 TOK_LAND :: -95
 TOK_LOR :: -94
@@ -103,8 +103,8 @@ TOK_YIELD :: -40
 TOK_AWAIT :: -39
 TOK_OF :: -38
 
-TOK_FIRST_KEYWORD :: TOK_NULL
-TOK_LAST_KEYWORD :: TOK_AWAIT
+TOK_FIRST\ _KEYWORD :: TOK_NULL
+TOK_LAST\  _KEYWORD :: TOK_AWAIT
 
 // Well-known atoms (quickjs-atom.h order). Keywords are atoms 1..47.
 A_null :: Atom(1)
@@ -114,7 +114,7 @@ A_static :: Atom(45)
 A_yield :: Atom(46)
 A_await :: Atom(47)
 A_empty_string :: Atom(48)
-JS_ATOM_LAST_KEYWORD :: Atom(37) // using
+JS_ATOM_LAST\      _KEYWORD :: Atom(37) // using
 JS_ATOM_LAST_STRICT_KEYWORD :: Atom(46) // yield
 
 A_using: Atom
@@ -220,8 +220,8 @@ init_well_known_atoms :: proc "contextless" () {
 
 JS_Token :: struct {
 	val:        int,
-	line_num:   int,
-	col_num:    int,
+	line\ _num: int,
+	col\  _num: int,
 	ptr:        int, // byte index of the token start
 	line_start: int,
 	// TOK_STRING / TOK_TEMPLATE
@@ -307,7 +307,7 @@ Var_Def :: struct {
 	is_captured: bool,
 	is_static_private: bool,
 	var_kind:      Var_Kind,
-	var_ref_idx:   int,
+	var_ref\ _idx: int,
 	func_pool_idx: int,
 }
 
@@ -331,7 +331,7 @@ Var_Scope :: struct {
 
 ARG_SCOPE_INDEX :: 1
 ARG_SCOPE_END :: -2
-GLOBAL_VAR_OFFSET :: 0x40000000
+GLOBAL_VAR\ _OFFSET :: 0x40000000
 ARGUMENT_VAR_OFFSET :: 0x20000000
 JS_MAX_LOCAL_VARS :: 65535
 JS_STACK_SIZE_MAX :: 65534
@@ -344,7 +344,7 @@ Block_Env :: struct {
 	drop_count:  int,
 	label_finally:     int,
 	scope_level:       int,
-	has_iterator:      bool,
+	has\    _iterator: bool,
 	is_async_iterator: bool,
 	is_regular_stmt:   bool,
 	has_using:         bool,
@@ -379,9 +379,9 @@ Label_Slot :: struct {
 }
 
 Source_Loc_Slot :: struct {
-	pc:       int,
-	line_num: int,
-	col_num:  int,
+	pc:         int,
+	line\ _num: int,
+	col\  _num: int,
 }
 
 Func_Def :: struct {
@@ -401,11 +401,11 @@ Func_Def :: struct {
 	has_use_strict:        bool,
 	has_eval_call:         bool,
 	has_arguments_binding: bool,
-	has_this_binding:      bool,
-	new_target_allowed:    bool,
-	super_call_allowed:    bool,
-	super_allowed:         bool,
-	arguments_allowed:     bool,
+	has_this\    _binding: bool,
+	new_target\ _allowed:  bool,
+	super_call\ _allowed:  bool,
+	super\      _allowed:  bool,
+	arguments\  _allowed:  bool,
 	is_derived_class_constructor: bool,
 	in_function_body:  bool,
 	backtrace_barrier: bool,
@@ -421,28 +421,28 @@ Func_Def :: struct {
 	vars: collections.Array(Var_Def),
 	source_loc_size: int, // the number of OP_source_loc resolve_variables left in byte_code
 	args: collections.Array(Var_Def),
-	defined_arg_count:  int,
-	var_ref_count:      int,
-	var_object_idx:     int,
-	arg_var_object_idx: int,
-	arguments_var_idx:  int,
-	arguments_arg_idx:  int,
-	func_var_idx:       int,
-	eval_ret_idx:       int,
-	this_var_idx:       int,
-	new_target_var_idx: int,
+	defined_arg_count:    int,
+	var_ref\   _count:    int,
+	var_object\     _idx: int,
+	arg_var_object\ _idx: int,
+	arguments_var\  _idx: int,
+	arguments_arg\  _idx: int,
+	func_var\       _idx: int,
+	eval_ret\       _idx: int,
+	this_var\       _idx: int,
+	new_target_var\ _idx: int,
 	this_active_func_var_idx: int,
-	home_object_var_idx:      int,
+	home_object_var\    _idx: int,
 
 	scope_level: int,
 	scope_first: int,
 	scopes:      collections.Array(Var_Scope),
 	body_scope:  int,
 
-	global_vars:   collections.Array(Global_Var),
-	var_index:     Name_Index, // the lookups by name in vars, global_vars and closure_var when they are long (js_emit.odin)
-	global_index:  Name_Index,
-	closure_index: Name_Index,
+	global_vars:     collections.Array(Global_Var),
+	var\     _index: Name_Index, // the lookups by name in vars, global_vars and closure_var when they are long (js_emit.odin)
+	global\  _index: Name_Index,
+	closure\ _index: Name_Index,
 
 	byte_code:       collections.Array(u8),
 	last_opcode_pos: int,
@@ -453,17 +453,17 @@ Func_Def :: struct {
 	cpool:       collections.Array(JS_Value),
 	closure_var: collections.Array(Closure_Var),
 
-	jump_slots:       collections.Array(Jump_Slot),
+	jump\     _slots: collections.Array(Jump_Slot),
 	source_loc_slots: collections.Array(Source_Loc_Slot),
 	line_number_last: int,
 	line_number_last_pc: int,
 	col_number_last:     int,
 
-	filename: Atom,
-	line_num: int,
-	col_num:  int,
-	pc2line:  collections.Array(u8),
-	source:   []u8, // the function's text for toString (a slice of the parse buffer), kept only with Compile_Options.keep_source
+	filename:   Atom,
+	line\ _num: int,
+	col\  _num: int,
+	pc2line:    collections.Array(u8),
+	source:     []u8, // the function's text for toString (a slice of the parse buffer), kept only with Compile_Options.keep_source
 
 	module: ^Module_Def,
 }
@@ -488,11 +488,11 @@ Req_Module_Entry :: struct {
 }
 
 Export_Entry :: struct {
-	var_idx:        int, // local export: closure variable index
+	var\      _idx: int, // local export: closure variable index
 	req_module_idx: int, // indirect export
 	export_type:    Export_Type,
-	local_name:     Atom,
-	export_name:    Atom,
+	local\  _name:  Atom,
+	export\ _name:  Atom,
 }
 
 Import_Entry :: struct {
@@ -503,11 +503,11 @@ Import_Entry :: struct {
 }
 
 Module_Def :: struct {
-	module_name:         Atom,
-	req_module_entries:  collections.Array(Req_Module_Entry),
-	export_entries:      collections.Array(Export_Entry),
-	star_export_entries: collections.Array(int),
-	import_entries:      collections.Array(Import_Entry),
+	module_name: Atom,
+	req_module\  _entries: collections.Array(Req_Module_Entry),
+	export\      _entries: collections.Array(Export_Entry),
+	star_export\ _entries: collections.Array(int),
+	import\      _entries: collections.Array(Import_Entry),
 	has_tla:  bool,
 	func_obj: ^Function_Bytecode,
 }
@@ -521,11 +521,11 @@ Function_Bytecode :: struct {
 	is_derived_class_constructor: bool,
 	need_home_object: bool,
 	func_kind:        Func_Kind,
-	new_target_allowed: bool,
-	super_call_allowed: bool,
-	super_allowed:      bool,
-	arguments_allowed:  bool,
-	backtrace_barrier:  bool,
+	new_target\ _allowed: bool,
+	super_call\ _allowed: bool,
+	super\      _allowed: bool,
+	arguments\  _allowed: bool,
+	backtrace_barrier:    bool,
 	byte_code:   []u8,
 	func_name:   Atom,
 	vardefs:     []Var_Def, // nil when the function has no vardefs table
@@ -535,31 +535,31 @@ Function_Bytecode :: struct {
 	defined_arg_count: int,
 	stack_size:        int,
 	var_ref_count:     int,
-	cpool:    []JS_Value,
-	filename: Atom,
-	line_num: int,
-	col_num:  int,
-	pc2line:  []u8,
-	source:   []u8,
+	cpool:      []JS_Value,
+	filename:   Atom,
+	line\ _num: int,
+	col\  _num: int,
+	pc2line:    []u8,
+	source:     []u8,
 }
 
 // --- parse state (JSParseState) ---------------------------------------------------------------------------
 
 Parse_State :: struct {
-	allocator:     Allocator,
-	atoms:         ^Atom_Table,
-	last_line_num: int,
-	last_col_num:  int,
-	line_num:      int,
-	col_num:       int,
-	filename:      Atom,
-	token:         JS_Token,
-	got_lf:        bool,
-	last_ptr:      int,
-	buf_start:     int,
-	buf_ptr:       int,
-	buf_end:       int,
-	line_start:    int,
+	allocator: Allocator,
+	atoms:     ^Atom_Table,
+	last_line\ _num: int,
+	last_col\  _num: int,
+	line\      _num: int,
+	col\       _num: int,
+	filename:        Atom,
+	token:      JS_Token,
+	got_lf:     bool,
+	last_ptr:   int,
+	buf_start:  int,
+	buf_ptr:    int,
+	buf_end:    int,
+	line_start: int,
 	eol:         int,
 	mark:        int,
 	buf:         []u8, // source bytes followed by NUL padding (the C lexer reads a few bytes ahead)

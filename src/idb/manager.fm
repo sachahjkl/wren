@@ -28,7 +28,7 @@
 //   * Journal writes are queued per origin, one in flight, consecutive records written together.
 
 Submit_Proc :: proc(user: rawptr, work, done: proc(data: rawptr), data: rawptr)
-Post_Proc :: proc(user: rawptr, fn: proc(data: rawptr), data: rawptr)
+Post\ _Proc :: proc(user: rawptr, fn: proc(data: rawptr), data: rawptr)
 
 Tx_Mode :: enum u8 { Read_Only, Read_Write, Version_Change }
 

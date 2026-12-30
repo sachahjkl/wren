@@ -56,8 +56,8 @@ Ctx :: struct {
 	mc_whole:      collections.Map(i32, bool), // ... or kept whole for lack of room where they start
 	mc_nest_tries: int,
 	flow_clips:    collections.Map([2]i32, i32), // display list: a clip in the flow, for a fragment -> its copy
-	frame_cs:      collections.Map(Frame_Cs_Key, ^style.Computed),
-	phys_cs:       []^style.Computed, // during the block layout: per box, its style as the rest of the program sees it
+	frame\ _cs:    collections.Map(Frame_Cs_Key, ^style.Computed),
+	phys\  _cs:    []^style.Computed, // during the block layout: per box, its style as the rest of the program sees it
 	vp_phys:       Vec2,
 	vp_logical:    bool, // `vp` is in the logical coordinates of the root's frame
 	frame_entered, frame_intr: i32, // the frame root whose content is being reached (layout_contents, intrinsic_compute)

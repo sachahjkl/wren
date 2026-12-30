@@ -1,0 +1,13 @@
+#+build darwin
+#module js
+
+#import "std:testing"
+
+@(test)
+timezone_darwin_link_name :: proc(test: ^testing.T) {
+	testing.expect_value(test, timezone_zone_link_name("/var/db/timezone/zoneinfo/America/St_Johns"), "America/St_Johns")
+	testing.expect_value(test, timezone_zone_link_name("/var/db/timezone/tz/2026a/zoneinfo/Europe/Paris"), "Europe/Paris")
+	testing.expect_value(test, timezone_zone_link_name("/usr/share/zoneinfo/Etc/GMT+5"), "Etc/GMT+5")
+	testing.expect_value(test, timezone_zone_link_name("/usr/share/zoneinfo/../Europe/Paris"), "")
+	testing.expect_value(test, timezone_zone_link_name("/zoneinfo/Europe/Paris"), "")
+}

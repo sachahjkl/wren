@@ -1,0 +1,56 @@
+#+build windows
+#module media
+
+#import "std:testing"
+win :: #import "std:sys/windows"
+
+@(test)
+mf_attributes_calls_keep_the_interface_address :: proc(test: ^testing.T) {
+	// The stub reports the receiver instead of looking up an attribute.
+	get_unknown :: proc "system" (receiver: ^IMFAttributes, _: ^GUID, _: ^GUID, result: ^rawptr) -> HRESULT {
+		result^ = receiver
+		return win.S_OK
+	}
+	attributes := IMFAttributes_VTable {GetUnknown = get_unknown}
+
+	media_type_table := IMFMediaType_VTable {imfattributes_vtable = attributes}
+	media_type       := IMFMediaType {vtable = &media_type_table}
+
+	sample_table := IMFSample_VTable {imfattributes_vtable = attributes}
+	sample       := IMFSample {vtable = &sample_table}
+
+	activate_table := IMFActivate_VTable {imfattributes_vtable = attributes}
+	activate       := IMFActivate {vtable = &activate_table}
+
+	key: GUID
+	identifier: GUID
+	receiver: rawptr
+	testing.expect_value(test, media_type.GetUnknown(&media_type, &key, &identifier, &receiver), win.S_OK)
+	testing.expect(test, receiver == rawptr(&media_type))
+	testing.expect_value(test, sample.GetUnknown(&sample, &key, &identifier, &receiver), win.S_OK)
+	testing.expect(test, receiver == rawptr(&sample))
+	testing.expect_value(test, activate.GetUnknown(&activate, &key, &identifier, &receiver), win.S_OK)
+	testing.expect(test, receiver == rawptr(&activate))
+}
+
+@(test)
+mf_iunknown_calls_keep_the_interface_address :: proc(test: ^testing.T) {
+	// Report the receiver after a direct projection and after a projection through IMFAttributes.
+	query_interface :: proc "win64" (receiver: ^IUnknown, _: ^GUID, result: ^rawptr) -> HRESULT {
+		result^ = receiver
+		return win.S_OK
+	}
+	unknown      := IUnknown_VTable {QueryInterface = query_interface}
+	buffer_table := IMFMediaBuffer_VTable {iunknown_vtable = unknown}
+	sample_table := IMFSample_VTable {imfattributes_vtable = {iunknown_vtable = unknown}}
+
+	buffer := IMFMediaBuffer {vtable = &buffer_table}
+	sample := IMFSample {vtable = &sample_table}
+
+	identifier: GUID
+	receiver: rawptr
+	testing.expect_value(test, buffer.QueryInterface(&buffer, &identifier, &receiver), win.S_OK)
+	testing.expect(test, receiver == rawptr(&buffer))
+	testing.expect_value(test, sample.QueryInterface(&sample, &identifier, &receiver), win.S_OK)
+	testing.expect(test, receiver == rawptr(&sample))
+}

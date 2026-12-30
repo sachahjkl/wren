@@ -13,7 +13,7 @@ time :: #import "std:temporal"
 
 TEST_BASE :: "0.6.24" // the version the throwaway sources say, the last one released
 TEST_RELEASE :: "9.9.9"
-TEST_DATE :: "2026-10-27"
+TEST\   _DATE :: "2026-10-27"
 TEST_OLD_DATE :: "2026-01-01"
 TEST_SOURCES :: "// version\nAPP_VERSION :: \"" + TEST_BASE + "\"\nAPP_VERSION_LABEL :: #config(WREN_VERSION_LABEL, \"\")\n"
 TEST_CHANGELOG :: "# Changelog\r\n\r\nIntro.\r\n\r\n## [Unreleased]\r\n\r\n## [" + TEST_BASE + "] - " + TEST_OLD_DATE + "\r\n\r\n### Added\r\n- **Old thing**: shipped.\r\n" +

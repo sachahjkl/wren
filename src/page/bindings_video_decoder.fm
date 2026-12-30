@@ -22,12 +22,12 @@ Video_Decoder_Obj :: struct {
 	dec:         ^media.Video_Decoder,
 	track:       media.Track, // the configured track (owns config bytes, process allocator)
 	codec:       media.Codec,
-	output_cb:   u32, // guest function-table index: (user, frame_handle)
-	error_cb:    u32, // (user, code, message via a buffer) — we deliver (user, code) and log the message
-	output_user: u32,
-	error_user:  u32,
-	queue:       int, // decodeQueueSize: chunks accepted but not yet output
-	owner:       u32,
+	output\ _cb: u32, // guest function-table index: (user, frame_handle)
+	error\  _cb: u32, // (user, code, message via a buffer) — we deliver (user, code) and log the message
+	output\ _user: u32,
+	error\  _user: u32,
+	queue:         int, // decodeQueueSize: chunks accepted but not yet output
+	owner:         u32,
 }
 
 video_decoder_vt := Object_VTable {

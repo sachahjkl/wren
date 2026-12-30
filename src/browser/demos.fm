@@ -1,5 +1,6 @@
 #module browser
 
+#import "base:target"
 fmt :: #import "std:format"
 #import "std:collections"
 #import "std:strings"
@@ -13,17 +14,14 @@ process :: #import "trame:process"
 ////////////////////////////////
 // about:demos: every demo and test page that comes with Wren, by theme, with what each one shows.
 //
-// The pages are found, in this order: the folder of the preference browser.demos.path (a directory or a URL); demos\
-// next to the executable (the release package: wren.exe and demos\ side by side); examples\site\ of the repository the
-// executable was built in (build\wren.exe: the repository is a parent of the executable's folder); else the test
-// server's /site/ (browser.demos.server_url). Pages that need the test server (images, media, form submission, first
-// paint, CSP, generated images...) always link to it: they fetch its endpoints by absolute path.
+// Prefer browser.demos.path, then the installed demos, then examples/site in the checkout, then the test server.
+// Pages that need the test server always use its URL.
 
 DEMOS_URL :: "about:demos"
 
 DEMOS_PREFS := [2]config.Def {
 	{name = "browser.demos.path", kind = .String, default = {s = ""},
-		description = "Where about:demos finds the demo pages: a folder (C:\\wren\\demos) or a URL (http://host/site/). Empty: demos\\ next to wren.exe, else examples\\site\\ of the repository the browser was built in, else the test server."},
+		description = "Where about:demos finds the demo pages: a folder or URL. If empty, use the installed demos, then examples/site in the checkout, then the test server."},
 	{name = "browser.demos.server_url", kind = .String, default = {s = "http://127.0.0.1:8765/"},
 		description = "The test server (testserver.exe) that about:demos links to for the pages that need it (network images, form submission, slow stylesheets, CSP), and for every page when no folder of demos is found."},
 }
@@ -299,15 +297,28 @@ Demo_Files :: struct {
 }
 
 demos_prepare :: proc(app: ^App) {
+	demos_prepare_at(app, process.executable_path(context.temp_allocator))
+}
+
+@(private)
+demos_prepare_at :: proc(app: ^App, executable: string) {
 	demos_release(app)
-	executable_folder := exe_directory()
+	executable_folder := process.parent_dir(executable)
 	if executable_folder == "" do return
 
 	allocator := base.process_allocator()
 	files     := &app.demo_files
-	package_folder := jpath(executable_folder, "demos")
-	repository     := repository_of(executable_folder)
-	if is_file(jpath(package_folder, "index.html")) {
+	package_folder: string
+	#if target.OS == .Darwin {
+		package_folder = demos_bundle_folder(executable)
+	}
+	if package_folder == "" {
+		beside := jpath(executable_folder, "demos")
+		if is_file(jpath(beside, "index.html")) { package_folder = beside }
+	}
+
+	repository := repository_of(executable_folder)
+	if package_folder != "" {
 		files.local_base   = file_url_of_dir(package_folder, allocator)
 		files.local_source = .Package
 	} else if repository != "" {
@@ -359,13 +370,6 @@ demos_server :: proc(app: ^App) -> string {
 @(private = "file")
 with_slash :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
 	return strings.has_suffix(s, "/") ? (strings.clone(s, allocator) or_else ""): (strings.concatenate([]string {s, "/"}, allocator) or_else "")
-}
-
-@(private = "file")
-exe_directory :: proc() -> string {
-	exe := process.executable_path(context.temp_allocator)
-	if exe == "" do return ""
-	return process.parent_dir(exe)
 }
 
 // Joins path parts with the system separator (filepath.join returns an allocator error too; here the temp allocator
@@ -480,9 +484,9 @@ demos_html :: proc(app: ^App) -> string {
 	base.write_escaped(&sb, base_url, {.Quote})
 	switch source {
 	case .Preference: _, _ = strings.builder_write_string(&sb, "</code> (preference <code>browser.demos.path</code>).")
-	case .Package: _, _ = strings.builder_write_string(&sb, "</code> (the <code>demos</code> folder next to the browser).")
+	case .Package: _, _ = strings.builder_write_string(&sb, "</code> (installed demos).")
 	case .Repository: _, _ = strings.builder_write_string(&sb, "</code> (the repository the browser was built in).")
-	case .Server: _, _ = strings.builder_write_string(&sb, "</code>: no <code>demos</code> folder next to the browser, every page needs the test server. <code>browser.demos.path</code> in about:config points to another folder.")
+	case .Server: _, _ = strings.builder_write_string(&sb, "</code>: no local demos found. Every page needs the test server. <code>browser.demos.path</code> in about:config points to another folder.")
 	}
 	_, _ = strings.builder_write_string(&sb, "</p>\n</div>\n<div class=\"main\">\n")
 

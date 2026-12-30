@@ -1,0 +1,34 @@
+#+build darwin
+#module media
+
+#import "std:testing"
+
+@(test)
+media_darwin_codec_support_matches_available_decoders :: proc(t: ^testing.T) {
+	software := []Codec {.AV1, .VP9}
+
+	for codec in software {
+		support := backend_video_support(codec)
+		testing.expect(t, support.supported && !support.hardware)
+	}
+
+	unavailable := []Codec {.H264, .HEVC, .VP8}
+
+	for codec in unavailable {
+		support := backend_video_support(codec)
+		testing.expect(t, !support.supported && !support.hardware)
+		testing.expect(t, backend_video_decoder(Track {.codec}, true) == nil)
+	}
+
+	settings := Settings {enabled = true, vp9 = true, av1 = true, hevc = true}
+	testing.expect_value(t, type_support("video/mp4; codecs=avc1", settings), Support.No)
+	testing.expect_value(t, type_support("video/mp4; codecs=hvc1", settings), Support.No)
+	testing.expect_value(t, type_support("video/webm; codecs=vp9", settings), Support.Probably)
+	audio := []Codec {.AAC, .MP3, .FLAC, .Vorbis, .PCM, .Opus}
+
+	for codec in audio {
+		testing.expect(t, backend_audio_support(codec).supported)
+	}
+
+	testing.expect(t, !backend_audio_support(.AC3).supported)
+}

@@ -24,7 +24,7 @@ can be written two ways, and both run inside the same Wasm sandbox:
 
 Everything else is a real browser engine: HTML parsed by Lexbor, a CSS engine with the modern cascade, shadow DOM,
 block, inline, flex, grid and table layout, incremental and parallel, painted by a retained GPU compositor on
-Direct3D 12 (Windows) or Vulkan (Linux), with text shaped by Fontations, HarfRust and ICU4X. The window and its chrome are built with
+Direct3D 12 (Windows), Vulkan (Linux) or Metal (Apple Silicon), with text shaped by Fontations, HarfRust and ICU4X. The window and its chrome are built with
 [Trame](https://github.com/sachahjkl/trame) (`ext/trame`), an immediate-mode UI toolkit in Formula by the same author. The
 network stack and the image decoders are built in too (Rust, the same on every system); Windows provides Direct3D 12,
 Media Foundation, WASAPI, UI Automation and BCrypt.
@@ -254,6 +254,12 @@ Wren adds valid names in order. With an empty field, press Backspace twice to re
 To reorder the full list, select the row and press Right. Edit the comma-separated text and press Enter.
 
 ## Building from source
+
+For an Apple Silicon development build, follow [Build on Apple Silicon](CONTRIBUTING.md#build-on-apple-silicon).
+The macOS build targets macOS 13 or later. It uses AppKit menus, Finder document opening and a separate Metal process for WebGL.
+It decodes AV1 and VP9 video. H.264 and HEVC are unavailable on macOS.
+
+### Windows and Linux
 
 Requirements (CI installs the same: [.github/actions/setup](.github/actions/setup/action.yml); on Linux, `nix develop` provides the pinned Formula compiler, Rust, C compiler, and build tools):
 

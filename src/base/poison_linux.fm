@@ -43,36 +43,8 @@
 	}
 
 	@(private)
-	poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, _: Source_Place) -> ([]u8, memory.Allocator_Error) {
-		_, _ = data, alignment
-		switch mode {
-		case .Allocate, .Allocate_Non_Zeroed:
-			n := size > 0 ?uint(size): 1
-			p := __libc_malloc(n)
-			if p == nil do return nil, .Out_Of_Memory
-			b := ([^]u8)(p)[:size]
-			if mode == .Allocate && size > 0 { memory.zero_slice(b) }
-			return b
-		case .Free:
-			poison_free(old_memory)
-			return nil
-		case .Resize, .Resize_Non_Zeroed:
-			n := size > 0 ?uint(size): 1
-			p := poison_realloc(old_memory, n)
-			if p == nil do return nil, .Out_Of_Memory
-			b := ([^]u8)(p)[:size]
-			if mode == .Resize && size > old_size { memory.zero_slice(b[old_size:]) }
-			return b
-		case .Free_All, .Query_Features, .Query_Info:
-			return nil, .Mode_Not_Implemented
-		}
-		return nil, .Mode_Not_Implemented
-	}
-
-	@(private)
 	poison_heap_allocator :: proc "contextless" () -> Allocator {
-		#if QUEUE_MEMORY { return Allocator { transmute(rawptr)(tracked_heap_proc), nil } }
-		return Allocator {transmute(rawptr)(poison_heap_proc), nil}
+		return Allocator {transmute(rawptr)(tracked_heap_proc), nil}
 	}
 
 	#if QUEUE_MEMORY {

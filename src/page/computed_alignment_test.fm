@@ -1,0 +1,16 @@
+#module page
+
+#import "std:testing"
+#import "wb:style"
+
+@(test)
+computed_alignment_serializes_enum_keywords :: proc(t: ^testing.T) {
+	flex: style.Flex_Group
+	cs := style.Computed {flex_group = &flex}
+	cs.align_self = .Anchor_Center
+	testing.expect_value(t, computed_value(&cs, "align-self", {}), "anchor-center")
+	cs.align_self = .Start
+	testing.expect_value(t, computed_value(&cs, "align-self", {}), "start")
+	cs.align_self = .Flex_End
+	testing.expect_value(t, computed_value(&cs, "align-self", {}), "flex-end")
+}

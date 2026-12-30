@@ -320,21 +320,26 @@ window_simulate_dpi :: proc(app: ^App, w: ^Browser_Window, dpi: int) {
 	window_invalidate(w, .Layout)
 }
 
-// The window's state and rectangle as asked (the parts that are not asked for stay): `Browser.setWindowBounds`, and the reset and
-// the checkpoints of remote_state.odin. (A headless window's state: window_emulated_state, remote_window_*.odin.)
+// Browser.setWindowBounds and checkpoint restoration leave unspecified bounds unchanged.
 window_apply :: proc(app: ^App, state: string, has_state: bool, w, h, left, top: int, has_w, has_h, has_l, has_t: bool) {
 	wnd := active_window(app)
 	if platform.is_offscreen(wnd.win) {
-		// a headless window: the state and the rectangle are emulated, the client size is set straight (no window frame)
+		previous := wnd.win.size
 		if has_state {
-			if state == "normal" && platform.is_fullscreen(wnd.win) { toggle_fullscreen(app) }
-			window_emulated_state(wnd.win, state)
+			if state != "fullscreen" && platform.is_fullscreen(wnd.win) { _ = fullscreen_shell_leave(app) }
+			switch state {
+			case "normal": _ = platform.set_offscreen_state(wnd.win, .Normal)
+			case "minimized": _ = platform.set_offscreen_state(wnd.win, .Minimized)
+			case "maximized": _ = platform.set_offscreen_state(wnd.win, .Maximized)
+			case "fullscreen": _ = platform.set_offscreen_state(wnd.win, .Fullscreen)
+			}
+			window_own(app).full.revealed = false
 		}
 		if has_l || has_t { platform.move_window(wnd.win, has_l ?left: wnd.win.off_place[0], has_t ?top: wnd.win.off_place[1]) }
 		if has_w || has_h {
 			platform.set_size(wnd.win, {has_w ?w: wnd.win.size.x, has_h ?h: wnd.win.size.y})
-			render.resize(&app.r, wnd.win.size)
 		}
+		if previous != wnd.win.size && .Renderer in app.made { render.resize(&app.r, wnd.win.size) }
 		window_invalidate(wnd, .Layout)
 		return
 	}

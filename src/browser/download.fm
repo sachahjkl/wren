@@ -333,7 +333,7 @@ Download :: struct {
 	error:    string, // owned
 	// what the list and the progress bars show (downloads_ui.odin)
 	started_ms:   i64, // unix ms
-	done_ms:      i64, // unix ms of the end (Done, Failed, Cancelled)
+	done\  _ms:   i64, // unix ms of the end (Done, Failed, Cancelled)
 	size:         i64, // the file's size once Done
 	speed:        f64, // bytes per second, smoothed while Receiving
 	sample_ms:    i64, // when `speed` was last measured, and the bytes received then

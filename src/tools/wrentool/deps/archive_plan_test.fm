@@ -1,0 +1,44 @@
+#+build !windows
+#module deps
+
+#import "std:slice"
+#import "std:strings"
+#import "std:testing"
+#import "wb:tools/tooling"
+
+@(test)
+darwin_cargo_uses_the_apple_silicon_target_directory :: proc(test: ^testing.T) {
+	// A caller can override Cargo's cache directory without changing the published archive path.
+	cache :: "custom/cargo"
+	triple := native_cargo_target("darwin")
+	command, archive, env, limit := native_cargo_plan("quick", "text", "build/staged", cache, triple)
+	arguments, _ := strings.join(command, " ", context.temp_allocator)
+	testing.expect(test, strings.contains(arguments, "--target aarch64-apple-darwin"))
+	testing.expect(test, strings.contains(arguments, "--target-dir " + cache))
+	testing.expect(test, strings.contains(arguments, "--manifest-path build/staged/native/Cargo.toml"))
+	testing.expect(test, strings.contains(arguments, "--features text"))
+	testing.expect(test, strings.contains(arguments, "--profile quick"))
+	testing.expect(test, slice.contains(command, "--locked"))
+	testing.expect(test, slice.contains(env, "MACOSX_DEPLOYMENT_TARGET=13.0"))
+	testing.expect(test, slice.contains(env, "LIBOPUS_NO_PKG=1"))
+	testing.expect(test, slice.contains(env, "CMAKE_POLICY_VERSION_MINIMUM=3.5"))
+	testing.expect(test, !strings.contains(arguments, "native-linux"))
+	testing.expect_value(test, limit, DARWIN_NATIVE_CARGO_LIMIT)
+	testing.expect_value(test, archive, cache + "/aarch64-apple-darwin/quick/libwren_native.a")
+	testing.expect(test, native_stamp("quick", "text", {}, triple) != native_stamp("quick", "text", {}))
+}
+
+@(test)
+linux_cargo_keeps_the_host_profile_directory :: proc(test: ^testing.T) {
+	command, archive, env, limit := native_cargo_plan("quick", "text", "build/native-linux/workspace", "build/native-linux/target", native_cargo_target("linux"))
+	testing.expect(test, !slice.contains(command, "--target"))
+	testing.expect(test, len(env) == 0)
+	testing.expect_value(test, limit, tooling.RUN_LIMIT)
+	testing.expect_value(test, archive, "build/native-linux/target/quick/libwren_native.a")
+}
+
+@(test)
+lexbor_uses_the_macos_sdk_floor_only_for_darwin :: proc(test: ^testing.T) {
+	testing.expect(test, slice.equal(lexbor_posix_target_flags("darwin"), []string {"-arch", "arm64", "-mmacosx-version-min=13.0"}))
+	testing.expect(test, slice.equal(lexbor_posix_target_flags("linux"), []string {"-ffunction-sections", "-fdata-sections"}))
+}

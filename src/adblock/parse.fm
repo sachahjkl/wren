@@ -6,7 +6,7 @@
 #import "std:collections"
 
 // A filter longer than this is skipped: a whole line, its network pattern, the body of a cosmetic rule.
-FILTER_LINE_MAX :: 8192
+FILTER_LINE\  _MAX :: 8192
 FILTER_PATTERN_MAX :: 4096
 FILTER_COSMETIC_BODY_MAX :: 4096
 

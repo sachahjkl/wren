@@ -13,17 +13,17 @@ OP_enter_scope :: OP_TEMP_START + int(Temp_Op.enter_scope)
 OP_leave_scope :: OP_TEMP_START + int(Temp_Op.leave_scope)
 OP_label :: OP_TEMP_START + int(Temp_Op.label)
 OP_scope_get_var_undef :: OP_TEMP_START + int(Temp_Op.scope_get_var_undef)
-OP_scope_get_var :: OP_TEMP_START + int(Temp_Op.scope_get_var)
-OP_scope_put_var :: OP_TEMP_START + int(Temp_Op.scope_put_var)
+OP_scope_get\  _var :: OP_TEMP_START + int(Temp_Op.scope_get_var)
+OP_scope_put\  _var :: OP_TEMP_START + int(Temp_Op.scope_put_var)
 OP_scope_delete_var :: OP_TEMP_START + int(Temp_Op.scope_delete_var)
-OP_scope_make_ref :: OP_TEMP_START + int(Temp_Op.scope_make_ref)
-OP_scope_get_ref :: OP_TEMP_START + int(Temp_Op.scope_get_ref)
+OP_scope_make\ _ref :: OP_TEMP_START + int(Temp_Op.scope_make_ref)
+OP_scope_get\  _ref :: OP_TEMP_START + int(Temp_Op.scope_get_ref)
 OP_scope_put_var_init :: OP_TEMP_START + int(Temp_Op.scope_put_var_init)
 OP_scope_get_private_field :: OP_TEMP_START + int(Temp_Op.scope_get_private_field)
 OP_scope_get_private_field2 :: OP_TEMP_START + int(Temp_Op.scope_get_private_field2)
-OP_scope_put_private_field :: OP_TEMP_START + int(Temp_Op.scope_put_private_field)
-OP_scope_in_private_field :: OP_TEMP_START + int(Temp_Op.scope_in_private_field)
-OP_get_field_opt_chain :: OP_TEMP_START + int(Temp_Op.get_field_opt_chain)
+OP_scope_put_private\ _field :: OP_TEMP_START + int(Temp_Op.scope_put_private_field)
+OP_scope_in_private\  _field :: OP_TEMP_START + int(Temp_Op.scope_in_private_field)
+OP_get_field_opt\  _chain :: OP_TEMP_START + int(Temp_Op.get_field_opt_chain)
 OP_get_array_el_opt_chain :: OP_TEMP_START + int(Temp_Op.get_array_el_opt_chain)
 OP_set_class_name :: OP_TEMP_START + int(Temp_Op.set_class_name)
 OP_dispose_scope :: OP_TEMP_START + int(Temp_Op.dispose_scope)
@@ -39,12 +39,12 @@ OP_DEFINE_METHOD_GETTER :: 1
 OP_DEFINE_METHOD_SETTER :: 2
 OP_DEFINE_METHOD_ENUMERABLE :: 4
 
-OP_SPECIAL_OBJECT_ARGUMENTS :: 0
+OP_SPECIAL_OBJECT\      _ARGUMENTS :: 0
 OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS :: 1
 OP_SPECIAL_OBJECT_THIS_FUNC :: 2
 OP_SPECIAL_OBJECT_NEW_TARGET :: 3
-OP_SPECIAL_OBJECT_HOME_OBJECT :: 4
-OP_SPECIAL_OBJECT_VAR_OBJECT :: 5
+OP_SPECIAL_OBJECT_HOME\ _OBJECT :: 4
+OP_SPECIAL_OBJECT_VAR\  _OBJECT :: 5
 OP_SPECIAL_OBJECT_IMPORT_META :: 6
 OP_SPECIAL_OBJECT_NULL_PROTO :: 7
 
@@ -56,8 +56,8 @@ JS_THROW_ERROR_ITERATOR_THROW :: 4
 
 JS_DEFINE_CLASS_HAS_HERITAGE :: 1 << 0
 
-DEFINE_GLOBAL_LEX_VAR :: 1 << 7
-DEFINE_GLOBAL_FUNC_VAR :: 1 << 6
+DEFINE_GLOBAL_LEX\  _VAR :: 1 << 7
+DEFINE_GLOBAL_FUNC\ _VAR :: 1 << 6
 
 // Op_Info of any opcode byte in phase-1 / phase-2 streams (temporary opcodes included).
 opcode_info_of :: proc(op: int) -> Op_Info {

@@ -1,4 +1,5 @@
 #+build !linux
+#+build !darwin
 #module host
 
 // The main thread's stack is set when the executable is linked (build.bat: /STACK).

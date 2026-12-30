@@ -137,12 +137,12 @@ DATE_LIKE :: bit_set[Input_Type] {.Date, .Month, .Week, .Time, .Datetime_Local}
 TYPED :: TEXT_LIKE | DATE_LIKE | bit_set[Input_Type] {.Number, .Color}
 // fields that block implicit submission (§4.10.21.2)
 BLOCKS_IMPLICIT :: TEXT_LIKE | DATE_LIKE | bit_set[Input_Type] {.Number}
-READONLY_APPLIES :: TEXT_LIKE | DATE_LIKE | bit_set[Input_Type] {.Number}
-REQUIRED_APPLIES :: TEXT_LIKE | DATE_LIKE | bit_set[Input_Type] {.Number, .Checkbox, .Radio, .File}
+READONLY\  _APPLIES :: TEXT_LIKE | DATE_LIKE | bit_set[Input_Type] {.Number}
+REQUIRED\  _APPLIES :: TEXT_LIKE | DATE_LIKE | bit_set[Input_Type] {.Number, .Checkbox, .Radio, .File}
 PLACEHOLDER_APPLIES :: TEXT_LIKE | bit_set[Input_Type] {.Number}
-MINMAX_APPLIES :: DATE_LIKE | bit_set[Input_Type] {.Number, .Range}
-LENGTH_APPLIES :: TEXT_LIKE
-PATTERN_APPLIES :: TEXT_LIKE
+MINMAX\    _APPLIES :: DATE_LIKE | bit_set[Input_Type] {.Number, .Range}
+LENGTH\    _APPLIES :: TEXT_LIKE
+PATTERN\   _APPLIES :: TEXT_LIKE
 SUBMIT_BUTTONS :: bit_set[Input_Type] {.Submit, .Image}
 
 // listed: button, fieldset, input, object, output, select, textarea, form-associated custom elements

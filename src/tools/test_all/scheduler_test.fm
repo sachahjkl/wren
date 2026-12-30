@@ -297,44 +297,48 @@ checks_are_counted_from_what_a_step_says :: proc(t: ^testing.T) {
 }
 
 // A name cut short keeps what tells it apart: two steps on one log, the second removing it under the first, made a step that had passed a failure.
-@(test)
-two_steps_never_share_a_log :: proc(t: ^testing.T) {
-	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (what a run keeps until it ends)
-	cfg  := Config {fuzz = true} // (the step of -Fuzz too)
-	seen := collections.map_make(string, string, 0, context.allocator)
+#if target.OS != .Darwin {
+	@(test)
+	two_steps_never_share_a_log :: proc(t: ^testing.T) {
+		_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (what a run keeps until it ends)
+		cfg  := Config {fuzz = true} // (the step of -Fuzz too)
+		seen := collections.map_make(string, string, 0, context.allocator)
 
-	for s in build_table(&cfg) {
-		log := log_path_of(s.name)
-		testing.expectf(t, !collections.has(&seen, log), "{} and {} write the same log, {}", s.name, (collections.get(&seen, log) or_else {}), log)
-		_ = collections.set(&seen, log, s.name)
+		for s in build_table(&cfg) {
+			log := log_path_of(s.name)
+			testing.expectf(t, !collections.has(&seen, log), "{} and {} write the same log, {}", s.name, (collections.get(&seen, log) or_else {}), log)
+			_ = collections.set(&seen, log, s.name)
+		}
 	}
 }
 
 @(private = "file") E2E_HARNESS :: "web_harness.fm"
 
 // A file of end-to-end tests belongs to a step: without one its tests compile, and nothing ever runs them (page scrollbars module was one).
-@(test)
-every_file_of_end_to_end_tests_has_a_step :: proc(t: ^testing.T) {
-	if target.OS != .Windows do return // (Linux's table runs a part of them)
-	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (what a run keeps until it ends)
-	cfg  := Config {perf = true} // (the steps of -Perf too)
-	seen := collections.map_make(string, bool, 0, context.allocator)
-	_     = collections.set(&seen, E2E_HARNESS, true) // (its one test ends every process of web tests: Command.also)
+#if target.OS != .Darwin {
+	@(test)
+	every_file_of_end_to_end_tests_has_a_step :: proc(t: ^testing.T) {
+		if target.OS != .Windows do return // (Linux's table runs a part of them)
+		_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (what a run keeps until it ends)
+		cfg  := Config {perf = true} // (the steps of -Perf too)
+		seen := collections.map_make(string, bool, 0, context.allocator)
+		_     = collections.set(&seen, E2E_HARNESS, true) // (its one test ends every process of web tests: Command.also)
 
-	for s in build_table(&cfg) {
-		for a in s.actions {
-			if c, ok := a.(Command); ok && c.tests_of != "" { _ = collections.set(&seen, filepath.base_name(c.tests_of), true) }
+		for s in build_table(&cfg) {
+			for a in s.actions {
+				if c, ok := a.(Command); ok && c.tests_of != "" { _ = collections.set(&seen, filepath.base_name(c.tests_of), true) }
+			}
 		}
-	}
 
-	folder     := fmt.temp("{}/src/tools/e2e", repo_root_dir())
-	files, err := os.read_directory(folder, context.allocator)
-	testing.expect_value(t, err, .None)
+		folder     := fmt.temp("{}/src/tools/e2e", repo_root_dir())
+		files, err := os.read_directory(folder, context.allocator)
+		testing.expect_value(t, err, .None)
 
-	for f in files {
-		if !strings.has_suffix(f.name, ".fm") do continue
-		names, _ := declared_tests(f.fullpath) // (none in the helpers of a test: it says so as `why`)
-		testing.expectf(t, names.count == 0 || collections.has(&seen, f.name), "{} has tests and no step", f.name)
+		for f in files {
+			if !strings.has_suffix(f.name, ".fm") do continue
+			names, _ := declared_tests(f.fullpath) // (none in the helpers of a test: it says so as `why`)
+			testing.expectf(t, names.count == 0 || collections.has(&seen, f.name), "{} has tests and no step", f.name)
+		}
 	}
 }
 

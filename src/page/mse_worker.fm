@@ -27,10 +27,10 @@ mem :: #import "std:memory"
 #import "std:collections"
 
 Mse_Channel :: struct {
-	refs:  i32, // atomic
-	link:  ^Worker_Link, // the worker realm's (a reference): the page's side sends its events there
-	ui_ms: ^Media_Source_Object, // interface thread: the page's side (nil: no element plays it)
-	w_ms:  ^Media_Source_Object, // worker thread: the worker's MediaSource (nil once it went)
+	refs:    i32, // atomic
+	link:    ^Worker_Link, // the worker realm's (a reference): the page's side sends its events there
+	ui\ _ms: ^Media_Source_Object, // interface thread: the page's side (nil: no element plays it)
+	w\  _ms: ^Media_Source_Object, // worker thread: the worker's MediaSource (nil once it went)
 }
 
 Mse_Handle_Object :: struct {

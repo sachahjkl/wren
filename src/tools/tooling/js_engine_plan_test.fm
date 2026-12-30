@@ -1,0 +1,55 @@
+#module tooling
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:path"
+#import "std:slice"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "std:testing"
+
+@(test)
+js_guest_uses_the_wasm_toolchain_and_requested_output_folder :: proc(test: ^testing.T) {
+	out :: "build/deps14/js"
+	compile, link := js_guest_plan({.out, odin_opt = "minimal"}, "odin", "wasm-ld", out + "/wren_js_raw.wasm")
+	testing.expect(test, slice.contains(compile, "-target:freestanding_wasm32"))
+	testing.expect(test, slice.contains(compile, "-build-mode:obj"))
+	testing.expect(test, slice.contains(compile, "-out:" + out + "/odin_glue.o"))
+	testing.expect(test, slice.contains(link, "wasm-ld"))
+	testing.expect(test, slice.contains(link, "--stack-first"))
+	testing.expect(test, slice.contains(link, out + "/odin_glue.o"))
+	testing.expect_value(test, link[len(link) - 1], out + "/wren_js_raw.wasm")
+}
+
+@(test)
+wasm_linker_prefers_a_bundled_regular_file :: proc(test: ^testing.T) {
+	root, error := os.make_directory_temp("", "wren-odin-root-*", context.temp_allocator)
+	if !testing.expect_value(test, error, os.Error.None) do return
+	defer _ = os.remove_all(root)
+
+	command :: "wasm-ld" + EXE_SUFFIX
+	bundled := path.join(root, "bin", command, allocator = context.temp_allocator)
+	if !testing.expect_value(test, os.make_directory_all(bundled), os.Error.None) do return
+	linker, reason := wasm_linker_from_root(fmt.temp("{}\n", root), proc(arguments: []string, dir: string, _: Allocator, limit: time.Duration) -> (string, int) {
+			if !slice.equal(arguments, []string { command, "--version" }) || dir != "" || limit != CAPTURE_LIMIT {
+				return "unexpected linker probe", -1
+			}
+			return "LLD", 0
+		})
+	testing.expect_value(test, linker, command)
+	testing.expect_value(test, reason, "")
+
+	// A valid bundle must win even if the PATH probe fails.
+	probe_failure := proc(_: []string, _: string, _: Allocator, _: time.Duration) -> (string, int) {
+		return "linker probe diagnostic", -1
+	}
+	linker, reason = wasm_linker_from_root(root, probe_failure)
+	testing.expect_value(test, linker, "")
+	testing.expect(test, strings.contains(reason, bundled))
+	testing.expect(test, strings.contains(reason, "linker probe diagnostic"))
+	if !testing.expect_value(test, os.remove_all(bundled), os.Error.None) do return
+	if !testing.expect_value(test, os.write_entire_file(bundled, nil), os.Error.None) do return
+	linker, reason = wasm_linker_from_root(root, probe_failure)
+	testing.expect_value(test, linker, bundled)
+	testing.expect_value(test, reason, "")
+}

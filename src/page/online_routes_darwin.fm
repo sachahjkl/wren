@@ -1,0 +1,24 @@
+#+build darwin
+#module page
+
+// SCNetworkReachability.h: a reachable path is usable only if no connection is required first.
+@(private)
+ROUTE_REACHABLE :: u32(1 << 1)
+@(private)
+ROUTE_CONNECTION_REQUIRED :: u32(1 << 2)
+
+@(private)
+Route_State :: enum u8 { Unknown, Unavailable, Available }
+
+@(private)
+Network_Reachability :: struct {
+	ipv4, ipv6: Route_State, // on the serial dispatch queue
+	offline:    Atomic(bool), // read from any realm
+}
+
+@(private)
+network_publish_route :: proc "contextless" (state: ^Network_Reachability, route: ^Route_State, flags: u32) {
+	usable := flags & ROUTE_REACHABLE != 0 && flags & ROUTE_CONNECTION_REQUIRED == 0
+	route^  = usable ? .Available: .Unavailable
+	state.offline.store(state.ipv4 == .Unavailable && state.ipv6 == .Unavailable, .Release)
+}

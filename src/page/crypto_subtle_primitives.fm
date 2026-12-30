@@ -1090,7 +1090,7 @@ Ec_Curve :: struct {
 	pm:       Mont, // Montgomery context mod p
 	three:    Big, // 3 in Montgomery form
 	one_m:    Big, // 1 in Montgomery form
-	b_m:      Big, // b in Montgomery form
+	b\ _m:    Big, // b in Montgomery form
 	sqrt_exp: Big, // (p + 1) / 4
 }
 
@@ -1268,7 +1268,7 @@ ec_decode_point :: proc "contextless" (c: ^Ec_Curve, b: []u8) -> (x, y: Big, ok:
 		y2_m := mont_mul(&c.pm, &ym, &ym)
 		if big_cmp(&y2_m, &rhs_m) != 0 do return {}, {}, false
 		want_odd := u64(b[0] & 1)
-		is_odd   := y.n > 0 ? (y.d[0] & 1): 0
+		is\ _odd := y.n > 0 ? (y.d[0] & 1): 0
 		if is_odd != want_odd {
 			if big_is_zero(&y) do return {}, {}, false
 			y = big_sub(&c.p, &y)
@@ -1419,15 +1419,15 @@ subtle_ecdsa_sign_raw :: proc(kind: Crypto_Kind, priv: []u8, alg: Digest_Algorit
 		rx, _ := ec_to_affine(&c, rp) or_continue
 		r     := big_mod(&rx, &c.n)
 		if big_is_zero(&r) do continue
-		kinv   := big_modinv(&k, &c.n) or_continue
-		r_m    := mont_to(&nm, &r)
-		rd_m   := mont_mul(&nm, &r_m, &d_m)
-		rd     := mont_from(&nm, &rd_m)
-		sum    := big_add_mod(&e, &rd, &c.n)
-		sum_m  := mont_to(&nm, &sum)
-		kinv_m := mont_to(&nm, &kinv)
-		s_m    := mont_mul(&nm, &kinv_m, &sum_m)
-		s      := mont_from(&nm, &s_m)
+		kinv     := big_modinv(&k, &c.n) or_continue
+		r\  _m   := mont_to(&nm, &r)
+		rd\ _m   := mont_mul(&nm, &r_m, &d_m)
+		rd       := mont_from(&nm, &rd_m)
+		sum      := big_add_mod(&e, &rd, &c.n)
+		sum\  _m := mont_to(&nm, &sum)
+		kinv\ _m := mont_to(&nm, &kinv)
+		s\    _m := mont_mul(&nm, &kinv_m, &sum_m)
+		s        := mont_from(&nm, &s_m)
 		if big_is_zero(&s) do continue
 		big_to_be(&r, sig_out[:c.bytes])
 		big_to_be(&s, sig_out[c.bytes:])
@@ -1911,9 +1911,9 @@ subtle_rsa_sign_pss :: proc "contextless" (priv: ^Subtle_Rsa_Private, alg: Diges
 	k    := priv.pub.size_bytes
 	hlen := digest_size(alg)
 	if hlen == 0 || k > 512 || len(out) != k || salt_len < 0 || salt_len > 512 { return false }
-	mod_bits := big_bit_len(&priv.pub.n)
-	em_bits  := mod_bits - 1
-	em_len   := (em_bits + 7) / 8
+	mod\ _bits := big_bit_len(&priv.pub.n)
+	em\  _bits := mod_bits - 1
+	em_len     := (em_bits + 7) / 8
 	if em_len < hlen + salt_len + 2 do return false
 
 	m_hash: [64]u8
@@ -1963,9 +1963,9 @@ subtle_rsa_verify_pss :: proc "contextless" (pub: ^Subtle_Rsa_Public, alg: Diges
 	k    := pub.size_bytes
 	hlen := digest_size(alg)
 	if hlen == 0 || k > 512 || len(sig) != k || salt_len < 0 do return false
-	mod_bits := big_bit_len(&pub.n)
-	em_bits  := mod_bits - 1
-	em_len   := (em_bits + 7) / 8
+	mod\ _bits := big_bit_len(&pub.n)
+	em\  _bits := mod_bits - 1
+	em_len     := (em_bits + 7) / 8
 	if em_len < hlen + salt_len + 2 do return false
 
 	em_full: [512]u8

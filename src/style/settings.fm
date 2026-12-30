@@ -23,9 +23,9 @@ Settings :: struct {
 	counters_max_ops:    int, // counter names in one counter-reset / counter-increment / counter-set
 	max_selector_compounds: int,
 	max_var_depth:         int, // var() substitution chain
-	max_var_bytes:         int, // text var() may substitute for one element
+	max_var\     _bytes:   int, // text var() may substitute for one element
 	restyle_waste_bytes:   int, // memory that partial restyles may leave behind before a full pass compacts it
-	recycle_bytes:         int, // largest style memory kept from one full pass for the next
+	recycle\     _bytes:   int, // largest style memory kept from one full pass for the next
 	custom_max_layers:     int, // layers of custom properties a lookup may walk (custom_props.odin)
 	inline_cache_entries:  int, // compiled style attributes (and CSSOM declarations) kept per pass (inline_cache.odin)
 	max_parse_errors_kept: int, // parse errors a sheet keeps the text of (css.Parse_Options.max_errors_kept)
@@ -33,7 +33,7 @@ Settings :: struct {
 	matched_max_bytes:     int, // memory of the lists of what elements matched (matched.odin)
 	hint_cache_entries:    int, // compiled presentational hints kept per pass (hints.odin)
 	key_sets_max_bytes:    int, // memory of the invalidation indexes' subject keys kept across rebuilds (invalidation.odin)
-	var_parsed_bytes:      int, // memory of the custom property texts a pass keeps parsed for var() (cascade.odin Var_Parsed)
+	var_parsed\ _bytes:    int, // memory of the custom property texts a pass keeps parsed for var() (cascade.odin Var_Parsed)
 	ua_stylesheet:         bool,
 	author_stylesheets:    bool, // false: pages are shown with the browser's styles only
 	author_colors:         bool, // false: the page's colors are ignored (high-contrast reading)
@@ -43,9 +43,9 @@ Settings :: struct {
 	color_scheme:        Color_Scheme,
 	reduced_motion:      bool,
 	prefers_contrast:    bool,
-	default_font_size:   f32,
+	default_font\ _size: f32,
 	monospace_font_size: f32,
-	minimum_font_size:   f32,
+	minimum_font\ _size: f32,
 	colors:      [Scheme][System_Color]css.Color, // system colors of each color scheme (color_scheme.odin)
 	body_margin: f32,
 	// generic family -> concrete family names, used by the painter
@@ -62,15 +62,15 @@ Settings :: struct {
 	anim_color_space:    Anim_Color_Space,
 	// web fonts (fontface.odin, page/fonts.odin)
 	webfonts: bool,
-	webfont_max_bytes:       int,
-	webfont_max_parallel:    int,
-	webfont_max_faces:       int,
-	webfont_load_unused:     bool,
-	webfont_block_ms:        f64, // font-display auto / block: text waits this long for its font
-	webfont_short_block_ms:  f64, // fallback / optional
-	webfont_swap_ms:         f64, // fallback: a font later than this is not used
-	webfont_cached_block_ms: f64, // a font the HTTP cache holds fresh: waited for this long, whatever font-display
-	webfont_invisible_text:  bool, // text waiting for its font in a block period is drawn invisible
+	webfont_max_bytes:    int,
+	webfont_max_parallel: int,
+	webfont_max_faces:    int,
+	webfont_load_unused:  bool,
+	webfont_block_ms:     f64, // font-display auto / block: text waits this long for its font
+	webfont_short_block\  _ms: f64, // fallback / optional
+	webfont_swap_ms: f64, // fallback: a font later than this is not used
+	webfont_cached_block\ _ms: f64, // a font the HTTP cache holds fresh: waited for this long, whatever font-display
+	webfont_invisible_text:    bool, // text waiting for its font in a block period is drawn invisible
 	webfont_decoded_cache_bytes: int,
 	render_block_ms: f64, // the first paint waits at most this long for render-blocking stylesheets
 	// restyle after DOM mutations (restyle_dom.odin)
@@ -82,7 +82,7 @@ Settings :: struct {
 	inc_journal:      int, // entries of the document's mutation journal
 	background_clip_text: bool, // the painter clips backgrounds to text: `background-clip: text` is accepted
 	cq_max_rounds:        int, // container queries: style + layout rounds per frame once container sizes change
-	cq_partial:         bool, // ... and a changed container restyles its own subtree only
+	cq\  _partial:      bool, // ... and a changed container restyles its own subtree only
 	media_partial:      bool, // a media query that changes value restyles the elements its rules reach only (media_gate.odin)
 	media_parallel_min: int, // ... shared out between the style threads from this many elements that its rules reach
 	presentational_hints: bool, // HTML's presentational attributes (align, bgcolor, width...) style elements (hints.odin)

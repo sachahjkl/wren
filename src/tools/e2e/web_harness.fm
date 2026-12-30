@@ -41,10 +41,10 @@ LOOP_LOOK_MS :: 5 // the most the loop waits before a test looks again: anything
 DRAIN_MAX_TURNS :: 1000
 UNCAUGHT :: "Uncaught"
 LAST_LINES_ON_TIMEOUT :: 6
-GLYPH_EM :: 0.5
-ASCENT_EM :: 0.8
-DESCENT_EM :: 0.2
-X_HEIGHT_EM :: 0.5
+GLYPH\    _EM :: 0.5
+ASCENT\   _EM :: 0.8
+DESCENT\  _EM :: 0.2
+X_HEIGHT\ _EM :: 0.5
 
 // How far the world is made.
 Level :: enum {

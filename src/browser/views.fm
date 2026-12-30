@@ -24,22 +24,22 @@ VIEWS_FILE :: "views.txt"
 
 // The ids of Wren's views.
 FS_VIEW :: "fs_permission"
-NOTIFICATION_VIEW :: "note_permission"
-STORAGE_ACCESS_VIEW :: "storage_access"
-PASSKEY_CHOICE_VIEW :: "passkey_choice"
+NOTIFICATION\    _VIEW :: "note_permission"
+STORAGE_ACCESS\  _VIEW :: "storage_access"
+PASSKEY_CHOICE\  _VIEW :: "passkey_choice"
 KEY_PIN_VIEW :: "key_pin"
-KEY_CHOOSE_VIEW :: "key_choose"
-KEY_TOUCH_VIEW :: "key_touch"
-VAULT_DIALOG_VIEW :: "vault_dialog"
-VAULT_PIN_VIEW :: "vault_pin"
-VAULT_GENERATOR_VIEW :: "vault_generator"
+KEY_CHOOSE\      _VIEW :: "key_choose"
+KEY_TOUCH\       _VIEW :: "key_touch"
+VAULT_DIALOG\    _VIEW :: "vault_dialog"
+VAULT_PIN\       _VIEW :: "vault_pin"
+VAULT_GENERATOR\ _VIEW :: "vault_generator"
 QR_VIEW :: "page_qr"
 BOOKMARK_EDIT_VIEW :: "bookmark_edit"
 // (confirmations: ui.confirm_open registers them itself)
-CONFIRM_VIEW :: "wren_confirm"
-VAULT_LOGOUT_VIEW :: "vault_logout"
+CONFIRM\      _VIEW :: "wren_confirm"
+VAULT_LOGOUT\ _VIEW :: "vault_logout"
 VAULT_INSECURE_VIEW :: "vault_insecure"
-DEVTOOLS_VIEW :: "devtools"
+DEVTOOLS\     _VIEW :: "devtools"
 
 // The answer of a page's permission prompt (files, notifications, storage access).
 Permission_Answer :: enum u8 { Block, Allow }
@@ -58,11 +58,18 @@ views_start :: proc(app: ^App) {
 	views_register(app)
 }
 
-// After the last build: which views were open is written, the memory flushed, the views' windows closed.
-views_end :: proc(app: ^App) {
-	ui.views_destroy(&app.views)
+// Close the views while their owner States and renderer are still alive.
+@(private)
+views_end_begin :: proc(app: ^App, storage: ^ui.Storage_Close) {
+	ui.views_destroy_begin(&app.views, storage)
 	collections.destroy(&app.view_windows)
 	app.view_windows = nil
+}
+
+views_end :: proc(app: ^App) {
+	storage: ui.Storage_Close
+	views_end_begin(app, &storage)
+	browser_shutdown_storage(app, &storage)
 }
 
 // Every view of Wren, once.
