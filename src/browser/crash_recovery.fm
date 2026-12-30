@@ -325,7 +325,7 @@ recovery_open :: proc(app: ^App, rest: []string) -> bool {
 			}
 		}
 	case .Crashed_Twice:
-		if len(rest) == 0 { tab_open(app, "about:blank", origin = .User); handled = true }
+		if len(rest) == 0 { installed_launch_open(app, "about:blank"); handled = true }
 	case .Clean, .Live:
 	}
 	memory.free(app.recovery.text, context.allocator)
@@ -334,7 +334,7 @@ recovery_open :: proc(app: ^App, rest: []string) -> bool {
 		wnd   := active_window(app) // (the front one: session_open_windows made the others)
 		first := wnd.tabs.count
 
-		for address in rest { tab_open(app, address, origin = .User) }
+		for address in rest { installed_launch_open(app, address) }
 
 		wnd.current = first
 	}

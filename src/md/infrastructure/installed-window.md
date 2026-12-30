@@ -29,3 +29,29 @@ Each band requires enough adjacent-pixel contrast on consecutive rows. The check
 Keep the synthetic document capture in `build/macos/document.png` on the isolated macOS runner.
 The installation directory is temporary, so a failed pixel check must leave the capture outside it.
 The [package checks](macos-checks.md#open-a-scripted-page-in-the-installed-copy) keep these launches separate from Finder delivery.
+
+## Observe installed document opens
+
+The document check creates an empty request file in the private runtime directory that Trame passes to Wren.
+The profile worker accepts the request only for a Trame launch with readiness enabled.
+The installed home check does not create a request.
+
+Count ordinary arguments and protected paths given to address preparation. Count only nonempty prepared addresses.
+Record the active window's tab count before the first explicit startup open, after any restore.
+If startup only restores the session, record the tab count at the end of startup navigation.
+Count a Finder notification and its paths when Wren takes its batch from Trame.
+Moving a claimed batch to another window does not count it again.
+Keep FIFO delivery and open identical paths in separate requests as separate tabs.
+
+Record the active window's tab count, the Finder open count and whether a Finder batch is pending at the first
+successful submission that offers readiness to Trame. Trame can retry the native capture, so the submission
+gives a count at one point in startup. It does not identify the captured image.
+Keep the counters on the browser loop after startup preparation. At normal shutdown, the shutdown worker
+atomically replaces the request with a private, fixed-size report through the profile writer. Use the same
+AppKit shutdown deadline as the other steps so native completions can run during the write.
+Each count saturates at 255. Wrentool reads the report after the process exits and prints only counts and
+flags, before checking the captured pixels. A missing or invalid report fails the document check.
+
+Run the report test in the normal and poisoned Linux suites. Run it in the Apple plan with the headless
+browser counter test. The existing Apple Finder FIFO test also checks the count of each claimed notification
+and repeated path.

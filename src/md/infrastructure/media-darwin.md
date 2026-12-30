@@ -149,8 +149,13 @@ Run the AVFoundation control once from the same existing High-profile chroma fai
 Only the Darwin media test links AVFoundation. The test runner's 60-second selection deadline also bounds
 the synchronous asset reader and decoder calls. The control reports observations without changing the assertions.
 
-Open the local `quad.mp4` with `AVURLAsset`. Read the first coded sample with nil output settings.
-Check its zero PTS and compare all 756 bytes at file offset 1176, including the NAL length fields.
+Open the local `quad.mp4` with `AVURLAsset` and use nil output settings for the coded read.
+Allow up to eight buffers so segment markers can precede the first access unit.
+Skip only ready, empty buffers that have no samples or carry a recognized marker attachment.
+Stop at a permanent empty-media marker, a reader error or the first unexpected buffer.
+Compare all 756 bytes of the first coded packet at file offset 1176, including the NAL length fields.
+Report its DTS, PTS and output PTS if the bytes match. Accept track PTS zero or the fixture's media PTS
+of 1024/12288. The edit list maps that media time to track zero.
 Pass the unchanged sample and its format description to a fresh VideoToolbox session.
 Disable hardware decoding, request `y420` and pass zero decode flags.
 This keeps the decoder request comparable and bypasses Wren's demuxer and format and sample constructors.

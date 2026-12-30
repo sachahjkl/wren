@@ -55,7 +55,9 @@ installed_window_note_present :: proc(proof: ^Installed_Window_Proof, frame_page
 		eligible := active_frame && app.active == window && !app.quitting && !app.shutting_down &&
 		installed_window_owns_surface(window, &app.r)
 		frame_page := installed_window_frame_page(proof, chrome_page, installed_window_painted_page(current_tab(app)), eligible)
-		submitted  := installed_window_submit(window, &app.r, installed_window_ready(proof, frame_page), vsync)
+		ready      := installed_window_ready(proof, frame_page)
+		submitted  := installed_window_submit(window, &app.r, ready, vsync)
+		if ready && submitted { installed_launch_note_ready(app, window) }
 		if installed_window_note_present(proof, frame_page, submitted) { window_invalidate(window, .Chrome) }
 	}
 }

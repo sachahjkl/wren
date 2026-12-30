@@ -3,6 +3,7 @@
 #import "std:strings"
 #import "trame:platform"
 #import "wb:fetch"
+#import "wb:installedlaunch"
 
 @(private)
 Finder_Batch :: struct {
@@ -36,7 +37,15 @@ finder_after_poll :: proc(app: ^App, w: ^Browser_Window) {
 	full := gate.kind == .Full && gate.stage == .Work && gate.depth == 1
 	if !full && gate.stage != .Idle do return
 	if finder_restore_minimized(app, w) || !full do return
-	if len(w.finder.batch.paths) == 0 { w.finder.batch = platform.take_open_batch(w.win) }
+	observation := &app.installed_launch
+	if len(w.finder.batch.paths) == 0 {
+		w.finder.batch = platform.take_open_batch(w.win)
+		if len(w.finder.batch.paths) > 0 && observation.enabled {
+			report := &observation.report
+			report.finder_batches = installedlaunch.count_add(report.finder_batches, 1)
+			report.finder_paths   = installedlaunch.count_add(report.finder_paths, len(w.finder.batch.paths))
+		}
+	}
 	if len(w.finder.batch.paths) == 0 do return
 	app.finder_target = w
 
@@ -54,5 +63,6 @@ finder_after_poll :: proc(app: ^App, w: ^Browser_Window) {
 	tab := tab_new(app)
 	if first { tab_select(app, w.tabs.count - 1) }
 	navigate(app, tab, address, origin = .User)
+	if observation.enabled { observation.report.finder_opens = installedlaunch.count_add(observation.report.finder_opens, 1) }
 	window_invalidate(w, .Chrome)
 }

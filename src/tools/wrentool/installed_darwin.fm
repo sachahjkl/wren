@@ -5,6 +5,7 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "trame:cli"
 toolbox :: #import "trame:toolbox"
+#import "wb:installedlaunch"
 #import "wb:tools/wrentool/darwintests"
 
 @(private)
@@ -34,6 +35,16 @@ check_installed_document :: proc(args: []string) -> cli.Exit {
 	defer _ = os.remove_all(fixture)
 	environment, why := toolbox.macos_test_environment(fixture)
 	if why != "" do return installed_result(why)
+	report_file := ""
+
+	for entry in environment {
+		prefix :: "XDG_RUNTIME_DIR="
+		if strings.has_prefix(entry, prefix) { report_file = installedlaunch.report_path(entry[len(prefix):]) }
+	}
+
+	if report_file == "" || os.write_entire_file(report_file, nil) != .None {
+		return installed_result("cannot request the installed launch observation")
+	}
 	document := fmt.temp("{}/Installed window proof.html", fixture)
 	// Match the package action's output directory so fixture cleanup leaves the synthetic capture available.
 	png := "build/macos/document.png"
@@ -43,7 +54,21 @@ check_installed_document :: proc(args: []string) -> cli.Exit {
 	// LaunchServices passes the path as one argument after Wren's file separator.
 	why = toolbox.window_test(bundle, png, {"-psn_0_1", "--", document}, require_ready = true, environment = environment)
 	if why != "" do return installed_result(why)
-	return installed_result(darwintests.window_capture_error(png, .Document))
+	report, observed := installedlaunch.report_read(report_file)
+	if observed {
+		_ = os.write_standard_output(fmt.temp("Installed document launch: ordinary_arguments={} protected_paths={} startup_addresses={} " +
+				"tabs_before_startup={} startup_opens={} finder_batches={} finder_paths={} finder_opens={} " +
+				"ready_submitted={} tabs_at_ready={} finder_opens_at_ready={} finder_pending_at_ready={}\n",
+				report.ordinary_arguments, report.protected_paths, report.startup_addresses, report.tabs_before_startup,
+				report.startup_opens, report.finder_batches, report.finder_paths, report.finder_opens, report.ready_submitted,
+				report.tabs_at_ready, report.finder_opens_at_ready, report.finder_pending_at_ready))
+	}
+	why = darwintests.window_capture_error(png, .Document)
+	if !observed {
+		_ = os.write_standard_error("wrentool: missing or invalid installed launch observation\n")
+		if why == "" do return .Failed
+	}
+	return installed_result(why)
 }
 
 @(private = "file")

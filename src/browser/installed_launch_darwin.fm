@@ -1,0 +1,29 @@
+#+build darwin
+#module browser
+
+#import "std:os"
+#import "wb:host"
+#import "wb:installedlaunch"
+
+@(private)
+installed_launch_requested :: proc() -> bool {
+	if os.get_env("TRAME_WINDOW_TEST", context.temp_allocator) == "" do return false
+	file := installedlaunch.report_path(os.get_env("XDG_RUNTIME_DIR", context.temp_allocator))
+	if file == "" do return false
+	info, error := os.lstat(file, context.temp_allocator)
+	return error == .None && info.type == .Regular && info.size == 0
+}
+
+@(private)
+installed_launch_report :: proc(app: ^App) {
+	if !app.installed_launch.enabled do return
+	snapshot := app.installed_launch.report
+	browser_shutdown_work("installed launch report", proc(data: rawptr) {
+			report := (^installedlaunch.Report)(data)
+			file   := installedlaunch.report_path(os.get_env("XDG_RUNTIME_DIR", context.temp_allocator))
+			if file != "" {
+				bytes := installedlaunch.report_bytes(report^)
+				_      = host.file_put(nil, file, bytes, private = true)
+			}
+		}, &snapshot, app.cfg.shutdown_force_ms)
+}

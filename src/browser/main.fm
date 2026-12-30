@@ -33,6 +33,7 @@ wren_desktop :: #import "wb:desktop"
 #import "wb:host"
 #import "wb:html"
 #import "wb:http"
+#import "wb:installedlaunch"
 lay :: #import "wb:layout"
 #import "wb:net"
 #import "wb:page"
@@ -321,8 +322,9 @@ App :: struct {
 	ui_cdp_registered:  bool,
 	ui_cdp_finish_pool: tasks.Pool,
 	ui_cdp_finish_pool_started: bool,
-	ui_cdp_ending: ^ui_devtools.Server, // Detached transport whose submission did not transfer ownership.
-	finder_target: ^Browser_Window, // the window with the first unfinished Finder batch
+	ui_cdp_ending:    ^ui_devtools.Server, // Detached transport whose submission did not transfer ownership.
+	finder_target:    ^Browser_Window, // the window with the first unfinished Finder batch
+	installed_launch: Installed_Launch_Observation,
 	bl:     Bl_Shell, // blocker_shell.odin: the content blocker
 	ext:    Ext_Shell, // ext_shell.odin: browser extensions (their registry is app.pages.extensions)
 	dash:   Dash, // blocker_dashboard.odin
@@ -2248,14 +2250,18 @@ app_start :: proc(raw: []string) -> ^App {
 		if !(len(addresses) == 0 && session_restore(app)) { // session.odin
 			app.closed.session_waits = true // (Ctrl+Shift+T brings it back: closed_tabs.odin)
 			pinned_restore(app) // (the pinned tabs come back without the session: browser.tabs.restore_pinned)
-			tab_open(app, address, origin = .User)
+			installed_launch_open(app, address)
 		}
 		if len(addresses) > 1 {
-			for next in addresses[1:] { tab_open(app, next, origin = .User) }
+			for next in addresses[1:] { installed_launch_open(app, next) }
 
 			wnd        := active_window(app)
 			wnd.current = wnd.tabs.count - len(addresses)
 		}
+	}
+
+	if app.installed_launch.enabled && app.installed_launch.report.startup_opens == 0 {
+		app.installed_launch.report.tabs_before_startup = installedlaunch.count_add(0, active_window(app).tabs.count)
 	}
 
 	for e in collections.to_slice(&arg_errors) { tab_log(current_tab(app), .Warn, e) }
@@ -2581,6 +2587,9 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	app_windows_end(app)
 	page.settings_destroy(&app.page_settings)
 	profile_dir_remove_if_private(app) // (a private Wren's profile goes with it)
+	#if fm_target.OS == .Darwin {
+		if process_ends && !startup_failed { installed_launch_report(app) }
+	}
 	start, folder, force_milliseconds := app.profile_instance, app.profile_dir, app.cfg.shutdown_force_ms
 	relaunch, launch_allocator        := setup_shutdown_take(app)
 	if relaunch == "" {

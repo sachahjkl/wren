@@ -7,6 +7,7 @@
 config :: #import "trame:config"
 process :: #import "trame:process"
 #import "wb:host"
+#import "wb:installedlaunch"
 #import "wb:js"
 #import "wb:page"
 
@@ -26,7 +27,10 @@ startup_folder :: proc(data: rawptr) {
 	js.timezone_prepare()
 	load := (^Profile_Folder)(data)
 	app  := load.app
-	#if target.OS == .Darwin { load.prove_installed_window = installed_window_requested() }
+	#if target.OS == .Darwin {
+		load.prove_installed_window  = installed_window_requested()
+		app.installed_launch.enabled = load.prove_installed_window && installed_launch_requested()
+	}
 	portable    := portable_profile_dir() if load.override == "" else ""
 	app.portable = portable != ""
 	switch {
@@ -65,6 +69,18 @@ startup_preferences :: proc(app: ^App, policy: string, ordinary, paths: []string
 			if policy != "" { config.load_file(&app.prefs, policy, .Policy) }
 			app_paths_prepare(app)
 			load.launch = launch_document_addresses(load.ordinary, load.paths, context.allocator)
+			if app.installed_launch.enabled {
+				report := &app.installed_launch.report
+				report.ordinary_arguments = installedlaunch.count_add(0, len(load.ordinary))
+				report.protected_paths    = installedlaunch.count_add(0, len(load.paths))
+				count := 0
+
+				for address in load.launch.values {
+					if address != "" { count += 1 }
+				}
+
+				report.startup_addresses = installedlaunch.count_add(0, count)
+			}
 		}, &load, "wren-startup-preferences")
 	return load.launch, started
 }

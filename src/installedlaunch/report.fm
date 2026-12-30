@@ -1,0 +1,42 @@
+#module installedlaunch
+
+#import "std:io"
+#import "std:os"
+#import "std:path"
+
+// Each field is a count or a flag. Keep the file independent of browser data and native integer layout.
+Report :: struct {
+	ordinary_arguments, protected_paths, startup_addresses: u8,
+	tabs_before_startup, startup_opens:         u8,
+	finder_batches, finder_paths, finder_opens: u8,
+	ready_submitted, tabs_at_ready, finder_opens_at_ready, finder_pending_at_ready: u8,
+}
+
+report_path :: proc(runtime_directory: string) -> string {
+	if !path.is_absolute(runtime_directory, syntax = .Native) do return ""
+	return path.join(runtime_directory, "wren-installed-launch.counts", allocator = context.temp_allocator, syntax = .Native)
+}
+
+count_add :: proc(count: u8, amount: int) -> u8 {
+	MAX_COUNT :: 255 // The report stores one byte per count.
+	return count + u8(min(amount, MAX_COUNT - int(count)))
+}
+
+report_bytes :: proc(report: Report) -> [size_of(Report)]u8 {
+	return transmute([size_of(Report)]u8) report
+}
+
+report_read :: proc(file: string) -> (Report, bool) {
+	stream, open_error := os.open(file, {.Read})
+	if open_error != .None do return {}, false
+	defer _ = os.close(stream)
+	bytes: [size_of(Report)]u8
+	_, read_error := io.read_exact(os.file_to_reader(&stream), bytes)
+	if read_error != .None do return {}, false
+	extra: [1]u8
+	_, end := os.read(stream, extra)
+	if end != .EOF do return {}, false
+	report := transmute(Report) bytes
+	if report.ready_submitted > 1 || report.finder_pending_at_ready > 1 do return {}, false
+	return report, true
+}

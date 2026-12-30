@@ -19,6 +19,8 @@
 		w := window_open(app, FINDER_TEST_SIZE)
 		if !testing.expect(t, w != nil) do return
 		window_activate(app, w)
+		app.installed_launch.enabled = true
+		report    := &app.installed_launch.report
 		paths     := FINDER_TEST_PATHS
 		last_path := "/tmp/next request.html"
 		if !testing.expect(t, platform.inject_open_batch(w.win, paths)) do return
@@ -32,6 +34,7 @@
 		platform.frame_gate_end(gate, token)
 		testing.expect_value(t, w.tabs.count, 0)
 		testing.expect_value(t, len(w.finder.batch.paths), 0)
+		testing.expect_value(t, report.finder_batches, 0)
 		testing.expect(t, platform.open_batch_pending(w.win))
 		testing.expect(t, .Asked in window_causes(app, w))
 
@@ -50,6 +53,30 @@
 		testing.expect_value(t, w.tabs.count, len(paths) + 1)
 		testing.expect_value(t, current_tab(app).url, "file:///tmp/next%20request.html")
 		testing.expect(t, !finder_batch_pending(w))
+
+		INITIAL_BATCHES :: 2 // The multi-path notification and the single-path notification.
+		initial_paths := len(paths) + 1
+		testing.expect_value(t, report.finder_batches, INITIAL_BATCHES)
+		testing.expect_value(t, report.finder_paths, u8(initial_paths))
+		testing.expect_value(t, report.finder_opens, u8(initial_paths))
+
+		// Two notifications with the same path still produce two tabs.
+		REPEATED_BATCHES :: 2
+		if !testing.expect(t, platform.inject_open_batch(w.win, { last_path })) do return
+		if !testing.expect(t, platform.inject_open_batch(w.win, { last_path })) do return
+		finder_test_poll(t, app, w)
+		testing.expect(t, platform.open_batch_pending(w.win))
+		finder_test_poll(t, app, w)
+		testing.expect(t, !finder_batch_pending(w))
+		total_paths := initial_paths + REPEATED_BATCHES
+		testing.expect_value(t, report.finder_batches, INITIAL_BATCHES + REPEATED_BATCHES)
+		testing.expect_value(t, report.finder_paths, u8(total_paths))
+		testing.expect_value(t, report.finder_opens, u8(total_paths))
+		if !testing.expect_value(t, w.tabs.count, total_paths) do return
+
+		for tab in w.tabs.data[len(paths):w.tabs.count] {
+			testing.expect_value(t, tab.url, "file:///tmp/next%20request.html")
+		}
 
 		// Leave part of a request with Wren when the fixture shuts down.
 		if !testing.expect(t, platform.inject_open_batch(w.win, paths)) do return

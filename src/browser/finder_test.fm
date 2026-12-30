@@ -99,6 +99,49 @@ finder_batch_preserves_paths_tabs_and_selection :: proc(t: ^testing.T) {
 }
 
 @(test)
+installed_launch_distinguishes_startup_and_repeated_opens :: proc(t: ^testing.T) {
+	app := finder_test_app()
+	defer finder_test_end(app)
+	w := window_open(app, FINDER_TEST_SIZE)
+	if !testing.expect(t, w != nil) do return
+	window_activate(app, w)
+	installed_launch_open(app, "data:text/plain,existing")
+	testing.expect_value(t, app.installed_launch.report.startup_opens, 0)
+	app.installed_launch.enabled = true
+	report := &app.installed_launch.report
+	paths  := FINDER_TEST_PATHS
+	installed_launch_open(app, FINDER_TEST_URLS[0])
+	w.finder.batch.paths = paths[:]
+	finder_test_poll(t, app, w)
+	installed_launch_note_ready(app, w)
+	finder_test_poll(t, app, w)
+	REPEATED_PATHS :: 1 // Open the first Finder path again in a separate request.
+	w.finder.batch.paths = paths[:REPEATED_PATHS]
+	finder_test_poll(t, app, w)
+	installed_launch_note_ready(app, w)
+
+	// The unobserved tab and the explicit startup tab precede both Finder requests.
+	TABS_BEFORE_STARTUP :: 1
+	STARTUP_OPENS :: 1
+	finder_opens := len(paths) + REPEATED_PATHS
+	if !testing.expect_value(t, w.tabs.count, TABS_BEFORE_STARTUP + STARTUP_OPENS + finder_opens) do return
+	testing.expect_value(t, w.tabs.data[1].url, FINDER_TEST_URLS[0])
+	testing.expect_value(t, w.tabs.data[2].url, FINDER_TEST_URLS[0])
+	testing.expect_value(t, w.tabs.data[3].url, FINDER_TEST_URLS[1])
+	testing.expect_value(t, w.tabs.data[4].url, FINDER_TEST_URLS[0])
+
+	testing.expect_value(t, report.tabs_before_startup, TABS_BEFORE_STARTUP)
+	testing.expect_value(t, report.startup_opens, STARTUP_OPENS)
+	testing.expect_value(t, report.finder_opens, u8(finder_opens))
+	testing.expect_value(t, report.ready_submitted, 1)
+	// Readiness records the first poll, when the first batch still has a path pending.
+	FINDER_OPENS_AT_READY :: 1
+	testing.expect_value(t, report.tabs_at_ready, TABS_BEFORE_STARTUP + STARTUP_OPENS + FINDER_OPENS_AT_READY)
+	testing.expect_value(t, report.finder_opens_at_ready, FINDER_OPENS_AT_READY)
+	testing.expect_value(t, report.finder_pending_at_ready, 1)
+}
+
+@(test)
 finder_batch_finishes_on_the_remaining_browser_window :: proc(t: ^testing.T) {
 	app := finder_test_app()
 	defer finder_test_end(app)

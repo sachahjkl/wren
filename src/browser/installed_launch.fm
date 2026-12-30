@@ -1,0 +1,31 @@
+#module browser
+
+#import "wb:installedlaunch"
+
+@(private)
+Installed_Launch_Observation :: struct {
+	enabled: bool,
+	report:  installedlaunch.Report,
+}
+
+@(private)
+installed_launch_open :: proc(app: ^App, address: string) {
+	observation := &app.installed_launch
+	if observation.enabled {
+		report := &observation.report
+		if report.startup_opens == 0 { report.tabs_before_startup = installedlaunch.count_add(0, active_window(app).tabs.count) }
+		report.startup_opens = installedlaunch.count_add(report.startup_opens, 1)
+	}
+	tab_open(app, address, origin = .User)
+}
+
+@(private)
+installed_launch_note_ready :: proc(app: ^App, window: ^Browser_Window) {
+	observation := &app.installed_launch
+	if !observation.enabled || observation.report.ready_submitted != 0 do return
+	report := &observation.report
+	report.ready_submitted       = 1
+	report.tabs_at_ready         = installedlaunch.count_add(0, window.tabs.count)
+	report.finder_opens_at_ready = report.finder_opens
+	report.finder_pending_at_ready = u8(finder_batch_pending(window))
+}

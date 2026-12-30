@@ -1,0 +1,63 @@
+#module installedlaunch
+
+#import "std:os"
+#import "std:testing"
+#import "wb:base"
+
+@(test)
+installed_launch_report_requires_complete_counts :: proc(test: ^testing.T) {
+	scratch: base.Arena
+	if !testing.expect(test, base.arena_init_growing(&scratch)) do return
+	defer base.arena_destroy(&scratch)
+	fixture_context := context
+	fixture_context.temp_allocator = base.arena_allocator(&scratch)
+	context = fixture_context
+
+	testing.expect_value(test, report_path("relative"), "")
+	directory := os.make_directory_temp("", "wren-launch-counts-*", context.temp_allocator) or {
+		testing.expect(test, false)
+		return
+	}
+	defer _ = os.remove_all(directory)
+	file := report_path(directory)
+	if !testing.expect_value(test, os.write_entire_file(file, nil), os.Error.None) do return
+	_, ready := report_read(file)
+	testing.expect(test, !ready)
+
+	// One protected startup open and two Finder notifications. Readiness follows the first notification.
+	expected := Report {
+		ordinary_arguments  = 0,
+		protected_paths     = 1,
+		startup_addresses   = 1,
+		tabs_before_startup = 0,
+		startup_opens       = 1,
+		finder_batches      = 2,
+		finder_paths        = 2,
+		finder_opens        = 2,
+		ready_submitted     = 1,
+		tabs_at_ready       = 2,
+		finder_opens_at_ready   = 1,
+		finder_pending_at_ready = 0,
+	}
+	bytes := report_bytes(expected)
+	if !testing.expect_value(test, os.write_entire_file(file, bytes), os.Error.None) do return
+	actual, complete := report_read(file)
+	testing.expect(test, complete)
+	testing.expect(test, actual == expected)
+
+	// One trailing byte is enough to reject an otherwise complete report.
+	excess: [size_of(Report) + 1]u8
+	if !testing.expect_value(test, os.write_entire_file(file, excess), os.Error.None) do return
+	_, bounded := report_read(file)
+	testing.expect(test, !bounded)
+
+	INVALID_FLAG :: 2 // The first value outside the binary flag range.
+	expected.ready_submitted = INVALID_FLAG
+	bytes = report_bytes(expected)
+	if !testing.expect_value(test, os.write_entire_file(file, bytes), os.Error.None) do return
+	_, valid_flags := report_read(file)
+	testing.expect(test, !valid_flags)
+	MAX_COUNT :: 255 // Each count occupies one unsigned byte.
+	// Adding two just below the maximum tests saturation rather than an exact fit.
+	testing.expect_value(test, count_add(MAX_COUNT - 1, 2), MAX_COUNT)
+}

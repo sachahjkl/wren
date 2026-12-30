@@ -8,9 +8,7 @@ fmt :: #import "std:format"
 objc :: #import "std:sys/darwin/metal"
 
 @(private = "file") Asset_Reader_Time :: #type type_of(Picture_Timing {} .presentation)
-@(private = "file") QUAD_ASSET_PATH :: "examples/site/media/video/quad.mp4" // The Darwin runner stages this fixture directory.
 @(private = "file") QUAD_IDR_SAMPLE_COUNT :: 1 // The first coded buffer carries one access unit.
-@(private = "file") ASSET_READER_READING :: uint(1) // AVAssetReaderStatusReading.
 
 // The playback callback record is file-private. Use the same CMTime type in the probe's record.
 @(private = "file")
@@ -33,9 +31,19 @@ Asset_Callback_Record :: struct {
 
 	AVMediaTypeVideo: rawptr
 	kCMTimeZero: Asset_Reader_Time
+	CMTimeMake :: proc(value: i64, timescale: i32) -> Asset_Reader_Time ---
 	CMTimeCompare :: proc(left, right: Asset_Reader_Time) -> i32 ---
 	CMSampleBufferGetPresentationTimeStamp :: proc(sample: rawptr) -> Asset_Reader_Time ---
+	CMSampleBufferGetOutputPresentationTimeStamp :: proc(sample: rawptr) -> Asset_Reader_Time ---
+	CMSampleBufferGetDecodeTimeStamp :: proc(sample: rawptr) -> Asset_Reader_Time ---
 	CMSampleBufferGetImageBuffer :: proc(sample: rawptr) -> rawptr ---
+	CMSampleBufferDataIsReady :: proc(sample: rawptr) -> u8 --- // CoreMedia returns a C Boolean.
+	CMGetAttachment :: proc(sample, key: rawptr, mode: ^u32) -> rawptr ---
+	kCMSampleBufferAttachmentKey_EmptyMedia: rawptr
+	kCMSampleBufferAttachmentKey_PermanentEmptyMedia: rawptr
+	kCMSampleBufferAttachmentKey_EndsPreviousSampleDuration: rawptr
+	kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding: rawptr
+	kCMSampleBufferAttachmentKey_DrainAfterDecoding: rawptr
 	@(link_name = "VTDecompressionSessionCreate")
 	asset_reader_create_session :: proc(allocator, format, specification, attributes: rawptr,
 		record: ^Asset_Callback_Record, session: ^rawptr) -> i32 ---
@@ -43,6 +51,7 @@ Asset_Callback_Record :: struct {
 
 @(private)
 movie_probe_asset_reader :: proc(x, y: uint) {
+	QUAD_ASSET_PATH :: "examples/site/media/video/quad.mp4" // The Darwin runner stages this fixture directory.
 	// Factory and getter results are borrowed until the local pool drains.
 	pool := objc.objc_autoreleasePoolPush()
 	defer objc.objc_autoreleasePoolPop(pool)
@@ -109,28 +118,31 @@ movie_probe_asset_samples :: proc(asset, track, settings: rawptr, label: string,
 		movie_probe_asset_error(label, "start reading", reader, objc.object(reader, objc.sel_registerName("error")))
 		return
 	}
+	ASSET_READER_READING :: uint(1) // AVAssetReaderStatusReading.
 	defer if objc.status(reader, objc.sel_registerName("status")) == ASSET_READER_READING {
 		objc.send(reader, objc.sel_registerName("cancelReading"))
 	}
 
-	// The coded read needs only the first IDR. The decoded read searches one fixture, in case the reader reorders.
-	limit := settings == nil ?QUAD_IDR_SAMPLE_COUNT: MOVIE_QUAD.frames
+	QUAD_CODED_BUFFER_LIMIT :: 8 // Leave room for segment markers before the first access unit.
+	coded := settings == nil
+	limit := coded ?QUAD_CODED_BUFFER_LIMIT: MOVIE_QUAD.frames
+	expected_sample := coded ?"first coded access unit": "image at PTS zero"
 
 	for _ in 0..<limit {
 		sample := objc.object(output, objc.sel_registerName("copyNextSampleBuffer"))
 		if sample == nil {
-			movie_probe_asset_error(label, "copy next sample before PTS zero", reader, objc.object(reader, objc.sel_registerName("error")))
+			movie_probe_asset_error(label, fmt.temp("read {}", expected_sample), reader, objc.object(reader, objc.sel_registerName("error")))
 			return
 		}
 		// AVAssetReaderOutput declares the copy result retained even when sample data is not copied.
 		defer CFRelease(sample)
+		if coded {
+			if movie_probe_asset_idr(sample, label, x, y) do return
+			continue
+		}
 		pts := CMSampleBufferGetPresentationTimeStamp(sample)
 		// CMTimeCompare orders invalid and indefinite times separately from numeric times.
 		zero_pts := pts.timescale > 0 && CMTimeCompare(pts, kCMTimeZero) == 0
-		if settings == nil {
-			movie_probe_asset_idr(sample, pts, zero_pts, label, x, y)
-			return
-		}
 		if !zero_pts do continue
 		image := CMSampleBufferGetImageBuffer(sample)
 		if image == nil {
@@ -141,7 +153,8 @@ movie_probe_asset_samples :: proc(asset, track, settings: rawptr, label: string,
 		return
 	}
 
-	fmt.println("quad.mp4 native probe: {}, no PTS zero in {} samples", label, limit)
+	fmt.println("quad.mp4 native probe: {}, no {} in {} buffers, reader status {}",
+		label, expected_sample, limit, objc.status(reader, objc.sel_registerName("status")))
 }
 
 @(private = "file")
@@ -154,26 +167,67 @@ movie_probe_asset_error :: proc(label, operation: string, reader, error: rawptr)
 }
 
 @(private = "file")
-movie_probe_asset_idr :: proc(sample: rawptr, pts: Asset_Reader_Time, zero_pts: bool, label: string, x, y: uint) {
+// Continue only past a ready marker with no media. Never skip a different coded packet to find the IDR.
+movie_probe_asset_idr :: proc(sample: rawptr, label: string, x, y: uint) -> (done: bool) {
+	pts         := CMSampleBufferGetPresentationTimeStamp(sample)
+	block       := CMSampleBufferGetDataBuffer(sample)
+	block_bytes := block == nil ?0: CMBlockBufferGetDataLength(block)
+	size        := CMSampleBufferGetTotalSampleSize(sample)
+	count       := CMSampleBufferGetNumSamples(sample)
+	ready       := CMSampleBufferDataIsReady(sample) != 0
+	if size == 0 && block_bytes == 0 && CMSampleBufferGetImageBuffer(sample) == nil {
+		if CMGetAttachment(sample, kCMSampleBufferAttachmentKey_PermanentEmptyMedia, nil) == kCFBooleanTrue {
+			fmt.println("quad.mp4 native probe: {}, end marker before IDR, PTS {}/{}", label, pts.value, pts.timescale)
+			return true
+		}
+		empty         := CMGetAttachment(sample, kCMSampleBufferAttachmentKey_EmptyMedia, nil) == kCFBooleanTrue
+		ends_duration := CMGetAttachment(sample, kCMSampleBufferAttachmentKey_EndsPreviousSampleDuration, nil) == kCFBooleanTrue
+		reset         := CMGetAttachment(sample, kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding, nil) == kCFBooleanTrue
+		drain         := CMGetAttachment(sample, kCMSampleBufferAttachmentKey_DrainAfterDecoding, nil) == kCFBooleanTrue
+		if ready && (count == 0 || empty || ends_duration || reset || drain) {
+			fmt.println("quad.mp4 native probe: {}, marker skipped, PTS {}/{}, samples {}, empty {}, ends duration {}, reset {}, drain {}",
+				label, pts.value, pts.timescale, count, empty, ends_duration, reset, drain)
+			return false
+		}
+	}
+
 	format := CMSampleBufferGetFormatDescription(sample)
-	block  := CMSampleBufferGetDataBuffer(sample)
-	size   := CMSampleBufferGetTotalSampleSize(sample)
-	if !zero_pts || format == nil || block == nil || size != QUAD_IDR_BYTES ||
-	CMSampleBufferGetNumSamples(sample) != QUAD_IDR_SAMPLE_COUNT || CMBlockBufferGetDataLength(block) != QUAD_IDR_BYTES {
-		fmt.println("quad.mp4 native probe: {}, unexpected coded sample, PTS {}/{} (flags {:x}, epoch {}), {} bytes",
-			label, pts.value, pts.timescale, pts.flags, pts.epoch, size)
-		return
+	if !ready || format == nil || count != QUAD_IDR_SAMPLE_COUNT || size != QUAD_IDR_BYTES || block_bytes != QUAD_IDR_BYTES {
+		fmt.println("quad.mp4 native probe: {}, unexpected first coded buffer, PTS {}/{} (flags {:x}, epoch {}), ready {}, format {}, samples {}, sample bytes {}, block bytes {}",
+			label, pts.value, pts.timescale, pts.flags, pts.epoch, ready, format != nil, count, size, block_bytes)
+		return true
 	}
 
 	// Compare the on-disk reader's coded payload with the exact fixture embedded by this test binary.
 	file_bytes := transmute([]u8) MOVIE_QUAD.data
 	expected   := file_bytes[QUAD_IDR_START:QUAD_IDR_START + QUAD_IDR_BYTES]
 	actual: [QUAD_IDR_BYTES]u8
-	status  := CMBlockBufferCopyDataBytes(block, 0, QUAD_IDR_BYTES, &actual)
-	matches := status == 0 && bytes.equal(actual, expected)
-	fmt.println("quad.mp4 native probe: {}, PTS {}/{}, {} bytes at offset {}, copy status {}, match {}",
-		label, pts.value, pts.timescale, QUAD_IDR_BYTES, QUAD_IDR_START, status, matches)
-	if matches { movie_probe_asset_decode(sample, format, label, x, y) }
+	status := CMBlockBufferCopyDataBytes(block, 0, QUAD_IDR_BYTES, &actual)
+	if status != 0 {
+		fmt.println("quad.mp4 native probe: {}, IDR block copy failed, status {}", label, status)
+		return true
+	}
+	if !bytes.equal(actual, expected) {
+		fmt.println("quad.mp4 native probe: {}, first coded packet differs from the {} IDR bytes at file offset {}",
+			label, QUAD_IDR_BYTES, QUAD_IDR_START)
+		return true
+	}
+
+	// Identify the IDR by its bytes before accepting either of its two exact timeline coordinates.
+	QUAD_MEDIA_TIMESCALE :: 12288 // The video mdhd clock.
+	QUAD_IDR_MEDIA_PTS :: 1024 // The first ctts offset; elst maps this media time to track time zero.
+	media\  _pts := CMTimeMake(QUAD_IDR_MEDIA_PTS, QUAD_MEDIA_TIMESCALE)
+	output\ _pts := CMSampleBufferGetOutputPresentationTimeStamp(sample)
+	dts := CMSampleBufferGetDecodeTimeStamp(sample)
+	fmt.println("quad.mp4 native probe: {}, {} bytes match file offset {}, DTS {}/{}, PTS {}/{}, output PTS {}/{}",
+		label, QUAD_IDR_BYTES, QUAD_IDR_START, dts.value, dts.timescale, pts.value, pts.timescale, output_pts.value, output_pts.timescale)
+	if pts.timescale <= 0 || (CMTimeCompare(pts, kCMTimeZero) != 0 && CMTimeCompare(pts, media_pts) != 0) {
+		fmt.println("quad.mp4 native probe: {}, IDR PTS is neither track zero nor media {}/{} (flags {:x}, epoch {})",
+			label, QUAD_IDR_MEDIA_PTS, QUAD_MEDIA_TIMESCALE, pts.flags, pts.epoch)
+		return true
+	}
+	movie_probe_asset_decode(sample, format, label, x, y)
+	return true
 }
 
 @(private = "file")
