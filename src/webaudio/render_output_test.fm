@@ -1,0 +1,324 @@
+#module webaudio
+
+#import "base:intrinsics"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "wb:media"
+
+// Bound condition waits on a loaded host. No test schedules a device event by time.
+@(private = "file") OUTPUT_WAIT :: 3 * time.Second
+
+@(private = "file")
+Test_Output :: struct {
+	output:       media.Audio_Output,
+	opens:        int, // read after the graph worker joins
+	device_opens: int,
+	stops, destroys:    int,
+	refuse_first_start: bool,
+	refuses\    _start: bool,
+	watch_progress:     bool,
+	never_consumes:     bool,
+	partial_write:      bool,
+	queued:   int,
+	consumed: i64,
+	started:  bool,
+	now:      i64, // atomic test clock
+	mutex:    sync.Mutex,
+	changed:  sync.Cond,
+	watched_open:  int, // published when the clock is read with frames queued
+	played:        bool,
+	write_blocked: bool,
+	rendered:      bool,
+	lost: bool, // atomic request to signal a device failure
+	position_lost: bool, // atomic request to make the position unavailable
+}
+
+@(private = "file")
+open_test_output :: proc(rate: int, silent: bool, data: rawptr) -> ^media.Audio_Output {
+	fake       := (^Test_Output)(data)
+	fake.opens += 1
+	if silent do return media.null_audio_open(rate)
+	fake.device_opens         += 1
+	fake.queued, fake.consumed = 0, 0
+	fake.started       = false
+	fake.refuses_start = fake.refuse_first_start || (fake.device_opens > 1 && !fake.watch_progress)
+	fake.output = {
+		impl = fake,
+		.rate,
+		write = proc(output: ^media.Audio_Output, samples: []f32) -> int {
+			fake   := (^Test_Output)(output.impl)
+			frames := len(samples) / OUTPUT_CHANNELS
+			if fake.started {
+				if !fake.watch_progress || fake.queued > 0 {
+					sync.mutex_lock(&fake.mutex)
+					fake.write_blocked = true
+					sync.cond_signal(&fake.changed)
+					sync.mutex_unlock(&fake.mutex)
+					return 0
+				}
+				if fake.partial_write {
+					// Leave part of a quantum pending when the device stops taking frames.
+					frames /= 2
+				}
+			}
+			fake.queued += frames
+			return frames
+		},
+		room = proc(output: ^media.Audio_Output) -> int {
+			return RENDER_QUANTUM - (^Test_Output)(output.impl).queued
+		},
+		queued = proc(output: ^media.Audio_Output) -> int { return (^Test_Output)(output.impl).queued },
+		position = proc(output: ^media.Audio_Output) -> (i64, i64) {
+			fake := (^Test_Output)(output.impl)
+			if fake.device_opens == 1 && intrinsics.atomic_load(&fake.position_lost) {
+				return media.AUDIO_POSITION_UNAVAILABLE, 0
+			}
+			return fake.consumed, 0
+		},
+		start = proc(output: ^media.Audio_Output) {
+			fake        := (^Test_Output)(output.impl)
+			fake.started = true
+			if !fake.refuses_start && !fake.never_consumes {
+				fake.consumed = i64(fake.queued)
+				fake.queued   = 0
+				sync.mutex_lock(&fake.mutex)
+				fake.played = true
+				sync.cond_signal(&fake.changed)
+				sync.mutex_unlock(&fake.mutex)
+			}
+		},
+		stop     = proc(output: ^media.Audio_Output) { (^Test_Output)(output.impl).stops += 1 },
+		set_gain = proc(_: ^media.Audio_Output, _: f32) {},
+		failed = proc(output: ^media.Audio_Output) -> bool {
+			fake := (^Test_Output)(output.impl)
+			return fake.started && (fake.refuses_start || fake.device_opens == 1 && intrinsics.atomic_load(&fake.lost))
+		},
+		destroy = proc(output: ^media.Audio_Output) { (^Test_Output)(output.impl).destroys += 1 },
+	}
+	return &fake.output
+}
+
+@(private = "file")
+test_output_await :: proc(fake: ^Test_Output, ready: proc(^Test_Output) -> bool) -> bool {
+	deadline := time.monotonic_advance(time.monotonic_now(), OUTPUT_WAIT)
+	sync.mutex_lock(&fake.mutex)
+	defer sync.mutex_unlock(&fake.mutex)
+
+	for !ready(fake) {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do return false
+		_ = sync.cond_wait_with_timeout(&fake.changed, &fake.mutex, remaining)
+	}
+
+	return true
+}
+
+@(private = "file")
+test_render_past :: proc(graph: ^Graph, fake: ^Test_Output, frame: i64) -> bool {
+	{
+		graph_guard(graph)
+		if graph.frame > frame do return true
+		fake.rendered     = false
+		graph.notify_user = fake
+		graph.notify = proc(user: rawptr) {
+			fake := (^Test_Output)(user)
+			sync.mutex_lock(&fake.mutex)
+			fake.rendered = true
+			sync.cond_signal(&fake.changed)
+			sync.mutex_unlock(&fake.mutex)
+		}
+	}
+	defer {
+		graph_guard(graph)
+		graph.notify, graph.notify_user, graph.notified = nil, nil, false
+	}
+	// An unconnected source reports progress even after the output switches to silence.
+	source := node_create(graph, .Constant)
+	// At a quantum boundary the event can arrive before the first frame past it.
+	node_stop(graph, source, f64(frame + 1) / graph.rate)
+	node_start(graph, source, 0, 0, -1)
+	return test_output_await(fake, proc(fake: ^Test_Output) -> bool { return fake.rendered }) &&
+	test_render_frame(graph) > frame
+}
+
+@(private = "file")
+test_render_frame :: proc(graph: ^Graph) -> i64 {
+	graph_guard(graph)
+	return graph.frame
+}
+
+@(test)
+web_audio_start_refusal_uses_clocked_silence_until_resume :: proc(test: ^testing.T) {
+	fake  := Test_Output {refuse_first_start = true}
+	graph := graph_new(RATE, OUTPUT_CHANNELS, false)
+	defer graph_destroy(graph)
+	graph.thread.open, graph.thread.open_data = open_test_output, &fake
+	graph_resume(graph, RENDER_QUANTUM, false)
+	// Pass both the failed device's prefill and the silent output's own prefill.
+	PREFILL_FRAMES :: 2 * RENDER_QUANTUM
+	if !testing.expect(test, test_render_past(graph, &fake, PREFILL_FRAMES), "silence keeps the graph clock running") do return
+	graph_suspend(graph)
+	stopped := test_render_frame(graph)
+	testing.expect_value(test, fake.opens, 1)
+	testing.expect_value(test, graph_state(graph), Graph_State.Suspended)
+
+	graph_resume(graph, RENDER_QUANTUM, true)
+	if !testing.expect(test, test_render_past(graph, &fake, stopped + RENDER_QUANTUM), "explicit silence plays past its prefill") do return
+	graph_suspend(graph)
+	testing.expect_value(test, fake.opens, 2) // One choice per resume, including the explicit silence request.
+	testing.expect_value(test, fake.device_opens, 1)
+}
+
+@(test)
+web_audio_device_loss_retries_once_when_the_replacement_refuses_start :: proc(test: ^testing.T) {
+	fake: Test_Output
+	graph := graph_new(RATE, OUTPUT_CHANNELS, false)
+	defer graph_destroy(graph)
+	graph.thread.open, graph.thread.open_data = open_test_output, &fake
+	graph_resume(graph, RENDER_QUANTUM, false)
+	if !testing.expect(test, test_output_await(&fake, proc(fake: ^Test_Output) -> bool {
+				return fake.write_blocked
+			}), "the first device plays its prefill and stops accepting writes") do return
+
+	intrinsics.atomic_store(&fake.lost, true)
+	// The old device, its replacement and clocked silence can each have a quantum queued.
+	PREFILL_FRAMES :: 3 * RENDER_QUANTUM
+	if !testing.expect(test, test_render_past(graph, &fake, test_render_frame(graph) + PREFILL_FRAMES), "the graph plays past the failed replacement") do return
+	graph_suspend(graph)
+	testing.expect_value(test, fake.opens, 2)
+}
+
+@(test)
+web_audio_device_loss_uses_the_current_profile_choice :: proc(test: ^testing.T) {
+	fake: Test_Output
+	graph := graph_new(RATE, OUTPUT_CHANNELS, false)
+	defer graph_destroy(graph)
+	graph.thread.open, graph.thread.open_data = open_test_output, &fake
+	graph_resume(graph, RENDER_QUANTUM, false)
+	if !testing.expect(test, test_output_await(&fake, proc(fake: ^Test_Output) -> bool {
+				return fake.played
+			}), "the first device consumes queued frames") do return
+
+	graph_set_audio_null(graph, true)
+	intrinsics.atomic_store(&fake.lost, true)
+	if !testing.expect(test, test_render_past(graph, &fake, test_render_frame(graph) + RENDER_QUANTUM), "the graph plays past the silent output's prefill") do return
+	graph_suspend(graph)
+	testing.expect_value(test, fake.opens, 2)
+	testing.expect_value(test, fake.device_opens, 1)
+}
+
+@(test)
+web_audio_stall_deadline_tracks_only_pending_frames :: proc(test: ^testing.T) {
+	progress: media.Audio_Progress
+	// Advance the clock by whole deadlines to make stale state visible on the next sample.
+	tick   := media.AUDIO_STALL_LIMIT
+	played := i64(RENDER_QUANTUM)
+	testing.expect(test, !media.audio_stalled(&progress, true, 0, 0), "the first queue sample starts a deadline")
+	testing.expect(test, !media.audio_stalled(&progress, true, 0, tick - 1), "pending frames get the full grace period")
+	testing.expect(test, !media.audio_stalled(&progress, true, played, tick), "consumption at the deadline resets it")
+	testing.expect(test, !media.audio_stalled(&progress, false, played, 2 * tick), "an empty queue disarms the deadline")
+	testing.expect(test, !media.audio_stalled(&progress, true, played, 3 * tick), "refilling starts a new deadline")
+	testing.expect(test, media.audio_stalled(&progress, true, media.AUDIO_POSITION_UNAVAILABLE, 4 * tick),
+		"a missing measurement cannot extend the deadline")
+	testing.expect_value(test, progress.played, played)
+}
+
+@(private = "file")
+test_output_clock :: proc(data: rawptr) -> i64 {
+	fake := (^Test_Output)(data)
+	now  := intrinsics.atomic_load(&fake.now)
+	sync.mutex_lock(&fake.mutex)
+	if fake.watched_open != fake.device_opens {
+		fake.watched_open = fake.device_opens
+		sync.cond_signal(&fake.changed)
+	}
+	sync.mutex_unlock(&fake.mutex)
+	return now
+}
+
+@(private = "file")
+test_watch_stalling_output :: proc(graph: ^Graph, fake: ^Test_Output) {
+	graph.thread.open, graph.thread.open_data = open_test_output, fake
+	graph.thread.clock = test_output_clock
+	oscillator        := node_create(graph, .Oscillator)
+	connect(graph, oscillator, 0, DESTINATION_ID, 0)
+	node_start(graph, oscillator, 0, 0, -1)
+}
+
+@(test)
+web_audio_silent_stall_before_playback_uses_clocked_silence :: proc(test: ^testing.T) {
+	fake  := Test_Output {watch_progress = true, never_consumes = true}
+	graph := graph_new(RATE, OUTPUT_CHANNELS, false)
+	defer graph_destroy(graph)
+	test_watch_stalling_output(graph, &fake)
+	graph_resume(graph, RENDER_QUANTUM, false)
+	watched :: proc(fake: ^Test_Output) -> bool { return fake.watched_open != 0 }
+	if !testing.expect(test, test_output_await(&fake, watched), "the started output has a full queue") do return
+	testing.expect(test, !graph_audible(graph), "queuing an oscillator without playback does not light the speaker")
+
+	graph_suspend(graph)
+	testing.expect_value(test, fake.opens, 1)
+	testing.expect_value(test, fake.stops, 1)
+	testing.expect_value(test, fake.destroys, 1)
+
+	// Resume long after the previous run's deadline. The new device gets a full grace period.
+	fake.watched_open = 0
+	intrinsics.atomic_store(&fake.now, media.AUDIO_STALL_LIMIT)
+	graph_resume(graph, RENDER_QUANTUM, false)
+	if !testing.expect(test, test_output_await(&fake, watched), "resume watches a fresh output") do return
+	frame := test_render_frame(graph)
+	intrinsics.atomic_store(&fake.now, 2 * media.AUDIO_STALL_LIMIT)
+	if !testing.expect(test, test_render_past(graph, &fake, frame + RENDER_QUANTUM), "silence keeps currentTime advancing past prefill") do return
+	testing.expect(test, !graph_audible(graph), "clocked silence does not light the speaker")
+	graph_close(graph)
+	testing.expect_value(test, fake.opens, 2) // One per resume, with no retry for a device that never played.
+	testing.expect_value(test, fake.stops, 2)
+	testing.expect_value(test, fake.destroys, 2)
+}
+
+@(test)
+web_audio_silent_stall_during_partial_write_retries_once :: proc(test: ^testing.T) {
+	fake  := Test_Output {watch_progress = true, partial_write = true}
+	graph := graph_new(RATE, OUTPUT_CHANNELS, false)
+	defer graph_destroy(graph)
+	test_watch_stalling_output(graph, &fake)
+	graph_resume(graph, RENDER_QUANTUM, false)
+	first_blocked :: proc(fake: ^Test_Output) -> bool { return fake.write_blocked }
+	if !testing.expect(test, test_output_await(&fake, first_blocked), "the first device leaves part of a quantum unwritten") do return
+	testing.expect(test, graph_audible(graph), "the speaker reflects playback before the stall")
+	intrinsics.atomic_store(&fake.now, media.AUDIO_STALL_LIMIT)
+
+	replacement_watched :: proc(fake: ^Test_Output) -> bool {
+		return fake.watched_open == 2 // The initial device and its one replacement.
+	}
+	if !testing.expect(test, test_output_await(&fake, replacement_watched), "the replacement also plays and stalls") do return
+	frame := test_render_frame(graph)
+	intrinsics.atomic_store(&fake.now, 2 * media.AUDIO_STALL_LIMIT)
+	if !testing.expect(test, test_render_past(graph, &fake, frame + RENDER_QUANTUM), "silence keeps currentTime advancing after the retry") do return
+	testing.expect(test, !graph_audible(graph), "the speaker clears after device loss")
+	graph_close(graph)
+	testing.expect_value(test, fake.opens, 2)
+	testing.expect_value(test, fake.stops, 2)
+	testing.expect_value(test, fake.destroys, 2)
+}
+
+@(test)
+web_audio_device_loss_with_unavailable_position_keeps_the_retry :: proc(test: ^testing.T) {
+	fake  := Test_Output {watch_progress = true, partial_write = true}
+	graph := graph_new(RATE, OUTPUT_CHANNELS, false)
+	defer graph_destroy(graph)
+	test_watch_stalling_output(graph, &fake)
+	graph_resume(graph, RENDER_QUANTUM, false)
+	if !testing.expect(test, test_output_await(&fake, proc(fake: ^Test_Output) -> bool {
+				return fake.watched_open == 1
+			}), "the first device played and has pending frames") do return
+	intrinsics.atomic_store(&fake.position_lost, true)
+	intrinsics.atomic_store(&fake.lost, true)
+	if !testing.expect(test, test_output_await(&fake, proc(fake: ^Test_Output) -> bool {
+				return fake.watched_open == 2
+			}), "the replacement is open and consumes frames") do return
+	graph_suspend(graph)
+	testing.expect_value(test, fake.opens, 2)
+	testing.expect_value(test, fake.device_opens, 2)
+}

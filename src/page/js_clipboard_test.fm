@@ -1,6 +1,10 @@
 #module page
 
 #import "std:testing"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:fetch"
+#import "wb:host"
 
 @(test)
 clipboard_policy :: proc(t: ^testing.T) {
@@ -18,4 +22,111 @@ clipboard_policy :: proc(t: ^testing.T) {
 	testing.expect_value(t, clipboard_verdict(true, false, true, true, true), V.Disabled)
 	testing.expect_value(t, clipboard_verdict(false, false, false, true, true), V.Disabled)
 	testing.expect_value(t, clipboard_verdict(false, true, false, false, false), V.Allowed)
+}
+
+@(test)
+clipboard_page_contract_defers_results_and_distinguishes_empty_text :: proc(t: ^testing.T) {
+	pages := test_pages(t)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	settings := settings_default()
+	defer settings_destroy(&settings)
+	scope := base.scope_make("clipboard promise test")
+	defer base.scope_close(scope)
+	loader   := fetch.Loader {loop = &loop}
+	document := page_create(&loop, &loader, &settings, scope, "https://clipboard.invalid/")
+	defer page_close(document)
+	call := Call {page = document}
+	pages.clipboard_embedder.request = proc(_: ^Page, _: u64, write: bool, text: string) -> bool {
+		return !write || text != "refused"
+	}
+
+	read  := api_host_clipboard_read_text(&call)
+	write := api_host_clipboard_write_text(&call, "")
+	testing.expect_value(t, promise_get(document, read).state, Promise_State.Pending)
+	testing.expect_value(t, promise_get(document, write).state, Promise_State.Pending)
+	clipboard_complete(document, read, false, true, "")
+	clipboard_complete(document, write, true, false)
+	testing.expect_value(t, promise_get(document, read).state, Promise_State.Fulfilled)
+	testing.expect_value(t, promise_get(document, read).text, "")
+	testing.expect_value(t, promise_get(document, write).state, Promise_State.Rejected)
+	testing.expect_value(t, promise_get(document, write).value, i64(Api_Error.Not_Allowed))
+	clipboard_complete(document, write, true, true)
+	testing.expect_value(t, promise_get(document, write).state, Promise_State.Rejected)
+
+	refused := api_host_clipboard_write_text(&call, "refused")
+	testing.expect_value(t, promise_get(document, refused).state, Promise_State.Pending)
+	host.loop_drain(&loop)
+	testing.expect_value(t, promise_get(document, refused).state, Promise_State.Rejected)
+
+	pages.webauthn_embedder.window = proc(_: ^Page) -> (rawptr, bool) { return nil, true }
+	denied := api_host_clipboard_read_text(&call)
+	host.loop_drain(&loop)
+	testing.expect_value(t, promise_get(document, denied).state, Promise_State.Rejected)
+	testing.expect_value(t, promise_get(document, denied).value, i64(Api_Error.Not_Allowed))
+
+	pages.clipboard_embedder = {}
+	pages.webauthn_embedder  = {}
+	defer clipboard_shutdown()
+	headless_write := api_host_clipboard_write_text(&call, "private text")
+	headless_read  := api_host_clipboard_read_text(&call)
+	host.loop_drain(&loop)
+	testing.expect_value(t, promise_get(document, headless_write).state, Promise_State.Fulfilled)
+	testing.expect_value(t, promise_get(document, headless_read).text, "private text")
+}
+
+@(test)
+clipboard_javascript_observes_empty_text_and_rejection :: proc(t: ^testing.T) {
+	pages := test_pages(t)
+	if !testing.expect(t, register_imports()) do return
+	defer process_shutdown()
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	settings := settings_default()
+	defer settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("JavaScript clipboard test")
+	defer base.scope_close(scope)
+	loader   := fetch.Loader {loop = &loop}
+	document := page_create(&loop, &loader, &settings, scope, "https://clipboard.invalid/")
+	defer page_close(document)
+	load_html(document, transmute([]u8) string("<body></body>"))
+	pages.clipboard_embedder.request = proc(document: ^Page, promise: u64, write: bool, text: string) -> bool {
+		if write && text != "" do return false
+		post_page_task(document, write ?complete_clipboard_test_write: complete_clipboard_test_read, rawptr(uintptr(promise)))
+		return true
+	}
+	script :: `
+		(async () => {
+			await navigator.clipboard.writeText("");
+			const read = await navigator.clipboard.readText();
+			document.body.setAttribute("data-read", String(read === ""));
+			try {
+				await navigator.clipboard.writeText("refused");
+				document.body.setAttribute("data-refused", "fulfilled");
+			} catch (error) {
+				document.body.setAttribute("data-refused", error.name);
+			}
+		})();
+	`
+	if !testing.expect_value(t, js_run(document, transmute([]u8) string(script), "clipboard.js"), .Ok) do return
+	_, ran_early := dom.get_attribute(document.doc, document.body, "data-read")
+	testing.expect(t, !ran_early)
+	host.loop_drain(&loop)
+	read, _     := dom.get_attribute(document.doc, document.body, "data-read")
+	rejected, _ := dom.get_attribute(document.doc, document.body, "data-refused")
+	testing.expect_value(t, read, "true")
+	testing.expect_value(t, rejected, "NotAllowedError")
+}
+
+@(private = "file")
+complete_clipboard_test_read :: proc(document: ^Page, promise: rawptr) {
+	clipboard_complete(document, u64(uintptr(promise)), false, true)
+}
+
+@(private = "file")
+complete_clipboard_test_write :: proc(document: ^Page, promise: rawptr) {
+	clipboard_complete(document, u64(uintptr(promise)), true, true)
 }

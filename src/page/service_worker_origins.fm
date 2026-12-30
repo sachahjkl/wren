@@ -1,0 +1,170 @@
+#module page
+
+#import "std:collections"
+#import "std:memory"
+#import "std:strings"
+#import "wb:base"
+#import "wb:host"
+
+@(private)
+Sw_Origin :: struct {
+	key:         string,
+	first, last: ^Sw_Registration,
+	pages:       ^Page,
+}
+
+@(private)
+Sw_Origins :: collections.Map(string, ^Sw_Origin)
+
+@(private)
+sw_origin :: proc(key: string) -> ^Sw_Origin {
+	return collections.map_get(&the_pages.sw_registry.origins, key) or_else nil
+}
+
+@(private)
+sw_origin_ensure :: proc(origins: ^Sw_Origins, key: string) -> ^Sw_Origin {
+	if origin := collections.map_get(origins, key) or_else nil; origin != nil { return origin }
+	allocator := base.process_allocator()
+	if origins.entries == nil { origins^ = collections.map_make(string, ^Sw_Origin, 0, allocator) }
+	origin    := memory.new(Sw_Origin, allocator) or { panic("Cannot allocate a service worker origin.") }
+	origin.key = strings.clone(key, allocator) or { panic("Cannot copy a service worker origin key.") }
+	assert(collections.map_set(origins, origin.key, origin) == .None, "Cannot index a service worker origin.")
+	return origin
+}
+
+@(private)
+sw_origins_destroy :: proc(origins: ^Sw_Origins) {
+	for slot in origins.entries {
+		if slot.state != .Occupied do continue
+		origin := slot.value
+
+		for page := origin.pages; page != nil; {
+			next := page.web.sw_next
+			page.web.sw_origin, page.web.sw_registration, page.web.sw_next, page.web.sw_previous = nil, nil, nil, nil
+			page = next
+		}
+
+		memory.free_string(origin.key, base.process_allocator())
+		memory.free_ptr(origin, base.process_allocator())
+	}
+
+	collections.map_destroy(origins)
+}
+
+@(private)
+sw_origin_release :: proc(origin: ^Sw_Origin) {
+	if origin.first != nil || origin.pages != nil do return
+	collections.map_remove(&the_pages.sw_registry.origins, origin.key)
+	memory.free_string(origin.key, base.process_allocator())
+	memory.free_ptr(origin, base.process_allocator())
+}
+
+@(private)
+sw_first_registration :: proc(key: string) -> ^Sw_Registration {
+	origin := sw_origin(key)
+	return origin.first if origin != nil else nil
+}
+
+@(private)
+sw_register_link :: proc(origins: ^Sw_Origins, registration: ^Sw_Registration, slot: int) {
+	origin := sw_origin_ensure(origins, registration.origin)
+	registration.origin_bucket, registration.previous_origin = origin, origin.last
+	if origin.last == nil { origin.first = registration } else { origin.last.next_origin = registration }
+	origin.last = registration
+	registration.registry_slot = slot
+}
+
+@(private)
+sw_register_unlink :: proc(registration: ^Sw_Registration) {
+	registry := &the_pages.sw_registry
+	if storage := registry.storage; storage != nil && storage.site_clear.registration == registration {
+		storage.site_clear.registration = registration.next_origin
+	}
+	origin := registration.origin_bucket
+	if registration.previous_origin == nil { origin.first = registration.next_origin } else { registration.previous_origin.next_origin = registration.next_origin }
+	if registration.next_origin == nil { origin.last = registration.previous_origin } else { registration.next_origin.previous_origin = registration.previous_origin }
+	slot := registration.registry_slot
+	_     = collections.unordered_remove(&registry.regs, slot)
+	if slot < registry.regs.count { registry.regs.data[slot].registry_slot = slot }
+	sw_origin_release(origin)
+}
+
+@(private)
+sw_document_connect :: proc(page: ^Page, replace: bool = false) {
+	state := page.web
+	if !state.live || state.sw_host do return
+	key := storage_origin_key(page)
+	if !replace && state.sw_origin != nil && state.sw_origin.key == key do return
+	sw_document_disconnect(page)
+	if page.env.origin.opaque do return
+	origin := sw_origin_ensure(&the_pages.sw_registry.origins, key)
+	state.sw_origin, state.sw_next = origin, origin.pages
+	if origin.pages != nil { origin.pages.web.sw_previous = page }
+	origin.pages = page
+	if registration := sw_match(page.env.location.href, key, true); registration != nil && state.id > registration.after_page {
+		sw_client_set(page, registration)
+	}
+}
+
+@(private)
+sw_document_disconnect :: proc(page: ^Page) {
+	state  := page.web
+	origin := state.sw_origin
+	if origin == nil do return
+	if storage := the_pages.sw_registry.storage; storage != nil && storage.site_clear.document == page {
+		storage.site_clear.document = state.sw_next
+	}
+	sw_client_set(page, nil)
+	if state.sw_previous == nil { origin.pages = state.sw_next } else { state.sw_previous.web.sw_next = state.sw_next }
+	if state.sw_next != nil { state.sw_next.web.sw_previous = state.sw_previous }
+	state.sw_origin, state.sw_next, state.sw_previous = nil, nil, nil
+	sw_origin_release(origin)
+}
+
+@(private)
+sw_client_set :: proc(page: ^Page, registration: ^Sw_Registration) {
+	state    := page.web
+	previous := state.sw_registration
+	if previous == registration do return
+	state.sw_registration = registration
+	if previous != nil {
+		previous.clients -= 1
+		if !state.frozen { previous.active_clients -= 1 }
+		sw_client_released(previous)
+	}
+	if registration != nil {
+		registration.clients += 1
+		if !state.frozen { registration.active_clients += 1 }
+	}
+}
+
+@(private)
+sw_client_released :: proc(registration: ^Sw_Registration) {
+	if the_pages.sw_registry.loop == nil || registration.settle_timer != base.NIL_HANDLE do return
+	if registration.uninstalling {
+		if registration.clients != 0 do return
+	} else if registration.waiting == nil || registration.active_clients != 0 { return }
+	// A page can close while handling a worker message. Settle after that message returns.
+	registration.settle_timer = host.set_timer(the_pages.sw_registry.loop, 0, 0, proc(user: rawptr) {
+			current := (^Sw_Registration)(user)
+			current.settle_timer = base.NIL_HANDLE
+			if current.uninstalling {
+				if current.clients == 0 { sw_remove(current) }
+			} else {
+				sw_try_activate(current)
+			}
+		}, registration)
+}
+
+@(private)
+SW_REGISTRATION_CHANGED :: 2 // Refresh the existing registration objects in the document.
+
+@(private)
+sw_notify_origin :: proc(key: string) {
+	origin := sw_origin(key)
+	if origin == nil do return
+
+	for page := origin.pages; page != nil; page = page.web.sw_next {
+		if !page.closed { sw_notify_page(page, SW_REGISTRATION_CHANGED, nil) }
+	}
+}

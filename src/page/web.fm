@@ -95,12 +95,13 @@ Web_State :: struct {
 	idle_timer:   base.Handle,
 	window:       u64, // the Window host object, created on first use
 	embedder:     Embedder,
-	own_session:  Session_History,
-	session:      ^Session_History,
-	history_state:     string, // history.state of the current entry (owned)
-	has\   _state:     bool,
-	nav_pending:       ^Nav_Pending, // the navigation whose navigate event is being fired (navigation.odin)
-	traverse_queued:   u64, // the key navigation.traverseTo() asked for during a traversal's navigate event: after it (0: none)
+	storage_areas:   [2]^Storage_Area,
+	own_session:     Session_History,
+	session:         ^Session_History,
+	history_state:   string, // history.state of the current entry (owned)
+	has\   _state:   bool,
+	nav_pending:     ^Nav_Pending, // the navigation whose navigate event is being fired (navigation.odin)
+	traverse_queued: u64, // the key navigation.traverseTo() asked for during a traversal's navigate event: after it (0: none)
 	nav_scrolled_from: [2]f64, // CSS px: the document's scroll position when an intercepted traversal fired (history_scroll.odin)
 	unloading:         int, // beforeunload, pagehide or unload is running (HTML "unload counter")
 	left:        bool, // the tab has gone on without it while it runs on behind a held frame: the session is the next document's (page_set_left)
@@ -112,6 +113,10 @@ Web_State :: struct {
 	frozen:        bool, // in the back/forward cache: no task, timer or idle callback runs (bfcache.odin)
 	frozen_timers: collections.Array(base.Handle), // timers that came due while frozen, run when thawed
 	frozen_tasks:  collections.Array(rawptr), // ^Page_Task posted while frozen, run when thawed
+	sw_host:       bool,
+	sw_origin:     ^Sw_Origin,
+	sw_next, sw_previous: ^Page,
+	sw_registration:      ^Sw_Registration,
 	idb:       ^Idb_Page, // IndexedDB: the page's client of the profile's manager (idb_host.odin), nil until used
 	scheduler: ^Scheduler, // Prioritized Task Scheduling (bindings_scheduler.odin), nil until used
 	locks:     ^Lock_Client, // Web Locks held/pending by this realm (bindings_locks.odin), nil until used
@@ -215,6 +220,7 @@ page_id :: proc(p: ^Page) -> u64 { return p.web.id if p.web != nil else 0 }
 // the tab's session history becomes this document's, and its saved state (history.state) is restored.
 set_embedder :: proc(p: ^Page, e: Embedder) {
 	w := p.web
+	previous_storage := w.embedder.storage
 	memory.free_string(w.embedder.tab_key, context.allocator)
 	w.embedder         = e
 	w.embedder.tab_key = clone_heap(e.tab_key)
@@ -227,9 +233,8 @@ set_embedder :: proc(p: ^Page, e: Embedder) {
 			if cur.has_state { set_history_state(p, cur.state, true) }
 		}
 	}
-	if e.storage != nil && p.settings.web.storage_local && !p.env.origin.opaque {
-		storage_prefetch(e.storage, url.origin_serialize(p.env.origin, context.temp_allocator))
-	}
+	storage_page_connect(p, previous_storage)
+	sw_document_connect(p)
 }
 
 // Same as set_embedder's navigate field, for embedders that only need navigation.

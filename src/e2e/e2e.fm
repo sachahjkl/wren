@@ -330,7 +330,7 @@ stop_test :: proc(t: ^testing.T, message: string, loc: Source_Place) -> ! {
 	log.error(message)
 	testing.fail(t, loc)
 	_ = os.write_standard_error(fmt.temp("FAIL: {} ({}:{})\n", message, loc.file, loc.line))
-	os.exit(1)
+	exit_with_program_groups()
 }
 
 // An action failed: the test ends here, and says what to read.
@@ -1159,7 +1159,12 @@ stats_all :: proc(s: ^Session, loc := #caller_location) -> Stats {
 	back   := s.test.temp_allocator
 	context = s.ctx
 	enter(s, loc)
-	return browser.control_stats_all(s.app, back)
+	stats: Stats
+	outcome := browser.Control_Outcome {stats = &stats, stats_allocator = back}
+	defer browser.control_outcome_free(&outcome)
+	call := browser.control_call(&outcome)
+	answer(s, &outcome, browser.control_stats_read(s.app, &call), "stats_all", loc)
+	return stats
 }
 
 // What the frames' numbers count from now on.

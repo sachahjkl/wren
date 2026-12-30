@@ -1,0 +1,265 @@
+#module browser
+
+#import "std:memory"
+#import "std:testing"
+#import "trame:platform"
+#import "trame:ui"
+
+@(test)
+wren_detached_view_menu_revalidates_activations :: proc(t: ^testing.T) {
+	OWNER :: 17
+	OTHER_OWNER :: 18
+	FIRST\  _PUBLICATION :: 1
+	SECOND\ _PUBLICATION :: 2
+	SETTINGS :: u64(0)
+	NEW_WINDOW :: u64(1)
+	TAB :: 3
+	DOCUMENT :: 5
+	NEW_DOCUMENT :: 6
+	target := Browser_Menu_Target {tab = TAB, document = DOCUMENT}
+	menu := Detached_Menu_State {
+		installed = true, revision = FIRST_PUBLICATION, .target,
+		items = [2]platform.Menu_Command {{title = "Settings"}, {title = "New window"}},
+	}
+	settings_buffer, window_buffer: [MENU_TOKEN_BYTES]u8
+	settings, settings_ok := browser_menu_token(settings_buffer, OWNER, FIRST_PUBLICATION, SETTINGS)
+	new_window, window_ok := browser_menu_token(window_buffer, OWNER, FIRST_PUBLICATION, NEW_WINDOW)
+	if !testing.expect(t, settings_ok && window_ok) do return
+	testing.expect_value(t, view_window_menu_command(&menu, OWNER, target, settings), "browser.settings")
+	testing.expect_value(t, view_window_menu_command(&menu, OWNER, target, new_window), "window.new")
+	testing.expect_value(t, view_window_menu_command(&menu, OWNER, target, "paste"), "")
+	testing.expect_value(t, view_window_menu_command(&menu, OTHER_OWNER, target, settings), "")
+
+	target.document = NEW_DOCUMENT
+	testing.expect_value(t, view_window_menu_command(&menu, OWNER, target, settings), "")
+	target.document = DOCUMENT
+	target.tab     += 1
+	testing.expect_value(t, view_window_menu_command(&menu, OWNER, target, settings), "")
+	target.tab = TAB
+	target.command_keys += 1
+	testing.expect_value(t, view_window_menu_command(&menu, OWNER, target, settings), "")
+	target.command_keys = menu.target.command_keys
+	menu.invalidated    = true
+	testing.expect_value(t, view_window_menu_command(&menu, OWNER, target, settings), "")
+	menu.invalidated = false
+	menu.items[SETTINGS].disabled = true
+	testing.expect_value(t, view_window_menu_command(&menu, OWNER, target, settings), "")
+	menu.items[SETTINGS].disabled = false
+	menu.revision = SECOND_PUBLICATION
+	testing.expect_value(t, view_window_menu_command(&menu, OWNER, target, settings), "")
+
+	menu.revision  = FIRST_PUBLICATION
+	menu.installed = false
+	testing.expect_value(t, view_window_menu_command(&menu, OWNER, target, settings), "")
+}
+
+#if #config(TRAME_DARWIN_DESKTOP_TEST, false) {
+	@(private = "file")
+	DETACHED_TEST_PUBLICATION :: u64(1)
+	@(private = "file")
+	DETACHED_TEST_SETTINGS :: u64(0)
+	@(private = "file")
+	DETACHED_TEST_NEW_WINDOW :: u64(1)
+
+	@(private = "file")
+	detached_menu_fixture :: proc(t: ^testing.T, trace: ^Detached_View_Trace) -> (app: ^App, owner: ^Browser_Window, view: ^View_Window, tab: ^Tab) {
+		app, owner, view = detached_view_fixture(t, trace, console_menu = true)
+		if view == nil do return
+		app.loader.profile = &app.profile
+		tab = tab_new(app)
+		view_windows_after(app, owner, false)
+		// A visible native target can still have no drawable surface. Keep this one offscreen.
+		view.shown, view.win.visible, view.win.size = true, true, {}
+		return
+	}
+
+	@(private = "file")
+	detached_menu_publish_fixture :: proc(app: ^App, owner: ^Browser_Window, view: ^View_Window, tab: ^Tab) {
+		view.menu.target, view.menu.items       = view_window_menu_model(app, owner, view, tab)
+		view.menu.installed, view.menu.revision = true, DETACHED_TEST_PUBLICATION
+	}
+
+	@(private = "file")
+	detached_menu_enqueue :: proc(t: ^testing.T, view: ^View_Window, command_index: u64, event_index: int) -> bool {
+		return menu_test_enqueue_token(t, view.win, view.owner, DETACHED_TEST_PUBLICATION, command_index, event_index)
+	}
+
+	@(private = "file")
+	detached_menu_check_next_poll :: proc(t: ^testing.T, view: ^View_Window) {
+		// Any poll during the preceding commands consumes the marker before this test can read it.
+		events := platform.poll_events(view.win, false)
+		if !testing.expect_value(t, len(events), 1) do return
+		testing.expect(t, events[0].kind == .Text && events[0].text == 'x')
+	}
+
+	@(private = "file")
+	detached_menu_enter_and_settings :: proc(t: ^testing.T, enter_first: bool) {
+		ENTER_EVENT_COUNT :: 2 // The native key sends a press and a release.
+		trace := Detached_View_Trace {observe_commit = true}
+		defer ui.line_edit_destroy(&trace.field)
+		app, owner, view, tab := detached_menu_fixture(t, &trace)
+		if view == nil do return
+		ui.line_edit_set(&trace.field, "console input")
+		detached_menu_publish_fixture(app, owner, view, tab)
+		platform.inject_event(view.win, {kind = .Key_Press, key = .Return})
+		platform.inject_event(view.win, {kind = .Key_Release, key = .Return})
+		if !detached_menu_enqueue(t, view, DETACHED_TEST_SETTINGS, enter_first ?ENTER_EVENT_COUNT: 0) do return
+
+		before := trace.builds
+		view_windows_after(app, owner, false)
+		testing.expect_value(t, trace.builds, before + 1)
+		testing.expect_value(t, trace.commits, 1)
+		testing.expect_value(t, trace.commit_kind, enter_first ?Tab_Kind.Web: Tab_Kind.Settings)
+		if enter_first {
+			testing.expect_value(t, tab.kind, .Web)
+			testing.expect(t, view_window_has_batch(view) && view_windows_busy(app), "An activation at the end keeps the batch due")
+			testing.expect_value(t, platform.next_menu_index(view.win), ENTER_EVENT_COUNT)
+			view_windows_after(app, owner, false)
+			testing.expect(t, trace.builds <= before + 2)
+		}
+		testing.expect_value(t, tab.kind, .Settings)
+		testing.expect(t, !view_window_has_batch(view))
+		testing.expect(t, platform.next_menu_index(view.win) < 0)
+
+		view_windows_after(app, owner, true)
+		testing.expect_value(t, trace.commits, 1)
+	}
+
+	@(test)
+	wren_detached_view_enter_before_settings :: proc(t: ^testing.T) {
+		detached_menu_enter_and_settings(t, true)
+	}
+
+	@(test)
+	wren_detached_view_enter_after_settings :: proc(t: ^testing.T) {
+		detached_menu_enter_and_settings(t, false)
+	}
+
+	@(test)
+	wren_detached_view_equal_indices_preserve_order :: proc(t: ^testing.T) {
+		AFTER_PASTE :: 1 // The first poll returns exactly one clipboard reply.
+		FIRST\ _RESULT :: u64(1)
+		ORDERED_RESULT :: u64(2)
+		trace := Detached_View_Trace {copy_and_paste = true}
+		app, owner, view, tab := detached_menu_fixture(t, &trace)
+		if view == nil do return
+		command(app, "browser.settings").run = proc(_: ^App, tab: ^Tab, _: ^Command) { tab.console_added = FIRST_RESULT }
+		command(app, "window.new").run       = proc(_: ^App, tab: ^Tab, _: ^Command) { tab.console_added += 1 }
+		detached_menu_publish_fixture(app, owner, view, tab)
+		if !testing.expect(t, trace.asked && trace.replies == 0) do return
+		if !detached_menu_enqueue(t, view, DETACHED_TEST_SETTINGS, AFTER_PASTE) ||
+		!detached_menu_enqueue(t, view, DETACHED_TEST_NEW_WINDOW, AFTER_PASTE) do return
+
+		before := trace.builds
+		view_windows_after(app, owner, false)
+		testing.expect_value(t, trace.builds, before + 1)
+		testing.expect_value(t, trace.replies, 1)
+		testing.expect_value(t, trace.text, "copied from detached view")
+		testing.expect_value(t, tab.console_added, u64(0))
+		testing.expect(t, view_window_has_batch(view) && view_windows_busy(app))
+		platform.inject_event(view.win, {kind = .Text, text = 'x'})
+
+		owner.native_frame = true
+		view_windows_after(app, owner, false)
+		owner.native_frame = false
+		testing.expect_value(t, trace.builds, before + 1)
+		testing.expect_value(t, tab.console_added, u64(0))
+		testing.expect_value(t, platform.next_menu_index(view.win), AFTER_PASTE)
+
+		empty_arena := memory.arena_make(nil)
+		push_context (temp_allocator = memory.fixed_arena_allocator(&empty_arena)) {
+			_, ready := view_window_menu_input(app, owner, view, nil)
+			testing.expect(t, !ready && view_window_has_batch(view), "A failed token copy keeps the cursor at the final index")
+		}
+		testing.expect_value(t, platform.next_menu_index(view.win), AFTER_PASTE)
+
+		view_windows_after(app, owner, false)
+		testing.expect_value(t, trace.builds, before + 1)
+		testing.expect_value(t, tab.console_added, FIRST_RESULT)
+		testing.expect(t, view_window_has_batch(view) && view_windows_busy(app))
+		testing.expect_value(t, platform.next_menu_index(view.win), AFTER_PASTE)
+
+		view_windows_after(app, owner, false)
+		testing.expect(t, trace.builds <= before + 2)
+		testing.expect_value(t, tab.console_added, ORDERED_RESULT)
+		testing.expect(t, !view_window_has_batch(view))
+		detached_menu_check_next_poll(t, view)
+		view_windows_after(app, owner, true)
+		testing.expect_value(t, trace.replies, 1)
+		testing.expect_value(t, tab.console_added, ORDERED_RESULT)
+	}
+
+	@(test)
+	wren_detached_view_navigation_invalidates_equal_index_activation :: proc(t: ^testing.T) {
+		trace := Detached_View_Trace {copy_and_paste = true}
+		app, owner, view, tab := detached_menu_fixture(t, &trace)
+		if view == nil do return
+		command(app, "window.new").run = proc(_: ^App, tab: ^Tab, _: ^Command) { tab.console_added += 1 }
+		detached_menu_publish_fixture(app, owner, view, tab)
+		if !detached_menu_enqueue(t, view, DETACHED_TEST_SETTINGS, 0) ||
+		!detached_menu_enqueue(t, view, DETACHED_TEST_NEW_WINDOW, 0) do return
+
+		view_windows_after(app, owner, false)
+		testing.expect_value(t, tab.kind, .Settings)
+		testing.expect(t, view.menu.invalidated && view_window_has_batch(view))
+		testing.expect_value(t, trace.replies, 0)
+		platform.inject_event(view.win, {kind = .Text, text = 'x'})
+		view_windows_after(app, owner, false)
+		testing.expect_value(t, trace.replies, 1)
+		testing.expect_value(t, trace.text, "copied from detached view")
+		testing.expect_value(t, tab.console_added, u64(0))
+		testing.expect(t, !view_window_has_batch(view))
+		detached_menu_check_next_poll(t, view)
+		view_windows_after(app, owner, true)
+		testing.expect_value(t, trace.replies, 1)
+	}
+
+	@(test)
+	wren_detached_view_close_after_activation_drops_unread_input :: proc(t: ^testing.T) {
+		trace := Detached_View_Trace {copy_and_paste = true}
+		app, owner, view, tab := detached_menu_fixture(t, &trace)
+		if view == nil do return
+		command(app, "browser.settings").run = proc(app: ^App, _: ^Tab, _: ^Command) {
+			platform.darwin_request_close(app.view_windows.data[0].win)
+		}
+		command(app, "window.new").run = proc(_: ^App, tab: ^Tab, _: ^Command) { tab.console_added += 1 }
+		detached_menu_publish_fixture(app, owner, view, tab)
+		if !testing.expect(t, trace.asked && trace.replies == 0) do return
+		if !detached_menu_enqueue(t, view, DETACHED_TEST_SETTINGS, 0) ||
+		!detached_menu_enqueue(t, view, DETACHED_TEST_NEW_WINDOW, 0) do return
+
+		before := trace.builds
+		view_windows_after(app, owner, false)
+		testing.expect(t, view.closing && platform.is_closed(view.win) && !view_window_has_batch(view))
+		testing.expect_value(t, trace.builds, before)
+		testing.expect_value(t, trace.replies, 0)
+		testing.expect_value(t, tab.console_added, u64(0))
+		testing.expect(t, view_windows_busy(app))
+		view_windows_after(app, owner, false)
+		testing.expect_value(t, app.view_windows.count, 0)
+		testing.expect_value(t, tab.console_added, u64(0))
+	}
+
+	@(test)
+	wren_detached_view_reattach_cancels_the_borrowed_batch :: proc(t: ^testing.T) {
+		trace := Detached_View_Trace {copy_and_paste = true}
+		app, owner, view, tab := detached_menu_fixture(t, &trace)
+		if view == nil do return
+		command(app, "browser.settings").run = proc(app: ^App, _: ^Tab, _: ^Command) {
+			ui.view_window_close_asked(&app.view_windows.data[0].state)
+		}
+		command(app, "window.new").run = proc(_: ^App, tab: ^Tab, _: ^Command) { tab.console_added += 1 }
+		detached_menu_publish_fixture(app, owner, view, tab)
+		if !detached_menu_enqueue(t, view, DETACHED_TEST_SETTINGS, 0) ||
+		!detached_menu_enqueue(t, view, DETACHED_TEST_NEW_WINDOW, 0) do return
+
+		before := trace.builds
+		view_windows_after(app, owner, false)
+		testing.expect(t, !view_window_has_batch(view) && platform.next_menu_index(view.win) < 0)
+		testing.expect_value(t, trace.builds, before)
+		testing.expect_value(t, trace.replies, 0)
+		testing.expect_value(t, tab.console_added, u64(0))
+		view_windows_after(app, owner, false)
+		testing.expect_value(t, app.view_windows.count, 0)
+	}
+}

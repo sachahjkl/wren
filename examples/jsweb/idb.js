@@ -419,6 +419,24 @@ test("createIndex on existing records, rename, delete", async () => {
   eq(again.version, 1, "back at version 1");
   eq(again.transaction("s").objectStore("s").indexNames.length, 0, "without the index");
   again.close();
+
+  const duplicate = indexedDB.open(fresh(), 1);
+  let requestError;
+  duplicate.onupgradeneeded = () => {
+    const store = duplicate.result.createObjectStore("s");
+    store.add("first", "k");
+    const add = store.add("second", "k");
+    add.onerror = () => { requestError = add.error.name; };
+  };
+  const duplicateResult = await new Promise((resolve) => {
+    duplicate.onsuccess = () => resolve("success");
+    duplicate.onerror = (event) => {
+      event.preventDefault();
+      resolve(duplicate.error.name);
+    };
+  });
+  eq(requestError, "ConstraintError", "the add request reports its constraint failure");
+  eq(duplicateResult, "AbortError", "the open request reports the aborted upgrade");
 });
 
 test("key ranges", async () => {

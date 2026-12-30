@@ -1,7 +1,10 @@
 #module host
 
 #import "std:os"
+#import "std:memory"
 #import "std:strings"
+#import "std:sync"
+time :: #import "std:temporal"
 #import "std:testing"
 #import "wb:base"
 
@@ -63,4 +66,118 @@ profile_write_without_a_writer :: proc(t: ^testing.T) {
 	w: File_Writer
 	profile_remove(&w, path)
 	testing.expect_value(t, read_text(path), "(absent)")
+}
+
+@(private = "file")
+Profile_Test_Preparation :: struct { calls, owner: int, ran_on_owner: bool }
+
+@(private = "file")
+Profile_Test_Update :: struct { link: Profile_Update, state: ^Profile_Test_Preparation, text: string }
+
+@(private = "file")
+profile_test_update :: proc(f: ^Profile_File, state: ^Profile_Test_Preparation, text: string) {
+	allocator := base.process_allocator()
+	update    := (memory.new(Profile_Test_Update, allocator) or_else nil)
+	update^    = {link = {data = update}, .state, text = (strings.clone(text, allocator) or_else "")}
+	profile_update_submit(f, &update.link, &update.link)
+}
+
+@(private = "file")
+profile_test_prepare :: proc(_: string, previous: string, updates: ^Profile_Update) -> (string, bool) {
+	text        := strings.builder_make(0, context.temp_allocator)
+	_, _         = strings.builder_write_string(&text, previous)
+	state       := (^Profile_Test_Update)(updates.data).state
+	state.calls += 1
+	state.ran_on_owner = state.ran_on_owner || sync.current_thread_id() == state.owner
+
+	for link := updates; link != nil; link = link.next {
+		_, _ = strings.builder_write_string(&text, (^Profile_Test_Update)(link.data).text)
+	}
+
+	saved := strings.clone(strings.to_string(&text), base.process_allocator()) or { return "", false }
+	return saved, true
+}
+
+@(private = "file")
+profile_test_release :: proc(updates: ^Profile_Update) {
+	allocator := base.process_allocator()
+
+	for link := updates; link != nil; {
+		update := (^Profile_Test_Update)(link.data)
+		link    = link.next
+		memory.free_string(update.text, allocator)
+		memory.free_ptr(update, allocator)
+	}
+}
+
+@(test)
+profile_update_retries_prepared_bytes_with_new_changes :: proc(t: ^testing.T) {
+	defer testing.expect_value(t, base.mem_report("profile update retry"), 0)
+	dir := test_dir()
+	defer base.remove_tree(dir)
+	loop: Loop
+	loop_init(&loop)
+	defer loop_destroy(&loop)
+	clock: Virtual_Clock
+	clock_virtual(&loop, &clock)
+	pool: Blocking_Pool
+	blocking_init(&pool, &loop, 1)
+	defer blocking_destroy(&pool)
+	writer: File_Writer
+	file_writer_init(&writer, &loop, &pool)
+	defer file_writer_destroy(&writer)
+	state := Profile_Test_Preparation {owner = sync.current_thread_id()}
+	path  := (strings.concatenate([]string {dir, "/blocked"}, context.temp_allocator) or_else "")
+	if !testing.expect(t, os.make_directory_all(path) == .None) do return
+	f := profile_update_file(&writer, path, profile_test_prepare, profile_test_release)
+	profile_test_update(f, &state, "one")
+	blocking_settle(&pool)
+	testing.expect_value(t, f.health.failures, 1)
+	testing.expect_value(t, state.calls, 1)
+	profile_test_update(f, &state, "two")
+	profile_test_update(f, &state, "three")
+	testing.expect_value(t, state.calls, 1)
+	base.remove_tree(path)
+	clock_advance(&loop, FILE_RETRY_FIRST_MS * time.Millisecond)
+	blocking_settle(&pool)
+	testing.expect_value(t, read_text(path), "onetwothree")
+	testing.expect_value(t, state.calls, 2)
+	testing.expect(t, !state.ran_on_owner)
+	testing.expect(t, !profile_pending(&writer, path))
+}
+
+@(test)
+profile_update_refusal_and_closing_retain_owned_input :: proc(t: ^testing.T) {
+	defer testing.expect_value(t, base.mem_report("profile update refusal"), 0)
+	dir := test_dir()
+	defer base.remove_tree(dir)
+	loop: Loop
+	loop_init(&loop)
+	defer loop_destroy(&loop)
+	pool: Blocking_Pool
+	blocking_init(&pool, &loop, 1)
+	// Refuse admission even though the writer sees a running pool.
+	pool.loop = nil
+	writer: File_Writer
+	file_writer_init(&writer, &loop, &pool)
+	defer file_writer_destroy(&writer)
+	state  := Profile_Test_Preparation {owner = sync.current_thread_id()}
+	path   := (strings.concatenate([]string {dir, "/late"}, context.temp_allocator) or_else "")
+	f      := profile_update_file(&writer, path, profile_test_prepare, profile_test_release)
+	source := [3]byte {'o', 'n', 'e'}
+	profile_test_update(f, &state, string(source[:]))
+	pool.loop = &loop
+	blocking_destroy(&pool)
+	source[0] = 'x'
+	testing.expect(t, profile_pending(&writer, path))
+	testing.expect_value(t, state.calls, 0)
+	file_writer_flush(&writer)
+	testing.expect_value(t, read_text(path), "one")
+	profile_test_update(f, &state, "two")
+	testing.expect_value(t, state.calls, 1)
+	testing.expect_value(t, read_text(path), "one")
+	file_writer_flush(&writer)
+	testing.expect_value(t, read_text(path), "two")
+	testing.expect_value(t, state.calls, 2)
+	testing.expect(t, !state.ran_on_owner)
 }

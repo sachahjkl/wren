@@ -1,5 +1,6 @@
 #module page
 
+#import "base:target"
 #import "std:testing"
 time :: #import "std:temporal"
 #import "wb:host"
@@ -8,6 +9,7 @@ time :: #import "std:temporal"
 
 // What a test's pages share (Pages), bound to the test's thread, let go of with the test.
 test_pages :: proc(t: ^testing.T) -> ^Pages {
+	#if target.OS == .Darwin { host.main_stack_ensure() }
 	js_code_from_env()
 	s := (memory.new(Pages, context.allocator) or_else nil)
 	bind(s)

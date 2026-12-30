@@ -13,7 +13,7 @@
 // its metadata. A shown image is replaced by a fresh one, so the window always holds that many unseen paintings; the
 // last browser.newtab.art.window picks are remembered so the same painting does not come back at once. The downloader is
 // courteous: one request at a time per host, an honest User-Agent (Wren/<version>), exponential backoff on 429 / 403 /
-// network error, and it validates every answer (image MIME, a size cap, a decode with the shared decoder, a sane aspect
+// network error, and it validates every answer (image MIME, a size cap, a decode, a sane aspect
 // ratio and a minimum width for full-screen use) before keeping it. What it keeps is sized for a screen, not for print: the
 // decoder reduces the painting to browser.newtab.art.short_side_px and a worker encodes it as JPEG, so showing one costs a
 // small read and a decode at its size, in the page's own loader (newtab_art_page.odin); the 8 MB a museum serves cost that
@@ -53,8 +53,6 @@ config :: #import "trame:config"
 ART_CACHE_FORMAT :: 1
 // A painting that needed no reduction and is at most this large is kept as it came: encoding it again would lose more than it saves.
 ART_KEEP_AS_IS_BYTES :: 1 << 20
-// Behind every image of a page: this work has no one waiting.
-ART_DECODE_PRIORITY :: -1
 
 ////////////////////////////////
 // Preferences
@@ -168,13 +166,27 @@ Art_Phase :: enum u8 {
 	Idle, // not started, or stopped after inactivity
 	Listing, // fetching a source's listing
 	Downloading, // fetching one image
-	Validating, // decoding an image on the decoder threads
+	Validating, // decoding an image on a blocking worker
 	Encoding, // a worker encodes and writes it (art_encode_work)
 	Waiting, // backing off, or window full: a timer will wake it
 }
 
 // The first look at the folder, once a session (art_scan): nothing is written there until it has ended.
 Art_Scan :: enum u8 { Not_Yet, Running, Done }
+
+@(private = "file")
+Art_Clear_State :: enum u8 { None, Pending, Running }
+
+@(private = "file")
+Art_Clear :: struct {
+	allocator:      Allocator,
+	directory:      string,
+	writer:         ^host.File_Writer,
+	ready, scanned: collections.Array(^Art_Item),
+	recent:         collections.Array(string),
+	candidates:     collections.Array(Art_Candidate),
+	current, retired: ^Art_Item,
+}
 
 Art :: struct {
 	app: ^App,
@@ -187,27 +199,29 @@ Art :: struct {
 	warm_timer:    base.Handle, // the first fetch after the start, when the option is on (ART_WARMUP_MS)
 	stop_timer:    base.Handle, // the inactivity deadline
 
-	ready:   collections.Array(^Art_Item), // paintings downloaded and validated, newest last
-	recent:  collections.Array(string), // ids shown lately, oldest first (at most `window`): no immediate repeat
-	current: ^Art_Item, // what the last art new tab chose (shown): replaced once consumed
-	retired: ^Art_Item, // the one before it: its page may still be reading the file, which goes at the next pick
-	scan:    Art_Scan,
-	jobs:    int, // on the workers: art_destroy waits for them
-	gen:     u32, // what a worker was given under another one is dropped when it comes back (art_cancel_io)
+	ready:       collections.Array(^Art_Item), // paintings downloaded and validated, newest last
+	recent:      collections.Array(string), // ids shown lately, oldest first (at most `window`): no immediate repeat
+	current:     ^Art_Item, // what the last art new tab chose (shown): replaced once consumed
+	retired:     ^Art_Item, // the one before it: its page may still be reading the file, which goes at the next pick
+	scan:        Art_Scan,
+	jobs:        int, // blocking work in flight
+	generation:  u64, // late validation and encoding results cannot publish to another generation
+	clear_state: Art_Clear_State,
+	clear:       Art_Clear,
+	work_retry:  base.Handle,
 
 	// the listing in hand: candidate image descriptors not yet downloaded
 	candidates: collections.Array(Art_Candidate),
 	cand_src:   int, // which source index the candidates came from (round-robins the sources)
 
 	// the download in flight
-	task:      base.Handle,
-	dl:        Art_Candidate, // the candidate being downloaded (owned copy)
-	dl_active: bool,
+	task: base.Handle,
+	dl:   Art_Candidate, // the candidate being downloaded (owned copy)
+	download_job: ^Art_Encode_Job,
 
 	// validation
-	port: images.Port_Id,
-	job:  images.Job_Id,
-	blob: ^images.Blob,
+	validating: bool,
+	rejected:   ^Art_Encode_Job,
 
 	// courtesy
 	fails:      int, // consecutive failures (backoff)
@@ -277,18 +291,22 @@ art_warm_up :: proc(app: ^App) {
 }
 
 art_destroy :: proc(app: ^App) {
-	art_cancel_io()
+	art_cancel_io(app)
 	app.art.started = false // (what comes back from a worker starts nothing)
+	if app.art.current != nil && !art_in_ready(app.art.current) { art_drop(app.art.current) }
+	if app.art.retired != nil { art_drop(app.art.retired) }
 
-	for app.art.jobs > 0 { host.blocking_settle(&app.blocking) }
+	for app.art.jobs > 0 || app.art.validating { host.blocking_settle(&app.blocking) }
 
+	if app.art.work_retry != base.NIL_HANDLE { host.clear_timer(&app.loop, app.art.work_retry) }
+	art_clear_release(&app.art.clear)
+	if job := app.art.rejected; job != nil {
+		art_job_release(job)
+		memory.free(job, job.alloc)
+	}
 	if app.art.stop_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.art.stop_timer) }
 	if app.art.warm_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.art.warm_timer) }
 	if app.art.wait_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.art.wait_timer) }
-	if app.art.port != 0 { images.port_close(app.art.port) }
-	// `current`, if it was consumed, is no longer in `ready`: it was shown, so it leaves the disk too. If it is still in `ready` it is freed with it.
-	if app.art.current != nil && !art_in_ready(app.art.current) { art_drop(app.art.current) }
-	if app.art.retired != nil { art_drop(app.art.retired) }
 
 	for it in collections.to_slice(&app.art.ready) { art_item_destroy(it); memory.free(it, context.allocator) }
 
@@ -308,12 +326,18 @@ art_destroy :: proc(app: ^App) {
 }
 
 @(private = "file")
-art_cancel_io :: proc() {
-	the_app.art.gen += 1
-	if the_app.art.task != base.NIL_HANDLE { fetch.cancel(&the_app.art.app.loader, the_app.art.task); the_app.art.task = base.NIL_HANDLE }
-	the_app.art.dl_active = false
-	if the_app.art.job != 0 { images.job_cancel(the_app.art.job); the_app.art.job = 0 }
-	if the_app.art.blob != nil { images.blob_release(the_app.art.blob); the_app.art.blob = nil }
+art_cancel_io :: proc(app: ^App) {
+	art := &app.art
+	art.generation += 1
+	art.phase       = .Idle
+	if art.task != base.NIL_HANDLE { fetch.cancel(&app.loader, art.task); art.task = base.NIL_HANDLE }
+	if art.wait_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, art.wait_timer); art.wait_timer = base.NIL_HANDLE }
+	if job := art.download_job; job != nil {
+		memory.free(job, job.alloc)
+		art.download_job = nil
+	}
+	art_candidate_destroy(&art.dl)
+	// Validation retains its input until delivery. Only the generation changes here.
 }
 
 ////////////////////////////////
@@ -344,12 +368,15 @@ art_schedule_stop :: proc() {
 		}, app)
 }
 
-@(private = "file")
+@(private)
 art_stop :: proc() {
-	art_cancel_io()
-	if the_app.art.wait_timer != base.NIL_HANDLE { host.clear_timer(&the_app.art.app.loop, the_app.art.wait_timer); the_app.art.wait_timer = base.NIL_HANDLE }
-	the_app.art.started = false
-	the_app.art.phase   = .Idle
+	app := the_app
+	art_cancel_io(app)
+	app.art.started = false
+	if app.art.stop_timer != base.NIL_HANDLE {
+		host.clear_timer(&app.loop, app.art.stop_timer)
+		app.art.stop_timer = base.NIL_HANDLE
+	}
 }
 
 ////////////////////////////////
@@ -360,13 +387,18 @@ art_stop :: proc() {
 
 @(private = "file")
 art_pump :: proc() {
-	app := the_app.art.app
-	if !app.art.started || !app.art.cfg.enabled do return
-	if app.art.scan == .Running do return // (art_scan_done pumps)
+	app := the_app
+	if app == nil || !app.art.started || !app.art.cfg.enabled do return
+	if app.art.clear_state != .None || app.art.jobs != 0 || app.art.validating || app.art.rejected != nil do return
 	if app.art.phase == .Listing || app.art.phase == .Downloading || app.art.phase == .Validating || app.art.phase == .Encoding { return } // a request is in flight
+	if app.art.scan == .Not_Yet {
+		art_scan(app)
+		return
+	}
 	if app.loader.hold { art_wait(app.art.cfg.backoff_base_ms); return } // held offline: try again shortly, make no request
 
 	art_purge_over_cap()
+	if app.art.jobs != 0 do return
 
 	// the window is full: nothing to do until a painting is consumed (a shown new tab calls art_consume, which pumps again)
 	if app.art.ready.count >= app.art.cfg.window {
@@ -494,16 +526,17 @@ art_cleveland_list :: proc() {
 }
 
 @(private = "file")
-art_cleveland_event :: proc(_: rawptr, _: base.Handle, ev: ^fetch.Event) {
-	if the_app == nil do return
-	the_app.art.task = base.NIL_HANDLE
+art_cleveland_event :: proc(_: rawptr, task: base.Handle, ev: ^fetch.Event) {
+	if the_app == nil || task != the_app.art.task do return
 	#partial switch ev.kind {
 	case .Done:
+		the_app.art.task = base.NIL_HANDLE
 		n := art_cleveland_parse(ev.data)
 		if n == 0 { art_fail(); return }
 		art_ok()
 		art_continue()
 	case .Failed:
+		the_app.art.task = base.NIL_HANDLE
 		art_fail()
 	}
 }
@@ -602,16 +635,17 @@ art_commons_list :: proc() {
 }
 
 @(private = "file")
-art_commons_event :: proc(_: rawptr, _: base.Handle, ev: ^fetch.Event) {
-	if the_app == nil do return
-	the_app.art.task = base.NIL_HANDLE
+art_commons_event :: proc(_: rawptr, task: base.Handle, ev: ^fetch.Event) {
+	if the_app == nil || task != the_app.art.task do return
 	#partial switch ev.kind {
 	case .Done:
+		the_app.art.task = base.NIL_HANDLE
 		n := art_commons_parse(ev.data)
 		if n == 0 { art_fail(); return }
 		art_ok()
 		art_continue()
 	case .Failed:
+		the_app.art.task = base.NIL_HANDLE
 		art_fail()
 	}
 }
@@ -718,64 +752,89 @@ art_commons_file_title :: proc(title: string) -> string {
 // Downloading one image
 
 art_download :: proc(c: Art_Candidate) {
-	the_app.art.phase = .Downloading
 	art_candidate_destroy(&the_app.art.dl)
-	the_app.art.dl        = c // we own it now
-	the_app.art.dl_active = true
+	the_app.art.dl = c
+	if !art_prepare_download(&the_app.art) {
+		art_candidate_destroy(&the_app.art.dl)
+		art_fail()
+		return
+	}
 	the_app.art.task = fetch.start(&the_app.art.app.loader, {
 			request = {
 				url = c.image_url, mode = .Navigate, credentials = .Omit, redirect = .Follow, destination = .Empty, // the browser's own request (a no-cors answer is opaque: its bytes are not ours to read)
 				max_body = the_app.art.cfg.max_image_bytes,
 			},
-			on_event = art_download_event, scope = the_app.art.app.process, collect = true,
+			on_event = art_download_event, scope = the_app.art.app.process, take_body = true,
 		})
 }
 
-@(private = "file")
-art_download_event :: proc(_: rawptr, _: base.Handle, ev: ^fetch.Event) {
-	if the_app == nil || !the_app.art.dl_active do return
+@(private)
+art_prepare_download :: proc(art: ^Art) -> bool {
+	job      := memory.new(Art_Encode_Job, context.allocator) or { return false }
+	job.alloc = context.allocator
+	art.download_job = job
+	art.phase        = .Downloading
+	return true
+}
+
+@(private)
+art_download_event :: proc(_: rawptr, task: base.Handle, ev: ^fetch.Event) {
+	if the_app == nil || task != the_app.art.task || the_app.art.download_job == nil do return
+	art := &the_app.art
 	#partial switch ev.kind {
 	case .Response:
 		// refuse early what is not an image (the max_body cap enforces size on the body side)
 		if ev.response != nil && ev.response.has_mime && ev.response.mime.type != "" && ev.response.mime.type != "image" {
-			the_app.art.task = base.NIL_HANDLE; the_app.art.dl_active = false; art_fail(); return
+			_ = fetch.cancel(&art.app.loader, task)
+			art_download_failed(art)
+			return
 		}
 	case .Done:
-		the_app.art.task      = base.NIL_HANDLE
-		the_app.art.dl_active = false
-		if len(ev.data) == 0 || i64(len(ev.data)) > i64(the_app.art.cfg.max_image_bytes) { art_fail(); return }
-		if images.sniff(ev.data) == .Unknown { art_fail(); return } // not a decodable image signature
-		art_ok()
-		art_validate(ev.data)
+		art.task = base.NIL_HANDLE
+		body    := ev.body
+		size    := body != nil ?body.content.count + body.tail.count: 0
+		job     := art.download_job
+		art.download_job = nil
+		if body != nil {
+			job.body = body^
+			body^    = {}
+		}
+		if size == 0 || size > art.cfg.max_image_bytes {
+			art_fail()
+			art_reject_job(art.app, job)
+			return
+		}
+		art_validate(art, job)
 	case .Failed:
-		the_app.art.task      = base.NIL_HANDLE
-		the_app.art.dl_active = false
-		art_fail()
+		art_download_failed(art)
 	}
 }
 
+@(private = "file")
+art_download_failed :: proc(art: ^Art) {
+	art.task = base.NIL_HANDLE
+	memory.free(art.download_job, art.download_job.alloc)
+	art.download_job = nil
+	art_fail()
+}
+
 ////////////////////////////////
-// Validation: decode on the decoder threads, at the size it will be kept at (dimensions, ratio, that it decodes)
+// Validation uses one blocking worker and has no access to the cache files.
 
 @(private = "file")
-art_validate :: proc(data: []byte) {
-	app := the_app.art.app
-	if !images.decoder_running() {
-		s := &app.page_settings.images
-		n := s.decode_threads
-		if n < 0 { n = clamp(host.processor_count() / 2, 1, 4) }
-		images.decoder_start(n, s.decode_stack_bytes > 0 ?s.decode_stack_bytes: images.DECODER_STACK_DEFAULT, s.decode_idle_ms)
-	}
-	if app.art.port == 0 { app.art.port = images.port_open(&app.loop, art_validated, nil) }
-	if app.art.port == 0 { art_continue(); return }
-	bytes := (memory.make_slice(byte, len(data), context.allocator) or_else nil)
-	copy(bytes, data)
-	app.art.blob = images.blob_make(bytes)
-	lim         := app.page_settings.images.limits
-	lim.max_encoded_bytes = min(lim.max_encoded_bytes, app.art.cfg.max_image_bytes)
-	app.art.phase         = .Validating
-	app.art.job = images.submit(app.art.port, images.job_make(.Decode, app.art.blob, art_decode_options(lim, app.art.cfg.short_side_px), ART_DECODE_PRIORITY))
-	if app.art.job == 0 { images.blob_release(app.art.blob); app.art.blob = nil; art_continue() }
+art_validate :: proc(art: ^Art, job: ^Art_Encode_Job) {
+	app    := art.app
+	limits := app.page_settings.images.limits
+	limits.max_encoded_bytes = min(limits.max_encoded_bytes, art.cfg.max_image_bytes)
+	job.generation = art.generation
+	job.c       = art.dl
+	job.options = art_decode_options(limits, art.cfg.short_side_px)
+	job.svg_stack_bytes = app.page_settings.images.decode_stack_bytes
+	if job.svg_stack_bytes <= 0 { job.svg_stack_bytes = images.DECODER_STACK_DEFAULT }
+	art.dl         = {}
+	art.phase      = .Validating
+	art.validating = true
+	host.run_blocking(&app.blocking, art_validate_work, art_validated, job, art_validation_refused)
 }
 
 // The size is the shorter side's: images.reduced_size keeps the larger of the two scales, as a painting that covers a window needs.
@@ -784,20 +843,118 @@ art_decode_options :: proc(limits: images.Limits, short_side_px: int) -> images.
 }
 
 @(private = "file")
-art_validated :: proc(_: rawptr, j: ^images.Job) {
-	defer images.job_free(j)
-	the_app.art.job = 0
-	blob := the_app.art.blob
-	the_app.art.blob = nil
-	if j.err != .None || j.image == nil || !art_dimensions_ok(j.info.width, j.info.height) {
-		if blob != nil { images.blob_release(blob) }
-		art_candidate_destroy(&the_app.art.dl) // drop this one, do not keep the file
-		art_continue()
+art_validate_work :: proc(data: rawptr) {
+	job := (^Art_Encode_Job)(data)
+	defer {
+		collections.destroy(&job.body.tail)
+		job.body.tail = {}
+	}
+	job.error = .Too_Much_Memory
+	if job.body.content.count == 0 {
+		collections.destroy(&job.body.content)
+		job.body.content, job.body.tail = job.body.tail, {}
+	} else if job.body.tail.count != 0 {
+		if collections.append_slice(&job.body.content, collections.to_slice(&job.body.tail)) != .None do return
+	}
+	format := images.sniff(collections.to_slice(&job.body.content))
+	if format == .Unknown {
+		job.error = .Unknown_Format
 		return
 	}
-	img    := j.image
-	j.image = nil // the worker's now
-	art_encode(blob, img, j.info.width, j.info.height)
+	if job.body.content.count > job.options.limits.max_encoded_bytes {
+		job.error = .Too_Many_Bytes
+		return
+	}
+	if format == .Svg {
+		// The blocking pool uses the system's default stack. SVG rendering needs the configured stack.
+		thread := host.thread_start(art_decode_work, job, job.svg_stack_bytes, .Below_Normal, "wren-painting-svg")
+		if thread != nil { host.thread_join(thread) } else { job.error = .Platform }
+		return
+	}
+	art_decode_work(job)
+}
+
+@(private = "file")
+art_decode_work :: proc(data: rawptr) {
+	job   := (^Art_Encode_Job)(data)
+	bytes := collections.to_slice(&job.body.content)
+	codec: images.Codec_Context
+	have_codec := images.codec_init(&codec)
+	defer if have_codec { images.codec_destroy(&codec) }
+	job.image, job.info, job.error = images.decode_with(have_codec ? & codec: nil, bytes, job.options)
+}
+
+@(private = "file")
+art_validated :: proc(data: rawptr) {
+	job := (^Art_Encode_Job)(data)
+	app := the_app
+	app.art.validating = false
+	if job.generation != app.art.generation { art_reject_job(app, job); return }
+	app.art.phase = .Idle
+	if job.error == .Unknown_Format {
+		art_fail()
+		art_reject_job(app, job)
+		return
+	}
+	art_ok()
+	if job.error != .None || job.image == nil || !art_dimensions_ok(job.info.width, job.info.height) || !art_ensure_dir(app) {
+		art_reject_job(app, job)
+		return
+	}
+	job.writer    = &app.writer
+	job.dir       = app.art.dir
+	job.quality   = app.art.cfg.jpeg_quality
+	app.art.phase = .Encoding
+	app.art.jobs += 1
+	host.run_blocking(&app.blocking, art_encode_work, art_encode_done, job, art_encode_refused)
+}
+
+@(private = "file")
+art_validation_refused :: proc(data: rawptr) {
+	job := (^Art_Encode_Job)(data)
+	app := the_app
+	app.art.validating = false
+	if job.generation == app.art.generation { app.art.phase = .Idle }
+	art_reject_job(app, job)
+}
+
+@(private = "file")
+art_reject_job :: proc(app: ^App, job: ^Art_Encode_Job) {
+	app.art.rejected = job
+	art_release_rejected(app)
+}
+
+@(private = "file")
+art_release_rejected :: proc(app: ^App) {
+	job := app.art.rejected
+	if job == nil do return
+	app.art.rejected = nil
+	app.art.jobs    += 1
+	host.run_blocking(&app.blocking, art_job_release, proc(data: rawptr) {
+			job := (^Art_Encode_Job)(data)
+			memory.free(job, job.alloc)
+			app := the_app
+			app.art.jobs -= 1
+			art_clear_start(app)
+			if app.art.wait_timer == base.NIL_HANDLE { art_pump() }
+		}, job, proc(data: rawptr) {
+			app := the_app
+			app.art.jobs    -= 1
+			app.art.rejected = (^Art_Encode_Job)(data)
+			art_work_retry(app)
+		})
+}
+
+@(private = "file")
+art_job_release :: proc(data: rawptr) {
+	job         := (^Art_Encode_Job)(data)
+	job_context := context
+	job_context.allocator = job.alloc
+	context = job_context
+	art_candidate_destroy(&job.c)
+	images.image_destroy(job.image)
+	collections.destroy(&job.body.content)
+	collections.destroy(&job.body.tail)
 }
 
 // A painting is kept only if it is large enough and not an extreme sliver: a minimum width for full screen, and a ratio
@@ -815,29 +972,20 @@ art_dimensions_ok :: proc(w, h: int) -> bool {
 // Handed to the worker whole and back at art_encode_done: nothing is shared with the loop meanwhile.
 @(private = "file")
 Art_Encode_Job :: struct {
-	alloc:   Allocator, // the loop's: what the item owns is freed there
-	writer:  ^host.File_Writer,
-	gen:     u32,
-	dir:     string,
-	quality: f32,
+	alloc:      Allocator, // the loop's: what the item owns is freed there
+	writer:     ^host.File_Writer,
+	generation: u64,
+	dir:        string,
+	quality:    f32,
 	c:       Art_Candidate,
-	blob:    ^images.Blob, // the bytes as they came
-	image:   ^images.Image,
-	item:    Art_Item, // the worker's answer
-	ok:      bool,
-}
-
-@(private = "file")
-art_encode :: proc(blob: ^images.Blob, img: ^images.Image, w, h: int) {
-	app := the_app.art.app
-	if !art_ensure_dir() { images.blob_release(blob); images.image_destroy(img); art_candidate_destroy(&app.art.dl); art_continue(); return }
-	j := (memory.new(Art_Encode_Job, context.allocator) or_else nil)
-	j^ = {alloc = context.allocator, writer = &app.writer, gen = app.art.gen, dir = app.art.dir, quality = app.art.cfg.jpeg_quality, c = app.art.dl, .blob, image = img}
-	j.item.width, j.item.height = w, h
-	app.art.dl    = {} // ownership moved into the job
-	app.art.phase = .Encoding
-	app.art.jobs += 1
-	host.run_blocking(&app.blocking, art_encode_work, art_encode_done, j)
+	body:    fetch.Collected_Body,
+	options: images.Decode_Options,
+	svg_stack_bytes: int,
+	image: ^images.Image,
+	info:  images.Info,
+	error: images.Error,
+	item:  Art_Item, // the worker's answer
+	ok:    bool,
 }
 
 // The JPEG to keep instead of `source`, nil when `source` is better kept as it is: it needed no reducing and is small, or the JPEG
@@ -855,17 +1003,23 @@ art_reencoded :: proc(source: []byte, img: ^images.Image, quality: f32, allocato
 art_encode_work :: proc(data: rawptr) {
 	j := (^Art_Encode_Job)(data)
 	_ctx_0 := context; _ctx_0.allocator = j.alloc; context = _ctx_0
-	if !art_dir_make(j.dir) do return // (not ok: art_encode_done drops the candidate)
-	kept := j.blob.bytes
-	ext  := art_ext(j.c.image_url)
-	w, h := j.item.width, j.item.height
-	if out := art_reencoded(kept, j.image, j.quality, context.temp_allocator); out != nil {
-		kept, ext, w, h = out, ".jpg", j.image.width, j.image.height
+	defer {
+		images.image_destroy(j.image)
+		j.image = nil
+		collections.destroy(&j.body.content)
+		j.body.content = {}
+		art_candidate_destroy(&j.c)
 	}
-	images.image_destroy(j.image)
-	j.image = nil
-	c      := j.c
-	j.c     = {} // what it owns goes to the item, but for what the item has no use for
+	if !art_dir_make(j.dir) do return // (not ok: art_encode_done drops the candidate)
+	kept  := collections.to_slice(&j.body.content)
+	ext   := art_ext(j.c.image_url)
+	w, h  := j.info.width, j.info.height
+	image := j.image
+	if out := art_reencoded(kept, image, j.quality, context.temp_allocator); out != nil {
+		kept, ext, w, h = out, ".jpg", image.width, image.height
+	}
+	c  := j.c
+	j.c = {} // what it owns goes to the item, but for what the item has no use for
 	defer { memory.free(c.image_url, context.allocator) }
 	name         := (strings.concatenate([]string {art_safe_stem(c.id), ext}, context.temp_allocator) or_else "")
 	fetched_s, _ := time.instant_to_unix_seconds(time.instant_now())
@@ -881,24 +1035,62 @@ art_encode_work :: proc(data: rawptr) {
 }
 
 @(private = "file")
-art_encode_done :: proc(data: rawptr) {
-	j := (^Art_Encode_Job)(data)
-	defer memory.free(j, context.allocator)
-	app := the_app.art.app
+art_encode_refused :: proc(data: rawptr) {
+	job := (^Art_Encode_Job)(data)
+	app := the_app
 	app.art.jobs -= 1
-	images.blob_release(j.blob)
-	if j.gen != app.art.gen || !j.ok { // cleared, stopped or not written: nothing of it stays
-		art_delete_files(&j.item)
-		art_item_destroy(&j.item)
-		if j.gen == app.art.gen { art_continue() }
+	if job.generation == app.art.generation { app.art.phase = .Idle }
+	art_reject_job(app, job)
+}
+
+@(private = "file")
+art_encode_done :: proc(data: rawptr) {
+	j   := (^Art_Encode_Job)(data)
+	app := the_app.art.app
+	if j.generation == app.art.generation {
+		app.art.phase = .Idle
+		if j.ok {
+			item := memory.new(Art_Item, j.alloc) or_else nil
+			if item != nil {
+				if collections.append(&app.art.ready, item) == .None {
+					item^         = j.item
+					app.art.jobs -= 1
+					memory.free(j, j.alloc)
+					art_fill_waiting(app)
+					request_frames(app, 1)
+					art_pump()
+					return
+				}
+				memory.free(item, j.alloc)
+			}
+		}
+	}
+	if app.art.clear_state == .None && j.item.file != "" {
+		// A replacement must wait until both stale files are gone.
+		host.run_blocking(&app.blocking, proc(data: rawptr) {
+				job := (^Art_Encode_Job)(data)
+				art_drop_files(job.writer, job.item.file)
+			}, art_encode_discard, j, art_encode_discard)
 		return
 	}
-	it := (memory.new(Art_Item, context.allocator) or_else nil)
-	it^ = j.item
-	_   = collections.append(&app.art.ready, it)
-	art_fill_waiting(app) // an art new tab that showed no painting yet shows this one
-	request_frames(app, 1)
-	art_continue()
+	art_encode_discard(j)
+}
+
+@(private = "file")
+art_encode_discard :: proc(data: rawptr) {
+	j   := (^Art_Encode_Job)(data)
+	app := the_app.art.app
+	art_item_destroy(&j.item)
+	memory.free(j, j.alloc)
+	art_work_done(app)
+}
+
+@(private = "file")
+art_work_done :: proc(data: rawptr) {
+	app := (^App)(data)
+	app.art.jobs -= 1
+	art_clear_start(app)
+	art_pump()
 }
 
 ////////////////////////////////
@@ -908,7 +1100,6 @@ art_encode_done :: proc(data: rawptr) {
 Art_Scan_Job :: struct {
 	alloc:     Allocator,
 	writer:    ^host.File_Writer,
-	gen:       u32,
 	dir:       string,
 	window:    int,
 	max_bytes: i64,
@@ -917,12 +1108,12 @@ Art_Scan_Job :: struct {
 
 @(private = "file")
 art_scan :: proc(app: ^App) {
-	if app.art.scan != .Not_Yet || !art_ensure_dir() do return
+	if app.art.scan != .Not_Yet || app.art.clear_state != .None || app.art.jobs != 0 || !art_ensure_dir(app) do return
 	j := (memory.new(Art_Scan_Job, context.allocator) or_else nil)
-	j^ = {alloc = context.allocator, writer = &app.writer, gen = app.art.gen, dir = app.art.dir, window = app.art.cfg.window, max_bytes = app.art.cfg.max_cache_bytes}
+	j^ = {alloc = context.allocator, writer = &app.writer, dir = app.art.dir, window = app.art.cfg.window, max_bytes = app.art.cfg.max_cache_bytes}
 	app.art.scan  = .Running
 	app.art.jobs += 1
-	host.run_blocking(&app.blocking, art_scan_work, art_scan_done, j)
+	host.run_blocking(&app.blocking, art_scan_work, art_scan_done, j, art_scan_done)
 }
 
 @(private = "file")
@@ -1028,11 +1219,17 @@ art_scan_done :: proc(data: rawptr) {
 	app.art.jobs -= 1
 	app.art.scan  = .Done
 
-	for it in collections.to_slice(&j.items) {
-		if j.gen != app.art.gen || art_have_id(it.id) { art_item_destroy(it); memory.free(it, context.allocator) } else { _ = collections.append(&app.art.ready, it) }
+	if app.art.clear_state != .None {
+		app.art.clear.scanned = j.items
+		art_clear_start(app)
+		return
 	}
 
-	has_items := j.items.count > 0 && j.gen == app.art.gen
+	for it in collections.to_slice(&j.items) {
+		if art_have_id(it.id) { art_item_destroy(it); memory.free(it, context.allocator) } else { _ = collections.append(&app.art.ready, it) }
+	}
+
+	has_items := j.items.count > 0 && app.art.started
 	collections.destroy(&j.items)
 	if has_items {
 		art_fill_waiting(app)
@@ -1047,9 +1244,12 @@ art_scan_done :: proc(data: rawptr) {
 // <profile>/tmp/newtab-art: a stable, dedicated subfolder of the profile's temporary area. Only its name here: the jobs
 // that write or read it make it (art_dir_make, on the blocking pool).
 @(private = "file")
-art_ensure_dir :: proc() -> bool {
-	if the_app.art.dir == "" { the_app.art.dir = (strings.concatenate([]string { the_app.art.app.profile_dir, "/tmp/newtab-art" }, context.allocator) or_else "") }
-	return true
+art_ensure_dir :: proc(app: ^App) -> bool {
+	art := &app.art
+	if art.dir == "" && app.profile_dir != "" {
+		art.dir = strings.concatenate([]string {app.profile_dir, "/tmp/newtab-art"}, context.allocator) or_else ""
+	}
+	return art.dir != ""
 }
 
 @(private = "file")
@@ -1074,18 +1274,9 @@ art_purge_over_cap :: proc() {
 		if oldest < 0 do break
 		it    := the_app.art.ready.data[oldest]
 		total -= it.bytes
-		art_delete_files(it)
-		art_item_destroy(it)
-		memory.free(it, context.allocator)
 		collections.ordered_remove(&the_app.art.ready, oldest)
+		art_drop(it)
 	}
-}
-
-@(private = "file")
-art_delete_files :: proc(it: ^Art_Item) {
-	if it.file == "" do return
-	host.profile_remove(&the_app.writer, it.file)
-	host.profile_remove(&the_app.writer, art_meta_path(it.file))
 }
 
 // The name without its extension.
@@ -1098,52 +1289,152 @@ art_stem :: proc(name: string) -> string {
 @(private = "file")
 art_meta_path :: proc(file: string) -> string { return (strings.concatenate([]string { art_stem(file), ".json" }, context.temp_allocator) or_else "") }
 
+@(private = "file")
+art_drop_files :: proc(writer: ^host.File_Writer, path: string) {
+	if path == "" do return
+	_ = host.file_drop(writer, art_meta_path(path))
+	_ = host.file_drop(writer, path)
+}
+
 // The painting and everything of it.
 @(private = "file")
 art_drop :: proc(it: ^Art_Item) {
-	art_delete_files(it)
-	art_item_destroy(it)
-	memory.free(it, context.allocator)
+	Drop :: struct { app: ^App, allocator: Allocator, item: ^Art_Item }
+	app := the_app
+	drop := memory.new(Drop, context.allocator) or {
+		art_item_destroy(it)
+		memory.free(it, context.allocator)
+		return
+	}
+	drop^         = {app, context.allocator, it}
+	app.art.jobs += 1
+	release :: proc(drop: ^Drop) {
+		scoped_context := context
+		scoped_context.allocator = drop.allocator
+		context = scoped_context
+		art_item_destroy(drop.item)
+		memory.free(drop.item, context.allocator)
+		memory.free(drop, context.allocator)
+	}
+	host.run_blocking(&app.blocking, proc(data: rawptr) {
+			drop := (^Drop)(data)
+			app  := drop.app
+			art_drop_files(&app.writer, drop.item.file)
+			release(drop)
+			host.post(&app.loop, art_work_done, app, .Arrival)
+		}, nil, drop, proc(data: rawptr) {
+			drop := (^Drop)(data)
+			drop.app.art.jobs -= 1
+			release(drop)
+		})
 }
 
 // Cleared with "Clear browsing data" (site_data_ui.odin's cache kind): every cached painting and its metadata go, and the
 // window starts over. The task, if running, fills it again.
 art_clear_cache :: proc() {
-	art_cancel_io()
-	if the_app.art.phase == .Encoding { the_app.art.phase = .Idle } // (it comes back to nothing: art_encode_done)
-	if the_app.art.current != nil && !art_in_ready(the_app.art.current) { art_drop(the_app.art.current) }
-	the_app.art.current = nil
-	if the_app.art.retired != nil { art_drop(the_app.art.retired) }
-	the_app.art.retired = nil
-
-	for it in collections.to_slice(&the_app.art.ready) { art_drop(it) }
-
-	collections.clear(&the_app.art.ready)
-
-	for s in collections.to_slice(&the_app.art.recent) { memory.free(s, context.allocator) }
-
-	collections.clear(&the_app.art.recent)
-	if the_app.art.dir != "" {
-		// remove any stray files the folder still holds (a crash between the image and its metadata): listed by the blocking
-		// pool, removed through the profile's writer
-		Art_Sweep :: struct { dir: string, files: collections.Array(string) }
-		j    := (memory.new(Art_Sweep, context.allocator) or_else nil)
-		j.dir = (strings.clone(the_app.art.dir, context.allocator) or_else "")
-		drop :: proc(data: rawptr) { j := (^Art_Sweep)(data); for f in collections.to_slice(&j.files) { memory.free(f, context.allocator) }; collections.destroy(&j.files); memory.free(j.dir, context.allocator); memory.free(j, context.allocator) }
-		host.run_blocking(&the_app.blocking, proc(data: rawptr) {
-				j := (^Art_Sweep)(data)
-				if entries, rerr := os.read_directory(j.dir, context.temp_allocator); rerr == .None {
-					for e in entries { if e.type != .Directory { _ = collections.append(&j.files, (strings.clone(e.fullpath, context.allocator) or_else "")) } }
-				}
-				memory.free_all(context.temp_allocator)
-			}, proc(data: rawptr) {
-				j := (^Art_Sweep)(data)
-				defer drop(j)
-
-				for f in collections.to_slice(&j.files) { host.profile_remove(&the_app.writer, f) }
-			}, j, drop)
+	app := the_app
+	art := &app.art
+	if art.app == nil do return
+	art_cancel_io(app)
+	if art.clear_state != .None do return // no scan or write can start during the clear
+	_ = art_ensure_dir(app)
+	art.clear = {
+		allocator = context.allocator, directory = art.dir, writer = &app.writer,
+		ready = art.ready, recent = art.recent, candidates = art.candidates,
+		current = art.current, retired = art.retired,
 	}
-	if the_app.art.started { art_pump() }
+	allocator     := base.process_allocator()
+	art.ready      = collections.array_make(^Art_Item, 0, allocator)
+	art.recent     = collections.array_make(string, 0, allocator)
+	art.candidates = collections.array_make(Art_Candidate, 0, allocator)
+	art.current, art.retired = nil, nil
+	art.scan        = .Done
+	art.clear_state = .Pending
+	art_clear_start(app)
+}
+
+@(private = "file")
+art_clear_start :: proc(app: ^App) {
+	art := &app.art
+	if art.clear_state != .Pending || art.jobs != 0 do return
+	art.clear_state = .Running
+	art.jobs       += 1
+	host.run_blocking(&app.blocking, art_clear_work, art_clear_done, app, art_clear_refused)
+}
+
+@(private = "file")
+art_clear_work :: proc(data: rawptr) {
+	clear := &(^App)(data).art.clear
+	defer art_clear_release(clear)
+	if clear.directory == "" do return
+	entries, err := os.read_directory(clear.directory, context.temp_allocator)
+	if err != .None do return
+
+	for entry in entries {
+		if entry.type != .Directory { _ = host.file_drop(clear.writer, entry.fullpath) }
+	}
+}
+
+@(private = "file")
+art_clear_release :: proc(clear: ^Art_Clear) {
+	scoped_context := context
+	scoped_context.allocator = clear.allocator
+	context = scoped_context
+
+	for item in collections.to_slice(&clear.ready) {
+		if item == clear.current { clear.current = nil }
+		art_item_destroy(item)
+		memory.free(item, context.allocator)
+	}
+
+	for item in collections.to_slice(&clear.scanned) {
+		art_item_destroy(item)
+		memory.free(item, context.allocator)
+	}
+
+	for item in ([]^Art_Item { clear.current, clear.retired }) {
+		if item == nil do continue
+		art_item_destroy(item)
+		memory.free(item, context.allocator)
+	}
+
+	for id in collections.to_slice(&clear.recent) { memory.free(id, context.allocator) }
+
+	for &candidate in collections.to_slice(&clear.candidates) { art_candidate_destroy(&candidate) }
+
+	collections.destroy(&clear.ready)
+	collections.destroy(&clear.scanned)
+	collections.destroy(&clear.recent)
+	collections.destroy(&clear.candidates)
+	clear^ = {}
+}
+
+@(private = "file")
+art_clear_done :: proc(data: rawptr) {
+	app := (^App)(data)
+	app.art.jobs       -= 1
+	app.art.clear_state = .None
+	art_pump()
+}
+
+@(private = "file")
+art_clear_refused :: proc(data: rawptr) {
+	app := (^App)(data)
+	app.art.jobs       -= 1
+	app.art.clear_state = .Pending
+	art_work_retry(app)
+}
+
+@(private = "file")
+art_work_retry :: proc(app: ^App) {
+	RETRY_DELAY_MILLISECONDS :: 100.0 // Give a busy pool time to return a slot without retrying every frame.
+	if app.art.work_retry != base.NIL_HANDLE do return
+	app.art.work_retry = host.set_timer(&app.loop, RETRY_DELAY_MILLISECONDS, 0, proc(data: rawptr) {
+			app := (^App)(data)
+			app.art.work_retry = base.NIL_HANDLE
+			art_clear_start(app)
+			art_release_rejected(app)
+		}, app)
 }
 
 ////////////////////////////////

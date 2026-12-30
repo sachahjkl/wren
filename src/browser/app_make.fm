@@ -106,6 +106,7 @@ app_loop_end :: proc(app: ^App) {
 }
 
 app_paths_prepare :: proc(app: ^App) {
+	address_home_prepare(app)
 	app.system_downloads = platform.known_folder_path(.Downloads, context.allocator)
 	demos_prepare(app)
 }
@@ -122,7 +123,9 @@ app_pools_end :: proc(app: ^App) {
 	// left out when the pool ends, and a file written later goes on this thread)
 	host.file_writer_flush(&app.writer)
 	file_drop_stop(app)
+	clipboard_workers_shutdown(app)
 	host.blocking_destroy(&app.blocking)
+	page.discard_document_jobs(&app.loop)
 	host.discard_posted(&app.loop, file_drop_ready, file_drop_discard)
 	downloads_exists_end(app)
 	downloads_handlers_end(app)
@@ -280,6 +283,7 @@ app_free :: proc(app: ^App) {
 	if .Prefs in app.made { app_prefs_end(app) }
 	collections.destroy(&app.tab_ids)
 	collections.destroy(&app.bare.tabs)
+	memory.free(app.wchrome.address_home, context.allocator)
 	memory.free(app.relaunch, context.allocator)
 	if the_app == app {
 		the_app = nil

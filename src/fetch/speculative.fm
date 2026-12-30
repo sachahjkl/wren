@@ -177,7 +177,7 @@ spec_forget :: proc(e: ^Spec_Entry, h: base.Handle) {
 	spec_settle(e)
 }
 
-@(private = "file")
+@(private)
 too_large :: proc(t: ^Task, bytes: int) -> bool { return t.max_body > 0 && bytes > t.max_body }
 
 // The follower's end, as its entry's.

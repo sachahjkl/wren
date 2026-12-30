@@ -42,9 +42,9 @@ now_ms :: proc(p: ^Page) -> f64 { return f64(host.now_ns(p.loop)) / 1e6 }
 
 // The document of the page is complete from the shell's point of view (called by adopt_document; the shell calls it
 // for documents it builds itself: text, a module). Starts loading its stylesheets at once.
-render_begin :: proc(p: ^Page) {
+render_begin :: proc(p: ^Page, discover: bool = true) {
 	p.render = Render_Block {adopted = true, adopted_ms = now_ms(p), collecting = true}
-	if p.engine != nil && p.doc != nil { sync_styles(p) }
+	if discover && p.engine != nil && p.doc != nil { sync_styles(p) }
 }
 
 // The shell painted the document: later sheets and fonts no longer hold anything back.

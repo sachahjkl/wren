@@ -11,8 +11,8 @@
 //   * A checkpoint is a named copy of the preferences, the window, the tabs (address and zoom), the cookies (session ones too)
 //     and localStorage. Restoring one closes the tabs, puts all that back and opens the tabs again. IndexedDB, the HTTP cache
 //     and sessionStorage are not part of it: a restore empties them.
-//   * Everything runs on the interface thread in the turn of the request, like every other method; a request that waited for
-//     something else (a load, a quiet process) is an op (remote_shell.odin).
+//   * A reset or restore that clears site data is a remote operation. The site queue owns its disk work.
+//     The interface applies the reset or restores the checkpoint only after the clear finishes.
 
 #import "std:encoding/json"
 fmt :: #import "std:format"
@@ -23,7 +23,7 @@ fmt :: #import "std:format"
 config :: #import "trame:config"
 #import "wb:cookies"
 #import "wb:fetch"
-#import "wb:httpcache"
+#import "wb:host"
 #import "wb:page"
 #import "wb:remote"
 #import "wb:remote/api"
@@ -124,6 +124,8 @@ Checkpoint_Tab :: struct {
 }
 
 Checkpoint :: struct {
+	app:      ^App,
+	users:    int, // the checkpoint table and pending saves or restores on the interface thread
 	name:     string, // owned
 	prefs:    []config.Pref_State,
 	window:   Window_State,
@@ -131,20 +133,24 @@ Checkpoint :: struct {
 	tabs:     []Checkpoint_Tab,
 	current:  int,
 	has_data: bool,
-	cookies:  []cookies.Cookie,
+	cookies:  cookies.Snapshot,
 	storage:  []page.Storage_Image,
+	storage_images: ^page.Local_Images,
 }
 
 checkpoint_free :: proc(c: ^Checkpoint) {
 	if c == nil do return
+	c.users -= 1
+	if c.users > 0 do return
 	memory.free(c.name, context.allocator)
 	config.snapshot_destroy(c.prefs)
 
 	for t in c.tabs { memory.free(t.url, context.allocator) }
 
 	memory.free(c.tabs, context.allocator)
-	cookies.copy_destroy(c.cookies)
-	page.storage_images_destroy(c.storage)
+	cookies.snapshot_retire(&c.app.profile.jar, &c.cookies)
+	profile_cookies_reclaim(c.app)
+	page.storage_local_images_retire(&c.app.storage, c.storage_images)
 	memory.free(c, context.allocator)
 }
 
@@ -155,9 +161,12 @@ window_capture :: proc(app: ^App) -> Window_State {
 }
 
 checkpoint_take :: proc(app: ^App, name: string, with_tabs, with_data: bool) -> ^Checkpoint {
-	wnd     := active_window(app)
-	c       := (memory.new(Checkpoint, context.allocator) or_else nil)
-	c.name   = (strings.clone(name, context.allocator) or_else "")
+	wnd    := active_window(app)
+	c      := memory.new(Checkpoint, context.allocator) or { return nil }
+	c.app   = app
+	c.users = 1
+	c.name  = (strings.clone(name, context.allocator) or_else "")
+	if c.name != name { checkpoint_free(c); return nil }
 	c.prefs  = config.snapshot(&app.prefs)
 	c.window = window_capture(app)
 	if with_tabs {
@@ -174,18 +183,19 @@ checkpoint_take :: proc(app: ^App, name: string, with_tabs, with_data: bool) -> 
 	}
 	if with_data {
 		c.has_data = true
-		c.cookies  = cookies.copy_all(&app.profile.jar)
-		page.storage_flush(&app.storage) // (the images of the areas in memory come from memory, the others from their files)
-		c.storage = page.storage_local_images(&app.storage)
+		c.cookies  = cookies.snapshot_take(&app.profile.jar)
 	}
 	return c
 }
 
 // The baseline `reset` returns to: taken when the channel starts, and again when a client saves "initial".
-remote_take_baseline :: proc(app: ^App) {
-	r := &app.remote
+remote_take_baseline :: proc(app: ^App) -> bool {
+	r        := &app.remote
+	baseline := checkpoint_take(app, CHECKPOINT_INITIAL, false, false)
+	if baseline == nil do return false
 	checkpoint_free(r.baseline)
-	r.baseline = checkpoint_take(app, "initial", false, false)
+	r.baseline = baseline
+	return true
 }
 
 remote_state_free :: proc() {
@@ -215,13 +225,19 @@ remote_cancel_ops :: proc(why: string) -> int {
 	list := (memory.make_slice(^Remote_Op, r.ops.count, context.temp_allocator) or_else nil)
 	copy(list, collections.to_slice(&r.ops))
 
-	for op in list { op_finish(op, fail(remote.ERR_FAILED, why)) }
+	cancelled := 0
+
+	for op in list {
+		if op.kind == .Site_Data || op.kind == .Stats do continue
+		op_finish(op, fail(remote.ERR_FAILED, why))
+		cancelled += 1
+	}
 
 	memory.free(r.stash_text, context.allocator)
 	r.stash_text, r.stash_id = "", 0
 	r.rec.on = false
 	collections.clear(&r.rec.events)
-	return len(list)
+	return cancelled
 }
 
 // Whatever the interface has open besides the page: developer tools (docked or in a window of their own), the search bar, the
@@ -257,16 +273,6 @@ tabs_reset :: proc(app: ^App, address: string, closed: ^int) -> ^Tab {
 	return fresh
 }
 
-// Cookies, storage, caches and the security memories of the profile.
-data_wipe :: proc(app: ^App, sum: ^api.Reset_Report) {
-	sum.cookies = cookies.count(&app.profile.jar)
-	sum.sites   = len(page.storage_sites(&app.storage))
-	if app.profile.cache != nil { sum.cache_entries = httpcache.summary(app.profile.cache).entries }
-	clear_site(app, "*", CLEAR_ALL)
-	fetch.hsts_clear(&app.profile.hsts)
-	fetch.preflight_cache_clear(&app.profile.preflights)
-}
-
 history_wipe :: proc(app: ^App, sum: ^api.Reset_Report) {
 	sum.history_visits = app.ghist.visits.count
 	global_history_remove_range(app, 0, max(i64))
@@ -286,11 +292,15 @@ reset_json :: proc(s: api.Reset_Report, tail: string) -> string {
 }
 
 // Back to the state of the start: what `keep` does not name goes. The tab it leaves (nil only when the tabs are kept and there is none).
-control_reset :: proc(app: ^App, keep: Keep, address: string = "") -> (tab: ^Tab, sum: api.Reset_Report) {
+control_reset :: proc(app: ^App, keep: Keep, address: string, report: api.Reset_Report = {}) -> (tab: ^Tab, sum: api.Reset_Report) {
+	sum = report
+	if .Data not_in keep {
+		fetch.hsts_clear(&app.profile.hsts)
+		fetch.preflight_cache_clear(&app.profile.preflights)
+	}
 	sum.cancelled_ops = remote_cancel_ops("cancelled by a reset")
 	chrome_reset(app)
 	if .Tabs in keep { tab = current_tab(app) } else { tab = tabs_reset(app, address, &sum.closed_tabs) }
-	if .Data not_in keep { data_wipe(app, &sum) }
 	if .History not_in keep { history_wipe(app, &sum) }
 	r := &app.remote
 	if .Prefs not_in keep && r.baseline != nil {
@@ -316,33 +326,46 @@ m_reset :: proc(app: ^App, c: ^Call) -> Reply {
 		if bad != "" { return fail(remote.ERR_PARAMS, fmt.temp("keep: tabs, data, prefs, window, history (not {:q})", bad)) }
 	}
 	address, _ := remote.param_string(c.params, "url")
-	tab, sum   := control_reset(app, keep, address)
-	what, _    := remote.param_string(c.params, "wait", "load")
-	return start_wait(app, c, tab, what, reset_json(sum, tab != nil ?fmt.temp(`,"tabId":{}`, tab.id): ""))
+	if .Data not_in keep do return remote_site_start(app, c, keep, address, nil)
+	wait, valid := remote_site_wait(c)
+	if !valid do return fail(remote.ERR_PARAMS, "wait: none, load, idle, stable or quiet")
+	tab, sum := control_reset(app, keep, address)
+	if tab == nil && wait != .None do return fail(remote.ERR_FAILED, "there is no tab to wait for")
+	return control_wait(app, c, tab, wait, wait_limits(c), reset_json(sum, reset_tab_json(tab)))
+}
+
+@(private = "file")
+reset_tab_json :: proc(tab: ^Tab) -> string {
+	return tab != nil ?fmt.temp(`,"tabId":{}`, tab.id): ""
 }
 
 CHECKPOINT_NAME_OK :: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
 // The checkpoint that is always there: the state of the start.
 @(private = "file") CHECKPOINT_INITIAL :: "initial"
 
-// The state now, under this name (one of that name goes; "initial": the state of the start is this from now on). "": saved, else why not.
-control_checkpoint_save :: proc(app: ^App, name: string) -> (x: api.Checkpoint, why: string) {
+checkpoint_save_refusal :: proc(app: ^App, name: string) -> string {
 	r := &app.remote
-	if name == CHECKPOINT_INITIAL {
-		remote_take_baseline(app)
-		return {name = CHECKPOINT_INITIAL}, ""
-	}
 	if _, exists := collections.get(&r.checkpoints, name); !exists && r.checkpoints.count >= r.cfg.max_checkpoints {
-		return {}, fmt.temp("{} checkpoints exist already (browser.remote.max_checkpoints): delete one", r.checkpoints.count)
+		return fmt.temp("{} checkpoints exist already (browser.remote.max_checkpoints): delete one", r.checkpoints.count)
 	}
-	cp := checkpoint_take(app, name, true, true)
+	return ""
+}
+
+checkpoint_publish :: proc(app: ^App, cp: ^Checkpoint) -> Reply {
+	if why := checkpoint_save_refusal(app, cp.name); why != "" do return fail(remote.ERR_FAILED, why)
+	r := &app.remote
 	if (r.checkpoints.entries == nil) { r.checkpoints = collections.map_make(string, ^Checkpoint, 0, context.allocator) }
-	if old, exists := collections.get(&r.checkpoints, name); exists {
-		collections.remove(&r.checkpoints, name) // (the key is the old checkpoint's own name)
+	if slot := collections.get_ptr(&r.checkpoints, cp.name); slot != nil {
+		old := slot^
+		// Keep the table's key alive even when the previous checkpoint has no remaining user.
+		cp.name, old.name = old.name, cp.name
+		slot^ = cp
 		checkpoint_free(old)
+	} else if collections.set(&r.checkpoints, cp.name, cp) != .None {
+		return fail(remote.ERR_FAILED, "The checkpoint could not be published.")
 	}
-	_ = collections.set(&r.checkpoints, cp.name, cp)
-	return checkpoint_info(cp), ""
+	cp.users += 1
+	return done(checkpoint_json(checkpoint_info(cp)))
 }
 
 // All of them by name, the state of the start first.
@@ -375,9 +398,12 @@ m_checkpoint :: proc(app: ^App, c: ^Call) -> Reply {
 	}
 	switch action {
 	case "save":
-		x, why := control_checkpoint_save(app, name)
-		if why != "" do return fail(remote.ERR_FAILED, why)
-		return done(checkpoint_json(x))
+		if name == CHECKPOINT_INITIAL {
+			if !remote_take_baseline(app) do return fail(remote.ERR_FAILED, "The initial checkpoint could not be saved.")
+			return done(checkpoint_json({name = CHECKPOINT_INITIAL}))
+		}
+		if why := checkpoint_save_refusal(app, name); why != "" do return fail(remote.ERR_FAILED, why)
+		return remote_site_read_start(app, c, .Site_Data, .Save, name, "local storage to read")
 	case "list":
 		b := builder()
 		j_begin(&b)
@@ -392,47 +418,44 @@ m_checkpoint :: proc(app: ^App, c: ^Call) -> Reply {
 		return done()
 	case "restore":
 		if name == CHECKPOINT_INITIAL do return m_reset(app, c)
-		tab, sum, ok := control_checkpoint_restore(app, name)
-		if !ok { return fail(remote.ERR_PARAMS, fmt.temp("no checkpoint {:q}", name)) }
-		what, _ := remote.param_string(c.params, "wait", "load")
-		return start_wait(app, c, tab, what, reset_json(sum, fmt.temp(`,"tabs":{}`, sum.tabs)))
+		cp, exists := collections.get(&app.remote.checkpoints, name)
+		if !exists { return fail(remote.ERR_PARAMS, fmt.temp("no checkpoint {:q}", name)) }
+		return remote_site_start(app, c, {}, "", cp)
 	}
 	return fail(remote.ERR_PARAMS, "action: save, restore, list or delete")
 }
 
 @(private = "file")
-checkpoint_info :: proc(cp: ^Checkpoint) -> api.Checkpoint { return { cp.name, len(cp.tabs), len(cp.cookies), len(cp.storage) } }
+checkpoint_info :: proc(cp: ^Checkpoint) -> api.Checkpoint { return { cp.name, len(cp.tabs), cookies.snapshot_count(cp.cookies), len(cp.storage) } }
 
 @(private = "file")
 checkpoint_json :: proc(x: api.Checkpoint) -> string {
 	return fmt.temp(`{{"name":{},"tabs":{},"cookies":{},"storageOrigins":{}}}`, base.json_quote(x.name), x.tabs, x.cookies, x.storage_origins)
 }
 
-// The state a checkpoint kept. false: there is none of this name. The tab it leaves current.
-control_checkpoint_restore :: proc(app: ^App, name: string) -> (cur: ^Tab, sum: api.Reset_Report, ok: bool) {
-	cp, exists := collections.get(&app.remote.checkpoints, name)
-	if !exists do return
+// The state a checkpoint kept, applied after the site's disk work returns.
+control_checkpoint_restore :: proc(app: ^App, cp: ^Checkpoint, prepared: ^cookies.Prepared_Snapshot) -> (cur: ^Tab, sum: api.Reset_Report) {
 	wnd := active_window(app)
 	sum.cancelled_ops = remote_cancel_ops("cancelled by a restore")
 	chrome_reset(app)
-	tabs_reset(app, "about:blank", &sum.closed_tabs) // (pages hold their storage: they go first)
-	cookies.replace_all(&app.profile.jar, cp.cookies)
-	sum.cookies = len(cp.cookies)
-	clear_site(app, "*", {.Session, .Indexed_Db, .Cache})
-	page.storage_restore_local(&app.storage, cp.storage)
-	sum.sites = len(cp.storage)
+	blank := tabs_reset(app, "about:blank", &sum.closed_tabs)
+	cookies.snapshot_install(&app.profile.jar, prepared)
+	profile_cookies_reclaim(app)
+	sum.cookies = cookies.snapshot_count(cp.cookies)
+	sum.sites   = len(cp.storage)
 	sum.prefs_restored = config.restore(&app.prefs, cp.prefs)
 	remote_reload_settings(app)
 	sum.window_restored = window_restore(app, cp.window)
-	// the tabs again, then the blank one that held the place goes
-	blank := wnd.tabs.data[wnd.current]
 
+	// the tabs again, then the blank one that held the place goes
 	for t in cp.tabs {
 		nt := tab_open(app, t.url, origin = .Replay)
 		zoom_set(app, nt, t.zoom)
 	}
 
-	for t, i in collections.to_slice(&wnd.tabs) { if t == blank { tab_close(app, i); break } }
+	if len(cp.tabs) > 0 {
+		for t, i in collections.to_slice(&wnd.tabs) { if t == blank { tab_close(app, i); break } }
+	}
 
 	wnd.current = clamp(cp.current, 0, wnd.tabs.count - 1)
 	cur         = current_tab(app)
@@ -443,7 +466,89 @@ control_checkpoint_restore :: proc(app: ^App, name: string) -> (cur: ^Tab, sum: 
 
 	request_frames(app, 3)
 	sum.tabs = len(cp.tabs)
-	return cur, sum, true
+	return
+}
+
+@(private = "file")
+remote_site_wait :: proc(c: ^Call) -> (api.Wait, bool) {
+	what, _ := remote.param_string(c.params, "wait", "load")
+	return api.wait_by_name(what == "" ?"none": what)
+}
+
+@(private = "file")
+remote_site_start :: proc(app: ^App, c: ^Call, keep: Keep, address: string, checkpoint: ^Checkpoint) -> Reply {
+	wait, valid := remote_site_wait(c)
+	if !valid do return fail(remote.ERR_PARAMS, "wait: none, load, idle, stable or quiet")
+	limits := wait_limits(c)
+	op     := op_new(app, c, .Site_Data, limits.timeout_ms, "site data to clear")
+	op.site_wait, op.site_limits, op.site_keep = wait, limits, keep
+	op.arg = strings.clone(address, context.allocator) or_else ""
+	op.site_checkpoint = checkpoint
+	kinds := CLEAR_ALL
+	if checkpoint != nil {
+		checkpoint.users += 1
+		kinds = {.Session, .Indexed_Db, .Cache}
+	}
+	if op.arg != address || !site_request_enqueue(app, nil, "*", "", kinds, show_page = false, remote_op = op) {
+		op_finish_silent(op)
+		return fail(remote.ERR_FAILED, "The site data request could not start.")
+	}
+	if checkpoint != nil { site_requests_resume(app) }
+	remote_arm(app)
+	return Reply {deferred = true}
+}
+
+remote_site_valid :: proc(app: ^App, op: ^Remote_Op, now: i64) -> bool {
+	window := window_by_id(app, op.window)
+	if app.shutting_down {
+		op_finish(op, fail(remote.ERR_FAILED, "The browser is closing."))
+	} else if window == nil || window.closing {
+		op_finish(op, fail(remote.ERR_FAILED, "The window was closed."))
+	} else if now >= op.deadline {
+		op_finish(op, fail(remote.ERR_TIMEOUT, fmt.temp("timed out waiting for {}", op.what)))
+	} else {
+		return true
+	}
+	return false
+}
+
+remote_site_read_start :: proc(app: ^App, c: ^Call, op_kind: Remote_Op_Kind, request_kind: Site_Request_Kind, arg, what: string, reset_frames, reset_latency: bool = false) -> Reply {
+	op    := op_new(app, c, op_kind, timeout_of(c), what)
+	op.arg = strings.clone(arg, context.allocator) or_else ""
+	op.stats_reset_frames, op.stats_reset_latency = reset_frames, reset_latency
+	if op.id != c.id || op.arg != arg || !site_request_enqueue(app, nil, "", "", {}, show_page = false, remote_op = op, kind = request_kind) {
+		op_finish_silent(op)
+		return fail(remote.ERR_FAILED, "The site data request could not start.")
+	}
+	site_requests_resume(app)
+	remote_arm(app)
+	return Reply {deferred = true}
+}
+
+remote_site_cleared :: proc(app: ^App, op: ^Remote_Op, sites, cookie_count, entries: int, prepared: ^cookies.Prepared_Snapshot) {
+	previous := control_enter(app, op.window)
+	defer control_leave(app, previous)
+	tab: ^Tab
+	report: api.Reset_Report
+	tail: string
+	if cp := op.site_checkpoint; cp != nil {
+		tab, report = control_checkpoint_restore(app, cp, prepared)
+		tail        = fmt.temp(`,"tabs":{}`, report.tabs)
+	} else {
+		tab, report = control_reset(app, op.site_keep, op.arg, {.sites, cookies = cookie_count, cache_entries = entries})
+		tail        = reset_tab_json(tab)
+	}
+	if tab == nil && op.site_wait != .None {
+		op_finish(op, fail(remote.ERR_FAILED, "there is no tab to wait for"))
+		return
+	}
+	call   := Call {conn = op.conn, id = op.id, local = op.local}
+	limits := op.site_limits
+	// Round up to milliseconds so a sub-millisecond remainder cannot select the default timeout.
+	remaining        := max(op.deadline - host.now_ns(&app.loop), 1)
+	limits.timeout_ms = int(1 + (remaining - 1) / NS_PER_MS)
+	reply := control_wait(app, &call, tab, op.site_wait, limits, reset_json(report, tail))
+	if reply.deferred { op_finish_silent(op) } else { op_finish(op, reply) }
 }
 
 // Wren.resetPref {name | all: true}: the preference(s) as they were when the channel started (command line, user and default

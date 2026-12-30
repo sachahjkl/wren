@@ -36,6 +36,10 @@ Use one package plan for `build tests` and `test darwin`. The plan records each 
 Formula name filters and expected counts. The command checks each child's exit status and exact harness summary.
 Formula can return success when a filter matches no tests, so an exit code alone is insufficient.
 
+Run the arena frame cycle and the heap alignment and resize tests with and without allocation tracking.
+Both use poisoned memory. Exercise the diagnostic text in both modes and the private child log in its own test process.
+Keep the Setup profile test separate so no earlier browser loop can mark its thread as an interface thread.
+
 Run each filter in its own temporary directory under `build/`, with a private home and temporary path.
 Expose the checked-in media fixtures at their expected relative path inside that directory.
 The demuxer tests load those files from disk rather than embedding them in their executable.

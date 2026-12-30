@@ -1,0 +1,14 @@
+#+build !darwin
+#module browser
+
+#import "trame:platform"
+
+Detached_Menu_State :: struct {}
+
+view_window_has_batch :: proc(_: ^View_Window) -> bool { return false }
+
+view_window_drop_batch :: proc(_: ^View_Window) {}
+
+view_window_menu_input :: proc(_: ^App, _: ^Browser_Window, _: ^View_Window, events: []platform.Event) -> ([]platform.Event, bool) { return events, true }
+
+view_window_menu_refresh :: proc(_: ^App, _: ^Browser_Window, _: ^View_Window) {}

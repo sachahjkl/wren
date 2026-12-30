@@ -1,0 +1,235 @@
+#module layout
+
+#import "std:memory"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:style"
+
+Range_Capture_Status :: enum u8 { Refused, Pending, Ready }
+
+@(private)
+Range_Capture_Phase :: enum u8 { Anchor, Focus, Common, Order, Walk }
+
+// All pointers lead into the request allocator. Handles are resolved only within one owner-thread turn.
+Range_Capture :: struct {
+	status:        Range_Capture_Status,
+	allocator:     Allocator,
+	storage:       memory.Arena,
+	prepared:      bool,
+	phase:         Range_Capture_Phase,
+	anchor, focus: Capture_Boundary,
+	anchor_branch, focus_branch: ^Capture_Path,
+	common: base.Handle,
+	forward, backward, other: base.Handle,
+	forward_anchor_first:     bool,
+	frame, spare: ^Capture_Frame,
+	started, ended, text_stopped: bool,
+	table_exits: int,
+	first, last: ^Capture_Record,
+}
+
+// A transition reserves space for either a path, a stack frame, or two records.
+// The record path can also copy a byte slice with byte alignment.
+@(private)
+capture_transition_reserve :: max(size_of(Capture_Path) + align_of(Capture_Path),
+	size_of(Capture_Frame) + align_of(Capture_Frame), 2 * size_of(Capture_Record) + 3 * align_of(Capture_Record))
+
+@(private)
+capture_byte_limit :: 16 * 1024 // At most four 4 KiB pages of payload per owner-thread turn.
+
+range_capture_needs_memory :: proc(capture: ^Range_Capture) -> bool {
+	return capture.status == .Pending && memory.arena_remaining(&capture.storage) <= capture_transition_reserve
+}
+
+// Only the worker uses the growing request arena. The owner uses a fixed view
+// of the most recent block; earlier blocks remain owned by the request arena.
+range_capture_supply :: proc(capture: ^Range_Capture) -> bool {
+	if !range_capture_needs_memory(capture) do return capture.status != .Refused
+	block_bytes :: 32 * 1024 // Two full byte budgets, with room for records from short traversals.
+	block, err := memory.make_slice(byte, block_bytes, capture.allocator)
+	if err != .None {
+		capture.status = .Refused
+		return false
+	}
+	capture.storage = memory.arena_make_zeroed(block)
+	return true
+}
+
+range_capture_prepare :: proc(capture: ^Range_Capture, allocator: Allocator) -> bool {
+	capture^ = {status = .Pending, .allocator, prepared = true}
+	return range_capture_supply(capture)
+}
+
+@(private)
+Capture_Path :: struct {
+	node:  base.Handle,
+	child: ^Capture_Path,
+}
+
+@(private)
+Capture_Boundary_Phase :: enum u8 { Resolve, Offset, Character, Path }
+
+@(private)
+Capture_Boundary :: struct {
+	position: Text_Pos,
+	phase:    Capture_Boundary_Phase,
+	marker, ancestor: base.Handle,
+	index: int,
+	path:  ^Capture_Path,
+}
+
+// Resolve a child offset or follow one flat ancestor per step. No absolute sibling
+// indices are needed on the paths above the endpoints.
+@(private)
+capture_boundary_step :: proc(capture: ^Range_Capture, boundary: ^Capture_Boundary, d: ^dom.Document) -> bool {
+	switch boundary.phase {
+	case .Resolve:
+		node := dom.get(d, boundary.position.node)
+		if node == nil {
+			capture.status = .Refused
+			return false
+		}
+		boundary.ancestor        = boundary.position.node
+		boundary.position.offset = max(0, boundary.position.offset)
+		if node.kind == .Text || node.kind == .Comment {
+			boundary.position.offset = min(boundary.position.offset, len(node.text))
+			boundary.phase = .Character
+		} else {
+			boundary.marker = ffirst(d, boundary.position.node)
+			boundary.phase  = .Offset
+		}
+	case .Offset:
+		if boundary.marker != base.NIL_HANDLE && boundary.index < boundary.position.offset {
+			boundary.marker = fnext(d, boundary.marker)
+			boundary.index += 1
+		} else {
+			boundary.position.offset = boundary.index
+			boundary.phase = .Path
+		}
+	case .Character:
+		node   := dom.get(d, boundary.position.node)
+		offset := boundary.position.offset
+		if node.kind == .Text && offset > 0 && offset < len(node.text) && node.text[offset] & 0xC0 == 0x80 {
+			boundary.position.offset -= 1
+		} else {
+			boundary.phase = .Path
+		}
+	case .Path:
+		if boundary.ancestor == base.NIL_HANDLE {
+			capture.status = .Refused
+			return false
+		}
+		path, ok := memory.arena_allocate(&capture.storage, Capture_Path)
+		if !ok {
+			capture.status = .Refused
+			return false
+		}
+		path^         = {boundary.ancestor, boundary.path}
+		boundary.path = path
+		if path.node == d.root do return true
+		// A detached light child does not validate when the document has a shadow tree.
+		boundary.ancestor = dom.flat_parent(d, path.node)
+	}
+	return false
+}
+
+@(private)
+capture_ordered :: proc(capture: ^Range_Capture, d: ^dom.Document, anchor_first: bool) {
+	if !anchor_first { capture.anchor, capture.focus = capture.focus, capture.anchor }
+	if dom.get(d, capture.common).kind == .Text { capture.common = fparent(d, capture.common) }
+	capture_walk_push(capture, d.root, capture.anchor.path, capture.focus.path, true, false, .Text)
+	capture.phase = .Walk
+}
+
+@(private)
+capture_common_step :: proc(capture: ^Range_Capture, d: ^dom.Document) {
+	anchor, focus := capture.anchor_branch, capture.focus_branch
+	if anchor != nil && focus != nil && anchor.node == focus.node {
+		capture.common = anchor.node
+		capture.anchor_branch, capture.focus_branch = anchor.child, focus.child
+		return
+	}
+	if anchor == nil && focus == nil {
+		a, b := capture.anchor.position.offset, capture.focus.position.offset
+		if a == b {
+			capture.status = .Ready
+		} else {
+			capture_ordered(capture, d, a < b)
+		}
+		return
+	}
+	first, second: base.Handle
+	anchor_first := true
+	switch {
+	case anchor == nil:
+		first, second = capture.anchor.marker, focus.node
+	case focus == nil:
+		first, second = capture.focus.marker, anchor.node
+		anchor_first  = false
+	case:
+		first, second = anchor.node, focus.node
+	}
+	if first == second || first == base.NIL_HANDLE {
+		// The ancestor's boundary is before its marker or after its last child.
+		capture_ordered(capture, d, anchor_first == (first == second))
+		return
+	}
+	capture.forward, capture.backward, capture.other = first, first, second
+	capture.forward_anchor_first = anchor_first
+	capture.phase = .Order
+}
+
+@(private)
+capture_order_step :: proc(capture: ^Range_Capture, d: ^dom.Document) {
+	if capture.forward != base.NIL_HANDLE { capture.forward = fnext(d, capture.forward) }
+	if capture.backward != base.NIL_HANDLE { capture.backward = fprev(d, capture.backward) }
+	switch {
+	case capture.forward == capture.other: capture_ordered(capture, d, capture.forward_anchor_first)
+	case capture.backward == capture.other: capture_ordered(capture, d, !capture.forward_anchor_first)
+	case capture.forward == base.NIL_HANDLE && capture.backward == base.NIL_HANDLE: capture.status = .Refused
+	}
+}
+
+range_capture_init :: proc(capture: ^Range_Capture, anchor, focus: Text_Pos, allocator: Allocator) {
+	storage: memory.Arena
+	if capture.prepared && capture.allocator == allocator {
+		if capture.status == .Refused do return
+		storage = capture.storage
+	}
+	capture^ = {status = .Pending, .allocator, .storage, anchor = {position = anchor}, focus = {position = focus}}
+}
+
+// The DOM, style and selection generations must still match. The caller does that
+// check before supplying the page's document and style to each bounded turn.
+range_capture_step :: proc(capture: ^Range_Capture, d: ^dom.Document, st: ^style.Styled, ordered_start: ^base.Handle = nil) -> Range_Capture_Status {
+	// Bound cursor transitions (including non-copying scans) and bytes independently.
+	transition_limit :: 128
+	bytes := capture_byte_limit
+
+	for _ in 0..<transition_limit {
+		if capture.status != .Pending || bytes == 0 || range_capture_needs_memory(capture) do break
+		switch capture.phase {
+		case .Anchor:
+			if capture_boundary_step(capture, &capture.anchor, d) { capture.phase = .Focus }
+		case .Focus:
+			if capture_boundary_step(capture, &capture.focus, d) {
+				capture.anchor_branch, capture.focus_branch = capture.anchor.path, capture.focus.path
+				capture.phase = .Common
+			}
+		case .Common: capture_common_step(capture, d)
+		case .Order: capture_order_step(capture, d)
+		case .Walk:
+			available := min(bytes, memory.arena_remaining(&capture.storage) - capture_transition_reserve)
+			remaining := available
+			capture_walk_step(capture, d, st, &remaining)
+			bytes -= available - remaining
+		}
+		// A cancelable copy event needs the first node, including for a backward selection.
+		if ordered_start != nil && capture.phase == .Walk && capture.status == .Pending {
+			ordered_start^ = capture.anchor.position.node
+			break
+		}
+	}
+
+	return capture.status
+}

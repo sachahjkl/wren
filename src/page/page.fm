@@ -91,7 +91,8 @@ Page :: struct {
 	canvases:     ^Canvas_Page, // its canvases, once one was asked for (canvas.odin); a worker's are its own thread's
 	loader:       ^fetch.Loader,
 	settings:     ^Settings, // shared, owned by the shell; follows preference changes
-	env:       fetch.Environment,
+	env: fetch.Environment,
+	document_url_serial: u64, // Same-document URL changes do not replace the document tag.
 	doc:       ^dom.Document,
 	encoding:  string, // what the document was decoded from (WHATWG name, static: html.canonical_encoding); "" = UTF-8
 	dp:        dom.Dispatcher,
@@ -156,7 +157,7 @@ Page :: struct {
 
 // `parent` is the tab's scope (or the process scope). `document_url` defines the document's origin; an invalid URL gives
 // about:blank. The page makes its own child scope.
-page_create :: proc(loop: ^host.Loop, loader: ^fetch.Loader, settings: ^Settings, parent: ^base.Scope, document_url: string, console: Console_Proc = nil, console_user: rawptr = nil) -> ^Page {
+page_create :: proc(loop: ^host.Loop, loader: ^fetch.Loader, settings: ^Settings, parent: ^base.Scope, document_url: string, console: Console_Proc = nil, console_user: rawptr = nil, worker_host: bool = false) -> ^Page {
 	p         := (memory.new(Page, context.allocator) or_else nil)
 	p.scope    = base.scope_make("page", parent)
 	p.tag      = base.tag_new()
@@ -174,6 +175,8 @@ page_create :: proc(loop: ^host.Loop, loader: ^fetch.Loader, settings: ^Settings
 	p.env.violation_user = p
 	fetch.document_begin(loader, &p.env, p.scope) // the content blocker's per-document state (fetch/intercept.odin)
 	web_init(p)
+	p.web.sw_host = worker_host
+	sw_document_connect(p)
 	timeline_attach(p) // its requests become Resource Timing entries (timeline.odin)
 
 	p.doc = dom.document_create(p.scope, p.tag)

@@ -107,21 +107,6 @@ Pool_Block :: struct {
 	next: ^Pool_Block,
 }
 
-// The runtime's reserved addresses (chunk_block.odin): its pool chunks one after the other, and the spare. Chunks are
-// never given back before the runtime ends, so a bump is the whole allocator, and the block goes in one call.
-Cell_Block :: struct {
-	base:      uintptr,
-	reserved:  int, // 0: no block (Wasm, or the system refused the reserve): chunks come from the allocator
-	committed: int,
-	used:      int,
-}
-
-// Is `p` in the runtime's block? (a block of the spare is not the allocator's to free)
-cell_block_has :: #force_inline proc "contextless" (rt: ^Runtime, p: rawptr) -> bool {
-	a := uintptr(p)
-	return rt.block.reserved > 0 && a >= rt.block.base && a < rt.block.base + uintptr(rt.block.reserved)
-}
-
 // A chunk of the pool: this, the bits of its cells (Chunk_Bits, one per CHUNK_GROUP_GRAINS grains of the chunk), then its blocks.
 // The sweep reads the bits, not the cells: a cell that lives is not touched, and a group whose cells all live is one load.
 Pool_Chunk :: struct {
@@ -141,7 +126,7 @@ Chunk_Bits :: struct {
 pool_refill :: proc(rt: ^Runtime) {
 	size := pool_chunk_size(rt.pool_chunk_count)
 	p: rawptr
-	if rt.block.reserved > 0 {
+	if cell_block_size(rt) > 0 {
 		p = cell_block_take(rt, size)
 	} else {
 		err: mem.Allocator_Error

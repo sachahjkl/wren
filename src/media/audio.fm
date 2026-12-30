@@ -1,18 +1,23 @@
 #module media
 
+time :: #import "std:temporal"
+
 // The audio output: float PCM, interleaved stereo, played at the rate it was opened with. The player writes decoded audio
-// into it (a ring buffer behind the device's thread) and reads where playback is: that position, in frames of audible
-// audio (silence the device played while the ring was empty does not count), is what the media clock follows.
+// into it (a ring buffer behind the device's thread). The media clock follows the count of queued source frames
+// the output has consumed.
 
 Audio_Output :: struct {
 	impl: rawptr,
 	rate: int,
+	clocked_silence: bool, // positions advance without a device
 	// Queues interleaved stereo frames (2 floats each); returns how many frames were taken (the ring may be full).
 	write: proc(o: ^Audio_Output, samples: []f32) -> int,
 	// Frames the ring can take now, and frames queued (in the ring and the device) that were not played yet.
 	room:   proc(o: ^Audio_Output) -> int,
 	queued: proc(o: ^Audio_Output) -> int,
-	// Audible frames played since the last flush, and the monotonic time (mono_ns) that count is true at.
+	// Source frames consumed since the last flush, and their monotonic time (mono_ns).
+	// This count includes queued silence and muted frames, but excludes device underrun padding.
+	// AUDIO_POSITION_UNAVAILABLE means no confirmed count; a zero timestamp disables interpolation.
 	position: proc(o: ^Audio_Output) -> (frames: i64, at: i64),
 	start:    proc(o: ^Audio_Output),
 	stop:     proc(o: ^Audio_Output),
@@ -23,6 +28,25 @@ Audio_Output :: struct {
 	// The device went away (unplugged, format changed): the output is dead, make another.
 	failed:  proc(o: ^Audio_Output) -> bool,
 	destroy: proc(o: ^Audio_Output),
+}
+
+AUDIO_POSITION_UNAVAILABLE :: i64(-1)
+
+// Allow twice the usual half-second ring duration for startup and delayed callbacks.
+AUDIO_STALL_LIMIT :: i64(time.Second)
+
+Audio_Progress :: struct {
+	played:        i64,
+	pending_since: i64,
+	waiting:       bool,
+}
+
+audio_stalled :: proc(progress: ^Audio_Progress, pending: bool, played, now: i64) -> bool {
+	if !pending || !progress.waiting || played > progress.played {
+		progress.pending_since, progress.waiting = now, pending
+	}
+	progress.played = max(progress.played, played)
+	return progress.waiting && now - progress.pending_since >= AUDIO_STALL_LIMIT
 }
 
 // Mixes interleaved `channels`-channel float audio down (or up) to stereo; the usual coefficients (-3 dB for the center and

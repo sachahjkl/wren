@@ -1,10 +1,10 @@
-#+build windows
 // The web APIs of JavaScript (native/js/odin/web_*.odin): each section is one test, which runs scripts of examples/jsweb/*.js in pages of
 // the test server's origin, after a small harness (examples/jsweb/harness.js). What a script finds comes back through `wrenTest`, and each
 // section declares how many tests it runs: testhost.finish fails what ran another number, ran nothing or ended early. A section alone:
 //   build\e2e_test.exe -tests:jsweb_core,zz_the_process_ends_with_nothing_left
 #module e2e_scenarios
 
+#import "base:intrinsics"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
@@ -57,9 +57,9 @@ navigate_hook :: proc(_: rawptr, _: ^page.Page, req: page.Navigate_Request) {
 }
 
 @(private = "file")
-section_begin :: proc(t: ^testing.T, loc := #caller_location) {
+section_begin :: proc(t: ^testing.T, loc := #caller_location, with_server := true) {
 	begin(t, .Pages, loc)
-	serve(t, loc)
+	if with_server { serve(t, loc) }
 	world.settings.web.storage_quota = STORAGE_QUOTA_BYTES
 	if os.get_env("JSWEB_NOJIT", context.temp_allocator) != "" { world.settings.js.jit.enabled = false } // (to tell an engine bug from a script's)
 }
@@ -79,8 +79,10 @@ section_end :: proc() {
 // A page at `address` running examples/jsweb/<name>.js after the harness.
 @(private = "file")
 open :: proc(t: ^testing.T, name: string, address := PAGE) -> ^Probe {
-	pr := page_make(t, name, testenv.url(address))
-	page.set_embedder(pr.p, {navigate = navigate_hook, session = &session, tab_key = "tab-1", storage = storage_world()})
+	// Page creation indexes the document in the service worker registry installed with storage.
+	storage := storage_world()
+	pr      := page_make(t, name, testenv.url(address))
+	page.set_embedder(pr.p, {navigate = navigate_hook, session = &session, tab_key = "tab-1", .storage})
 	harness, herr := os.read_entire_file(DIR + "/harness.js", context.allocator)
 	defer memory.free(harness, context.allocator)
 	src, err := os.read_entire_file(fmt.temp("{}/{}.js", DIR, name), context.allocator)
@@ -384,9 +386,11 @@ sections_cut_short :: proc(t: ^testing.T, turns: int) {
 	}
 
 	// (a script that cannot be compiled, one that throws: nothing of a section ran)
+	storage := storage_world()
+
 	for html in BROKEN_PAGES {
 		pr := page_make(t, "broken", testenv.url(PAGE))
-		page.set_embedder(pr.p, {navigate = navigate_hook, session = &session, tab_key = "tab-1", storage = storage_world()})
+		page.set_embedder(pr.p, {navigate = navigate_hook, session = &session, tab_key = "tab-1", .storage})
 		page_load(pr, html)
 		abandon(pr, turns)
 	}
@@ -421,7 +425,7 @@ jsweb_idb_beside_another_process :: proc(t: ^testing.T) {
 @(test)
 jsweb_idb_pages :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	section_begin(t)
+	section_begin(t, with_server = false)
 	defer section_end()
 	a := open(t, "idb_pages_a")
 	wait_note(a, "LISTENING")
@@ -450,9 +454,45 @@ jsweb_idb_pages :: proc(t: ^testing.T) {
 	// clear site data while a connection is open
 	c       := open(t, "idb_clear")
 	actions := collections.map_make(string, Action, 0, context.temp_allocator)
-	_        = collections.set(&actions, "clear", proc(pr: ^Probe) -> string { page.idb_clear_origin(&world.storage, page.storage_origin_key(pr.p)); return "" })
+	_        = collections.set(&actions, "clear", clear_indexed_db_site_data)
 	wait_script(c, actions)
 	close(c, tests = 1)
+}
+
+@(private = "file")
+clear_indexed_db_site_data :: proc(pr: ^Probe) -> string {
+	Clear :: struct {
+		origin:   string,
+		finished: bool,
+		ok:       bool,
+	}
+	origin := strings.clone(page.storage_origin_key(pr.p), context.allocator) or { return "false" }
+	defer memory.free_string(origin, context.allocator)
+	clear := Clear {.origin}
+
+	page.idb_clear_origin(&world.storage, origin, proc(data: rawptr, ok: bool) {
+			if !ok {
+				intrinsics.atomic_store(&(^Clear)(data).finished, true)
+				return
+			}
+			host.run_blocking(&world.blocking, proc(data: rawptr) {
+					clear := (^Clear)(data)
+					page.bind(&world.pages)
+					defer page.bind(nil)
+					page.storage_clear_disk(&world.storage, clear.origin)
+				}, proc(data: rawptr) {
+					clear := (^Clear)(data)
+					// This request excludes local and session storage.
+					page.storage_clear_registrations(clear.origin)
+					clear.ok = true
+					intrinsics.atomic_store(&clear.finished, true)
+				}, data, proc(data: rawptr) {
+					intrinsics.atomic_store(&(^Clear)(data).finished, true)
+				})
+		}, &clear)
+	// A timeout ends this test process instead of releasing the worker's borrowed state.
+	wait_until(pr.t, "the completion of the site data clear", &clear, proc(clear: ^Clear) -> bool { return intrinsics.atomic_load(&clear.finished) })
+	return "true" if clear.ok else "false"
 }
 
 @(test)

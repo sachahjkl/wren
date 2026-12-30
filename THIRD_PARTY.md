@@ -31,7 +31,7 @@ components below; their license texts are in the executable (bout:licenses) and
 | [brotli-decompressor](https://github.com/dropbox/rust-brotli-decompressor) | 6.1.0 | BSD-3-Clause OR MIT | `native/media` |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) (AAC-LC, MP3, FLAC, Vorbis, PCM audio decoding) | 0.5.4 | MPL-2.0 | `native/media` (Linux / macOS audio) |
 | [opus](https://github.com/SpaceManiac/opus-rs) (bindings to Xiph's [libopus](https://opus-codec.org), built from source by `cc`) | 0.3.0 (libopus 1.x) | MIT (libopus: BSD-3-Clause) | `native/media` (Opus audio) |
-| [cpal](https://github.com/RustAudio/cpal) (audio output: ALSA on Linux, served by PipeWire / PulseAudio) | 0.15.3 | Apache-2.0 | `native/media` (Linux / macOS audio output) |
+| [cpal](https://github.com/RustAudio/cpal) (ALSA on Linux, Core Audio on macOS) | 0.18.2 | Apache-2.0 | `native/media` (audio output) |
 | [openh264](https://github.com/cisco/openh264) (Cisco's H.264 decoder, downloaded at run time, `dlopen`ed; never built from source — the patent licence covers only Cisco's own binaries) | binary release pinned by `wrentool fetch openh264` | BSD-2-Clause | optional, loaded at run time on Linux (`media.h264.backend`) |
 | [libfido2](https://github.com/Yubico/libfido2) (Yubico's CTAP2 library, the system's own; `dlopen`ed, never bundled) | the distribution's | BSD-2-Clause | optional, loaded at run time on Linux (Web Authentication security keys) |
 | [libva / libva-drm](https://github.com/intel/libva) (VA-API, the GPU's video decoder; `dlopen`ed, never bundled) | the distribution's | MIT | optional, loaded at run time on Linux (`media.h264.backend` = `vaapi`) |

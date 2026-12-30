@@ -68,7 +68,9 @@ rows_of :: proc(app: ^App, t: ^Tab, a: ^Dev_Application) -> (rows: []App_Row, ok
 
 		for it in items { _ = collections.append(&out, App_Row { key = it.key, value = it.value, size = len(it.key) + len(it.value) }) }
 	case .Cookies:
-		for c in cookies.all(&app.profile.jar) {
+		iterator := cookies.jar_iterator(&app.profile.jar)
+
+		for c in cookies.snapshot_next(&iterator) {
 			if host == "" || !(c.domain == host || strings.has_suffix(host, (strings.concatenate([]string { ".", c.domain }, context.temp_allocator) or_else ""))) { continue }
 			ss := "None"
 			#partial switch c.same_site { case .Lax: ss = "Lax"; case .Strict: ss = "Strict" }
@@ -103,7 +105,9 @@ count_of :: proc(app: ^App, t: ^Tab, a: App_Area) -> int {
 		host := t.page.env.location.host
 		n    := 0
 
-		for c in cookies.all(&app.profile.jar) { if c.domain == host || strings.has_suffix(host, (strings.concatenate([]string { ".", c.domain }, context.temp_allocator) or_else "")) { n += 1 } }
+		iterator := cookies.jar_iterator(&app.profile.jar)
+
+		for c in cookies.snapshot_next(&iterator) { if c.domain == host || strings.has_suffix(host, (strings.concatenate([]string { ".", c.domain }, context.temp_allocator) or_else "")) { n += 1 } }
 
 		return n
 	}

@@ -92,6 +92,7 @@ Data :: struct {
 	replay_gen:  u8,
 	lru_head, lru_tail: ^Record, // the cached values, most recently used first
 	cache_bytes:        i64,
+	retain_values:      bool,
 	cache_limit:        i64,
 }
 

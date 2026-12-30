@@ -34,9 +34,11 @@ main :: proc() {
 	}
 	commands := []toolbox.Command {
 		{name = "build", usage = "<tool | lexbor | native | js [-out:<folder>] | demos | browser | release | e2e | tests>: build for Apple Silicon", checked = true, positionals = 1, flags = {"out:"}, run_with = build_tool, user = &project},
-		{name = "test", usage = "<darwin>: run the selected Apple Silicon unit tests", checked = true, positionals = 1, run = test_tool},
+		{name = "test", usage = "darwin [-Ui]: run the Apple Silicon tests and include native windows with -Ui", checked = true, positionals = 1, flags = {"Ui"}, run = test_tool},
 		{name = "check-darwin", usage = "check the wrentool package for Apple Silicon", checked = true, run_with = check_tool, user = &project},
 		toolbox.finder_command("Wren", prepare_finder, validate_finder, cold_args = {"--profile", "{profile}"}),
+		{name = "installed-window", usage = "<png>: verify the startup page and controls in a WindowServer capture", checked = true, positionals = 1, run = check_installed_window},
+		{name = "installed-document", usage = "<app-bundle> <private-install-root>: verify a local scripted page in the installed app", checked = true, positionals = 2, run = check_installed_document},
 		{name = "--version", usage = "print the Wren source version", checked = true, run_with = print_version, user = &project},
 	}
 	toolbox.tool_main(project.name, commands, project.version_file)
@@ -88,7 +90,7 @@ test_tool :: proc(args: []string) -> cli.Exit {
 		_ = os.write_standard_error("wrentool test: use 'darwin'\n")
 		return .Usage
 	}
-	return toolbox.ended(darwintests.run())
+	return toolbox.ended(darwintests.run(toolbox.has_flag(args, "Ui")))
 }
 
 @(private)

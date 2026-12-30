@@ -15,3 +15,16 @@ The keymap is the toolkit's (`ext/trame/src/md/features/keymap.md`): `ui.Keymap`
   one "in a new tab" twin per page command, which doubles a dozen lines of the palette, each label untranslatable.
   Refused: listing the built-in pages in the `/` source, where a plain search shows each page twice, as a command and
   as a page.
+
+## Keys delivered to web pages
+
+Trame maps Command to logical Ctrl for shared shortcuts on macOS. Wren keeps that mapping for browser shortcuts
+and edit actions, including the key pairs sent by AppKit's Edit menu. When it builds a DOM keyboard event,
+Wren uses Trame's physical hotkey conversion. Command sets Meta. Control sets Control, even when Command is held.
+Each event uses its own modifier snapshot so a key release can report a different chord from its key press.
+Trame must supply both physical flags on release because Wren cannot recover them from logical Ctrl.
+The host and the JavaScript guest already share the DOM modifier bits. AppKit key equivalents that the menu
+handles stay with the menu.
+
+A listener can cancel the page's default action as before. An injected Ctrl chord without a system modifier still
+sets Control. Pointer events keep their existing modifier mapping.

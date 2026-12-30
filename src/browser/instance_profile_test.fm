@@ -24,7 +24,7 @@ Instance_Test_Wake :: struct {
 	entered, resume: Atomic(bool),
 }
 
-@(private = "file")
+@(private)
 instance_test_wait :: proc(condition: proc(rawptr) -> bool, user: rawptr) -> bool {
 	deadline := time.monotonic_advance(time.monotonic_now(), INSTANCE_TEST_WAIT)
 

@@ -1,0 +1,197 @@
+#module media
+
+#import "std:testing"
+#import "std:sync"
+time :: #import "std:temporal"
+
+@(private = "file") RECOVERY_TEST_RATE :: 1000 // Each frame advances the media time by exactly one millisecond.
+@(private = "file") RECOVERY_PREFILL :: 4 // Leave two frames pending after the fake plays half its prefill.
+@(private = "file") RECOVERY_PLAYED :: RECOVERY_PREFILL / 2
+
+@(private = "file")
+Recovery_Device :: struct {
+	output: Audio_Output,
+	queued, written, writes, budget: int,
+	played: i64,
+	position_missing, fails_start, failed: bool,
+	started, destroyed: bool,
+}
+
+@(private = "file")
+Recovery_Fixture :: struct {
+	devices: [2]Recovery_Device, // One device and one possible replacement.
+	opens:   int,
+	now, silent_now: i64,
+}
+
+@(private = "file")
+recovery_open :: proc(rate: int, silent: bool, data: rawptr) -> ^Audio_Output {
+	fixture := (^Recovery_Fixture)(data)
+	if silent {
+		output := null_audio_open(rate)
+		(^Null_Audio)(output.impl).test_clock = &fixture.silent_now
+		return output
+	}
+	index         := fixture.opens
+	fixture.opens += 1
+	if index >= len(fixture.devices) do return nil
+	device := &fixture.devices[index]
+	device.output = {
+		impl = device,
+		.rate,
+		write = proc(output: ^Audio_Output, samples: []f32) -> int {
+			device        := (^Recovery_Device)(output.impl)
+			device.writes += 1
+			// A broken test must return even if the worker never detects a blocked write.
+			ESCAPE_WRITE :: 4
+			frames := len(samples) / 2
+			if device.writes < ESCAPE_WRITE { frames = min(frames, device.budget) }
+			device.budget   = max(device.budget - frames, 0)
+			device.written += frames
+			device.queued  += frames
+			return frames
+		},
+		queued = proc(output: ^Audio_Output) -> int { return (^Recovery_Device)(output.impl).queued },
+		position = proc(output: ^Audio_Output) -> (i64, i64) {
+			device := (^Recovery_Device)(output.impl)
+			return device.position_missing ?AUDIO_POSITION_UNAVAILABLE: device.played, 0
+		},
+		start = proc(output: ^Audio_Output) {
+			device        := (^Recovery_Device)(output.impl)
+			device.started = !device.fails_start
+			device.failed  = device.fails_start
+		},
+		stop     = proc(output: ^Audio_Output) { (^Recovery_Device)(output.impl).started = false },
+		failed   = proc(output: ^Audio_Output) -> bool { return (^Recovery_Device)(output.impl).failed },
+		set_gain = proc(_: ^Audio_Output, _: f32) {},
+		destroy  = proc(output: ^Audio_Output) { (^Recovery_Device)(output.impl).destroyed = true },
+	}
+	return &device.output
+}
+
+@(private = "file")
+recovery_player :: proc(fixture: ^Recovery_Fixture) -> ^Player {
+	p := player_create(nil, nil, {}, nil, nil) // Drive the audio worker entry points on this test thread.
+	p.a_open, p.a_data = recovery_open, fixture
+	p.a_now         = proc(data: rawptr) -> i64 { return (^Recovery_Fixture)(data).now }
+	p.out, p.a_rate = audio_open_output(p, RECOVERY_TEST_RATE), RECOVERY_TEST_RATE
+	p.a_active, p.a_done_gen = true, p.seek_gen
+	fixture.devices[0].queued, p.a_written = RECOVERY_PREFILL, RECOVERY_PREFILL
+	player_play(p)
+	player_tick(p)
+	return p
+}
+
+@(private = "file")
+recovery_destroy :: proc(p: ^Player) {
+	if p.out != nil { p.out.stop(p.out); p.out.destroy(p.out); p.out = nil }
+	player_destroy(p)
+}
+
+@(test)
+player_audio_full_queue_recovers_after_a_missing_position :: proc(t: ^testing.T) {
+	fixture: Recovery_Fixture
+	p := recovery_player(&fixture)
+	defer recovery_destroy(p)
+	first, next := &fixture.devices[0], &fixture.devices[1]
+	// The first device consumes only half its prefill; refill it and leave it stopped above audio_ahead.
+	first.played, first.queued = RECOVERY_PLAYED, RECOVERY_PREFILL
+	p.a_written += RECOVERY_PLAYED
+	p.settings.audio_ahead = RECOVERY_PLAYED * Time(time.Millisecond)
+	next.budget = RECOVERY_PREFILL
+	testing.expect(t, !audio_wait_ahead(p, p.seek_gen), "the first queue is full")
+	before := player_time(p)
+	first.position_missing = true
+	fixture.now = AUDIO_STALL_LIMIT
+	testing.expect(t, !audio_wait_ahead(p, p.seek_gen), "the replacement queues the lost interval before decoding more")
+	testing.expect_value(t, fixture.opens, 2)
+	testing.expect(t, first.destroyed && next.started)
+	testing.expect_value(t, next.written, RECOVERY_PREFILL)
+	testing.expect_value(t, player_time(p), before)
+}
+
+@(test)
+player_audio_start_failure_uses_silence_without_retry :: proc(t: ^testing.T) {
+	fixture: Recovery_Fixture
+	p := recovery_player(&fixture)
+	defer recovery_destroy(p)
+	fixture.devices[0].fails_start = true
+	if !testing.expect(t, audio_service_output(p, p.seek_gen)) do return
+	testing.expect(t, p.out.clocked_silence)
+	testing.expect(t, fixture.devices[0].destroyed)
+	testing.expect_value(t, fixture.opens, 1)
+	testing.expect_value(t, p.a_written, i64(RECOVERY_PREFILL))
+	testing.expect_value(t, p.error, Player_Error.None)
+}
+
+@(test)
+player_audio_partial_write_recovers_and_drains_an_audio_only_stream :: proc(t: ^testing.T) {
+	fixture: Recovery_Fixture
+	p := recovery_player(&fixture)
+	defer recovery_destroy(p)
+	first, next := &fixture.devices[0], &fixture.devices[1]
+	// The first prefill plays. Accept only the first frame of the next stereo block.
+	first.played, first.queued = RECOVERY_PREFILL, 0
+	first.budget = 1
+	next.budget  = RECOVERY_PREFILL
+	p.a_now = proc(data: rawptr) -> i64 {
+		fixture     := (^Recovery_Fixture)(data)
+		fixture.now += AUDIO_STALL_LIMIT
+		return fixture.now
+	}
+	before := player_time(p)
+	block: [RECOVERY_PREFILL * 2]f32
+	if !testing.expect(t, audio_push(p, block, p.seek_gen, nil, 2, 1)) do return
+	testing.expect(t, first.destroyed, "a zero write stalls even with only one frame queued")
+	testing.expect_value(t, first.written, 1)
+	testing.expect_value(t, next.written, RECOVERY_PREFILL)
+	testing.expect_value(t, player_time(p), before)
+
+	// A second loss at end of stream must keep the audio clock until all accepted frames drain.
+	next.failed = true
+	p.a_eos     = true
+	if !testing.expect(t, audio_service_output(p, p.seek_gen)) do return
+	testing.expect(t, p.out.clocked_silence)
+	testing.expect_value(t, fixture.opens, 2)
+	player_pause(p)
+	testing.expect(t, audio_service_output(p, p.seek_gen))
+	paused := player_time(p)
+	fixture.silent_now += i64(time.Second)
+	player_tick(p)
+	testing.expect(t, !p.ended)
+	testing.expect_value(t, player_time(p), paused)
+
+	player_play(p)
+	player_tick(p)
+	testing.expect(t, audio_service_output(p, p.seek_gen))
+	fixture.silent_now += i64(time.Second)
+	player_tick(p)
+	testing.expect(t, p.ended)
+	testing.expect(t, audio_service_output(p, p.seek_gen))
+	testing.expect(t, !p.a_running)
+	testing.expect_value(t, player_time(p), before + RECOVERY_PREFILL * Time(time.Millisecond))
+	old_generation := p.seek_gen
+	player_seek(p, before)
+	testing.expect(t, !audio_service_output(p, old_generation))
+	testing.expect_value(t, player_time(p), before)
+}
+
+@(test)
+player_audio_silent_output_queries_use_the_last_sample_on_contention :: proc(t: ^testing.T) {
+	output := null_audio_open(RECOVERY_TEST_RATE)
+	defer output.destroy(output)
+	null := (^Null_Audio)(output.impl)
+	clock: i64
+	null.test_clock = &clock
+	prefill: [RECOVERY_PREFILL * 2]f32
+	testing.expect_value(t, output.write(output, prefill), RECOVERY_PREFILL)
+	output.start(output)
+	clock     += i64(time.Millisecond)
+	played, _ := output.position(output)
+	sync.mutex_lock(&null.mu)
+	defer sync.mutex_unlock(&null.mu)
+	frames, at := output.position(output)
+	testing.expect_value(t, frames, played)
+	testing.expect_value(t, at, i64(0))
+	testing.expect_value(t, output.queued(output), RECOVERY_PREFILL - int(played))
+}

@@ -1,0 +1,252 @@
+#module browser
+
+#import "std:memory"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:forms"
+#import "wb:host"
+#import "wb:page"
+
+clipboard_selection_start :: proc(app: ^App, w: ^Browser_Window, document: ^page.Page) -> bool {
+	if !clipboard_window_open(w) || document == nil || !document.selection.has ||
+	document.selection.anchor == document.selection.focus do return false
+	target := clipboard_copy_target(app, w, document, .Copy_Selection) or_return
+	if clipboard_document(app, w, target) != document do return false
+	job := clipboard_reserve(app, w, target)
+	if job == nil do return false
+	return clipboard_selection_begin(job, document)
+}
+
+@(private = "file")
+clipboard_selection_begin :: proc(job: ^Clipboard_Work, document: ^page.Page) -> bool {
+	// The empty arena records identity now. Only the worker obtains its first block.
+	allocator := clipboard_snapshot_allocator(&job.payload)
+	job.phase  = .Preparing
+	status    := page.selection_capture_start(document, &job.selection, allocator, with_source_url = true, dispatch_copy = true)
+	if !clipboard_selection_schedule(job, status) {
+		clipboard_retire(job.app, job)
+		return false
+	}
+	job.app.clipboard_workers.preparing += 1
+	return true
+}
+
+@(private = "file")
+clipboard_selection_schedule :: proc(job: ^Clipboard_Work, status: page.Selection_Capture_Status) -> bool {
+	app := job.app
+	switch status {
+	case .Refused: return false
+	case .Pending:
+		if page.selection_capture_needs_memory(&job.selection) {
+			host.run_blocking(&app.blocking, clipboard_selection_supply, clipboard_selection_resume, job, clipboard_refused)
+		} else {
+			host.next_turn(&app.loop, &job.continuation, clipboard_selection_resume, job)
+		}
+	case .Ready:
+		host.run_blocking(&app.blocking, clipboard_selection_serialize, clipboard_prepared, job, clipboard_refused)
+	}
+	return !job.payload.refused
+}
+
+@(private = "file")
+clipboard_selection_supply :: proc(data: rawptr) {
+	_ = page.selection_capture_supply(&(^Clipboard_Work)(data).selection)
+}
+
+@(private = "file")
+clipboard_selection_document :: proc(job: ^Clipboard_Work) -> ^page.Page {
+	document := clipboard_selection_document_origin(job)
+	if !page.selection_capture_current(document, &job.selection) do return nil
+	return document
+}
+
+@(private = "file")
+clipboard_selection_resume :: proc(data: rawptr) {
+	job := (^Clipboard_Work)(data)
+	if document := clipboard_selection_document(job); document != nil {
+		status := page.selection_capture_resume(document, &job.selection)
+		// A copy listener can replace the document or start another write on this stack.
+		if status != .Refused && clipboard_selection_document(job) != nil && clipboard_selection_schedule(job, status) do return
+	}
+	// No other callback owns the slot. Unblock later writes even when a listener canceled this one.
+	job.cancelled = true
+	clipboard_prepared(job)
+}
+
+@(private = "file")
+clipboard_selection_serialize :: proc(data: rawptr) {
+	job     := (^Clipboard_Work)(data)
+	payload := &job.payload
+	defer clipboard_input_free(payload)
+	allocator      := base.arena_allocator(&payload.arena)
+	text, html, ok := page.selection_capture_serialize(&job.selection, allocator)
+	if !ok || text == "" && html == "" do return
+	if html != "" {
+		payload.address = page.selection_capture_source_url(&job.selection, allocator) or { return }
+	}
+	payload.text, payload.html, payload.text_present = text, html, true
+	payload.prepared = clipboard_prepare_write(payload)
+}
+
+clipboard_prepare_write :: proc(payload: ^Clipboard_Payload) -> ^platform.Clipboard_Write {
+	content := platform.Clipboard_Content {text = payload.text, html = payload.html, source_url = payload.address}
+	if payload.pixels.owner != nil {
+		image, packed := clipboard_pack_image(payload.pixels.pixels, payload.pixels.width, payload.pixels.height, payload.pixels.stride)
+		if !packed do return nil
+		content.image = image
+	}
+	return platform.clipboard_write_prepare(content, text_present = payload.text_present)
+}
+
+clipboard_read_start :: proc(app: ^App, window: ^Browser_Window, target: Clipboard_Target) -> bool {
+	job := clipboard_reserve(app, window, target)
+	if job == nil do return false
+	return clipboard_read_begin(app, job)
+}
+
+@(private = "file")
+clipboard_read_begin :: proc(app: ^App, job: ^Clipboard_Work) -> bool {
+	job.phase = .Ready
+	clipboard_advance(app, incoming_read = job)
+	return job.phase != .Free
+}
+
+clipboard_form_read :: proc(app: ^App, document: ^page.Page, field: base.Handle) -> bool {
+	target := clipboard_form_target(app, document, field, .Paste) or_return
+	return clipboard_read_start(app, active_window(app), target)
+}
+
+clipboard_copy_target :: proc(app: ^App, w: ^Browser_Window, document: ^page.Page, operation: Clipboard_Operation) -> (Clipboard_Target, bool) {
+	tab := window_current_tab(app, w)
+	if document == nil || tab == nil || tab.page != page.page_top(document) do return {}, false
+	id := page.page_id(document)
+	if id == 0 do return {}, false
+	return {.operation, tab = tab.id, document = id, navigation_started = tab.nav_state.started}, true
+}
+
+clipboard_js_request :: proc(document: ^page.Page, promise: u64, write: bool, text: string) -> bool {
+	app := the_app
+	if app == nil || promise == 0 do return false
+	id := page.page_id(document)
+	if id == 0 do return false
+	target := Clipboard_Target {operation = write ? .Web_Write: .Web_Read, document = id, .promise}
+	w: ^Browser_Window
+	if tab := tab_of_page(app, page.page_top(document)); tab != nil {
+		target.tab = tab.id
+		target.navigation_started = tab.nav_state.started
+		w, _ = window_of_tab(app, tab)
+	} else if document.ext != nil {
+		// An offscreen extension document with the manifest permission has no tab of its own.
+		w = active_window(app)
+	}
+	if write { return clipboard_write_start(app, w, target, text = text) }
+	return clipboard_read_start(app, w, target)
+}
+
+// A context-menu gesture happens in a build. Reserve now and use the owner loop for the page work.
+clipboard_context_edit :: proc(app: ^App, document: ^page.Page, operation: Clipboard_Operation,
+	field: base.Handle = base.NIL_HANDLE, view: page.Image_View = {}) {
+	window := active_window(app)
+	target: Clipboard_Target
+	found: bool
+	if operation == .Copy_Selection || operation == .Copy_Image {
+		target, found = clipboard_copy_target(app, window, document, operation)
+	} else {
+		target, found = clipboard_form_target(app, document, field, operation)
+	}
+	if !found do return
+	job := clipboard_reserve(app, window, target)
+	if job == nil do return
+	job.phase = .Preparing
+	job.selection_serial = document.selection.serial
+	job.image_view       = view
+	host.next_turn(&app.loop, &job.continuation, clipboard_context_run, job)
+}
+
+@(private = "file")
+clipboard_context_run :: proc(data: rawptr) {
+	job      := (^Clipboard_Work)(data)
+	app      := job.app
+	document := clipboard_selection_document_origin(job)
+	if document == nil { clipboard_retire(app, job); return }
+	switch job.target.operation {
+	case .Copy_Selection:
+		if document.selection.serial != job.selection_serial { clipboard_retire(app, job); return }
+		_ = clipboard_selection_begin(job, document)
+	case .Copy_Image:
+		view   := job.image_view
+		pixels := page.frame_pixels(view.id, f64(host.now_ns(&app.loop)) / 1e6, view.pixel_size[0], view.pixel_size[1])
+		if !pixels.ok || pixels.owner == nil { clipboard_retire(app, job); return }
+		_ = clipboard_write_borrowed(app, job, "", pixels = pixels)
+	case .Cut, .Copy_Field:
+		clipboard_form_write(job, document)
+	case .Paste:
+		job.phase = .Ready
+		clipboard_advance(app)
+	case .None, .Copy_Text, .Copy_Address, .Web_Read, .Web_Write, .Vault_Copy, .Vault_Clear:
+		clipboard_retire(app, job)
+	}
+}
+
+clipboard_context_copy_text :: proc(app: ^App, document: ^page.Page, text: ^string) {
+	window        := active_window(app)
+	target, found := clipboard_copy_target(app, window, document, .Copy_Text)
+	if !found || text^ == "" do return
+	job := clipboard_reserve(app, window, target)
+	if job == nil do return
+	// The menu already owns a snapshot. Hand it to the worker without copying it in the build.
+	job.payload.text, job.payload.text_allocator, job.payload.text_present = text^, context.allocator, true
+	text^ = ""
+	_     = clipboard_queue_prepare(app, job)
+}
+
+@(private = "file")
+clipboard_selection_document_origin :: proc(job: ^Clipboard_Work) -> ^page.Page {
+	app := job.app
+	if app.shutting_down || app.clipboard_workers.stopping || job.cancelled || host.now_ns(&app.loop) >= job.deadline do return nil
+	return clipboard_document(app, window_by_id(app, job.window), job.target)
+}
+
+// The page checks permission before reaching the browser's clipboard.
+clipboard_js_init :: proc(app: ^App) { app.pages.clipboard_embedder = { request = clipboard_js_request } }
+
+clipboard_js_destroy :: proc(app: ^App) { app.pages.clipboard_embedder = {} }
+
+form_clipboard_cut :: proc(app: ^App, document: ^page.Page, _: ^forms.Forms, field: base.Handle) {
+	clipboard_form_cut(app, document, field)
+}
+
+form_clipboard_paste :: proc(app: ^App, document: ^page.Page, _: ^forms.Forms, field: base.Handle) {
+	_ = clipboard_form_read(app, document, field)
+}
+
+form_clipboard_copy :: proc(app: ^App, document: ^page.Page, field: base.Handle) {
+	target, found := clipboard_form_target(app, document, field, .Copy_Field)
+	if !found do return
+	job := clipboard_reserve(app, active_window(app), target)
+	if job != nil { clipboard_form_write(job, document) }
+}
+
+// The worker packs padded rows before preparing the native write.
+clipboard_set_image :: proc(app: ^App, document: ^page.Page, pixels: page.Frame_Pixels) -> bool {
+	window := active_window(app)
+	if pixels.owner == nil do return false
+	target := clipboard_copy_target(app, window, document, .Copy_Image) or_return
+	job    := clipboard_reserve(app, window, target)
+	if job == nil do return false
+	return clipboard_write_borrowed(app, job, "", pixels = pixels)
+}
+
+clipboard_pack_image :: proc(rgba: []u8, w, h, stride: int, allocator: Allocator = context.temp_allocator) -> (platform.Clipboard_Image, bool) {
+	CHANNELS :: 4 // RGBA8 stores one byte per channel.
+	if w <= 0 || h <= 0 || w > len(rgba) / CHANNELS do return {}, false
+	row := w * CHANNELS
+	if stride < row || h - 1 > (len(rgba) - row) / stride do return {}, false
+	px := rgba
+	if stride != row {
+		px = memory.make_slice(u8, row * h, allocator) or { return {}, false }
+
+		for y in 0..<h { copy(px[y * row:][:row], rgba[y * stride:][:row]) }
+	}
+	return {rgba = px[:row * h], size = {w, h}}, true
+}

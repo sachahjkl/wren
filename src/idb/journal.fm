@@ -5,8 +5,10 @@ endian :: #import "std:bytes"
 #import "std:slice"
 #import "std:text/strconv"
 #import "std:strings"
+#import "std:os"
 #import "std:collections"
 #import "std:memory"
+#import "wb:base"
 
 // A frame reader reads at least this much at a time, and moves its buffer down once this much of it is consumed.
 FRAME_READ_CHUNK_BYTES :: 1 << 20
@@ -31,7 +33,7 @@ FILE_IO_MAX_CHUNK :: 1 << 30
 //
 // Files: `<origin>.widb` is the journal, `<origin>.widx` its checkpoint. A compaction writes a new generation, `<origin>~N.widb`
 // and `<origin>~N.widx`, and the old files go once nothing reads them: the highest generation with a readable journal is the
-// current one.
+// current one after validation.
 
 FILE_MAGIC :: "WIDB"
 FILE_FORMAT :: 1
@@ -56,18 +58,18 @@ file_header :: proc() -> [HEADER_SIZE]byte {
 }
 
 // Appends the framing of a payload (kind + ops) to `out`.
-frame_payload :: proc(out: ^collections.Array(byte), ops: []byte) {
-	n := len(ops) + 1
-	var_len: [4]byte
-	endian.put_u32(var_len, u32(n), .Little)
-	crc_in   := (memory.make_slice(byte, n, context.temp_allocator) or_else nil)
-	crc_in[0] = RECORD_BATCH
-	copy(crc_in[1:], ops)
-	var_crc: [4]byte
-	endian.put_u32(var_crc, hash.crc32(crc_in), .Little)
-	_ = collections.append_slice(out, var_len)
-	_ = collections.append_slice(out, var_crc)
-	_ = collections.append_slice(out, crc_in)
+frame_payload :: proc(out: ^collections.Array(byte), ops: []byte) -> bool {
+	start        := out.count
+	payload_size := len(ops) + 1
+	if payload_size > int(max(u32)) do return false
+	if collections.resize(out, start + FRAME_HEADER + payload_size) != .None do return false
+	header    := out.data[start:start + FRAME_HEADER]
+	payload   := out.data[start + FRAME_HEADER:out.count]
+	payload[0] = RECORD_BATCH
+	copy(payload[1:], ops)
+	endian.put_u32(header, u32(payload_size), .Little)
+	endian.put_u32(header[size_of(u32):], hash.crc32(payload), .Little)
+	return true
 }
 
 ////////////////////////////////
@@ -82,6 +84,7 @@ Frame_Reader :: struct {
 	base: i64, // the file offset of buf[0]
 	pos:  int,
 	end:  i64, // the end of the last good record
+	read_failed: bool,
 }
 
 frame_reader_init :: proc(fr: ^Frame_Reader, f: File, size, from: i64, allocator: Allocator) {
@@ -106,8 +109,15 @@ fr_fill :: proc(fr: ^Frame_Reader, need: int) -> bool {
 	if left < i64(need - have) do return false
 	n   := int(min(left, i64(max(need - have, FRAME_READ_CHUNK_BYTES))))
 	old := fr.buf.count
-	_    = collections.resize(&fr.buf, old + n)
-	if !file_read_at(fr.f, at, collections.to_slice(&fr.buf)[old:]) { _ = collections.resize(&fr.buf, old); return false }
+	if collections.resize(&fr.buf, old + n) != .None {
+		fr.read_failed = true
+		return false
+	}
+	if !file_read_at(fr.f, at, collections.to_slice(&fr.buf)[old:]) {
+		fr.read_failed = true
+		_ = collections.resize(&fr.buf, old)
+		return false
+	}
 	return true
 }
 
@@ -174,16 +184,18 @@ load_file :: proc(path: string, allocator: Allocator, paged: bool = false) -> (r
 	f, ok := file_open(path, false, false)
 	if !ok do return
 	defer file_close(&f)
-	size, _      := file_size(f)
+	size, sized := file_size(f)
+	if !sized { res.damaged = true; return }
 	res.file_size = size
-	// shorter than a header: a file whose creation was interrupted, nothing in it (rewritten); another content: not ours
-	if size < HEADER_SIZE do return
-	hdr: [HEADER_SIZE]byte
-	if !file_read_at(f, 0, hdr) do return
-	if string(hdr[:4]) != FILE_MAGIC { res.alien = true; return }
-	if v, _ := endian.get_u32(hdr[4:], .Little); v != FILE_FORMAT { res.alien = true; return }
+	switch journal_header(f, size, FILE_MAGIC, FILE_FORMAT) {
+	case .Short: return
+	case .Foreign, .Unsupported: res.alien = true; return
+	case .Unreadable, .Missing, .Non_Regular: res.damaged = true; return
+	case .Valid:
+	}
 	fr: Frame_Reader
 	frame_reader_init(&fr, f, size, HEADER_SIZE, context.temp_allocator)
+	defer frame_reader_destroy(&fr)
 	res.good_len = HEADER_SIZE
 
 	for {
@@ -193,15 +205,20 @@ load_file :: proc(path: string, allocator: Allocator, paged: bool = false) -> (r
 		res.records += 1
 	}
 
-	res.damaged = res.good_len < res.file_size
+	res.damaged = fr.read_failed || res.good_len < res.file_size
 	return
 }
 
 // Writes `data` at `offset` of the file (created if needed), cutting whatever follows, optionally flushed to the disk.
 // `data` begins with the header when offset is 0. False if it could not be written; the file is then cut back to `offset`.
 append_file :: proc(path: string, offset: i64, data: []byte, flush: bool) -> bool {
-	f := file_open(path, true, true) or_return
+	f, _, header := inspect_storage_file(path, FILE_MAGIC, FILE_FORMAT, write = true)
 	defer file_close(&f)
+	if header == .Missing && offset == 0 {
+		f = file_create_exclusive(path) or_return
+	} else if header != .Valid && !(header == .Short && offset == 0) {
+		return false
+	}
 	if size, sok := file_size(f); sok && size > offset {
 		if !file_truncate(f, offset) do return false
 	}
@@ -218,8 +235,13 @@ append_file :: proc(path: string, offset: i64, data: []byte, flush: bool) -> boo
 
 // Replaces the file by `data` (header included) atomically: a temporary file, flushed, renamed over it.
 replace_file :: proc(path: string, data: []byte, flush: bool) -> bool {
-	parts := [][]byte {data}
-	return file_replace_parts(path, parts, flush)
+	temporary := strings.concatenate([]string { path, ".tmp" }, context.temp_allocator) or { return false }
+	file      := open_storage_temp(temporary, FILE_MAGIC, FILE_FORMAT) or_return
+	defer file_close(&file)
+	if file_truncate(file, 0) && file_write_at(file, 0, data) && (!flush || file_sync(file)) &&
+	publish_storage_file(file, temporary, path, FILE_MAGIC, FILE_FORMAT, allow_short = true) do return true
+	_ = remove_checked_file(temporary, file)
+	return false
 }
 
 @(private)
@@ -264,9 +286,12 @@ generation_of :: proc(rest, ext: string) -> (gen: u32, ok: bool) {
 	if rest == ext do return 0, true
 	if !strings.has_prefix(rest, "~") || !strings.has_suffix(rest, ext) { return 0, false }
 	digits := rest[1:len(rest) - len(ext)]
-	if len(digits) == 0 do return 0, false
+	if len(digits) == 0 || digits[0] == '0' do return 0, false
+
+	for digit in digits { if digit < '0' || digit > '9' do return 0, false }
+
 	n, parsed := strconv.parse_u64(digits)
-	if !parsed || n == 0 || n > 0xFFFF_FFFF do return 0, false
+	if !parsed || n > u64(max(u32)) do return 0, false
 	return u32(n), true
 }
 
@@ -284,8 +309,54 @@ storage_file_stem :: proc(name: string) -> (string, bool) {
 	return name[:end], true
 }
 
+Storage_File :: struct { stem: string, size: i64 }
+
+// The site inventory decodes escapes. Match the encoder so aliases cannot appear under a different origin.
+@(private)
+storage_stem_is_canonical :: proc(stem: string) -> bool {
+	unescaped :: proc(value: byte) -> bool {
+		return (value >= 'a' && value <= 'z') || (value >= '0' && value <= '9') || value == '.' || value == '-'
+	}
+
+	for index := 0; index < len(stem); index += 1 {
+		if unescaped(stem[index]) do continue
+		if stem[index] != '_' || index + 2 >= len(stem) do return false
+		first, second := stem[index + 1], stem[index + 2]
+		if (first >= 'a' && first <= 'f') || (second >= 'a' && second <= 'f') do return false
+		high, low := base.hex_value(first), base.hex_value(second)
+		if high < 0 || low < 0 || unescaped(byte(high << 4 | low)) do return false
+		index += 2
+	}
+
+	return true
+}
+
+// The site inventory must not disappear when an unrelated entry vanishes during the scan.
+storage_files :: proc(profile: string) -> ([]Storage_File, bool) {
+	allocator := context.temp_allocator
+	dir       := strings.concatenate([]string { profile, "/idb" }, allocator) or { return nil, false }
+	names     := dir_files_with_prefix(dir, "") or_return
+	files     := collections.array_make(Storage_File, 0, allocator)
+	ok        := true
+
+	for name in names {
+		stem := storage_file_stem(name) or_continue
+		if !storage_stem_is_canonical(stem) do continue
+		path := strings.concatenate([]string { dir, SEP, name }, allocator) or { return nil, false }
+		magic, format      := storage_format(name)
+		file, size, header := inspect_storage_file(path, magic, format)
+		file_close(&file)
+		if header == .Unreadable { ok = false; continue }
+		if header != .Valid && !(header == .Unsupported && size >= HEADER_SIZE) do continue
+		if collections.append(&files, Storage_File { stem, .size }) != .None do return nil, false
+	}
+
+	return collections.to_slice(&files), ok
+}
+
 Origin_Load :: struct {
 	data:       Data,
+	failed:     bool,
 	jfile:      File, // the journal, open for reading and writing (invalid: there is none yet)
 	jgen:       u32,
 	good_len:   i64, // where the next record goes (0: the header is still to write)
@@ -299,57 +370,195 @@ Origin_Load :: struct {
 	tail_bytes: i64, // journal after the checkpoint
 }
 
-// Opens the origin whose files are `<dir>/<stem>...`: picks the current generation (removing the older ones), reads the
-// checkpoint's directory and the tail of the journal, or replays the journal in a stream. Any thread; memory from `allocator`.
-load_origin :: proc(dir, stem: string, allocator: Allocator) -> (res: Origin_Load) {
+Journal_Header :: enum { Missing, Non_Regular, Valid, Short, Foreign, Unsupported, Unreadable }
+
+@(private)
+inspect_storage_file :: proc(path, magic: string, version: u32, write: bool = false) -> (file: File, size: i64, header: Journal_Header) {
+	if path == "" do return {}, 0, .Unreadable
+	info, status := os.lstat(path, context.temp_allocator)
+	if status == .Not_Found do return {}, 0, .Missing
+	if status != .None do return {}, 0, .Unreadable
+	if info.type != .Regular do return {}, 0, .Non_Regular
+	file = file_open(path, write, false) or {
+		_, current := os.lstat(path, context.temp_allocator)
+		return {}, 0, .Missing if current == .Not_Found else Journal_Header.Unreadable
+	}
+	size   = file_size(file) or { return file, 0, .Unreadable }
+	header = journal_header(file, size, magic, version)
+	return
+}
+
+// Use the checked handle for all reads. A later path lookup can resolve to a different file.
+@(private)
+open_storage_file :: proc(path, magic: string, version: u32, write: bool = false) -> (File, bool) {
+	file, _, header := inspect_storage_file(path, magic, version, write)
+	if header == .Valid do return file, true
+	file_close(&file)
+	return {}, false
+}
+
+@(private)
+storage_format :: proc(name: string) -> (string, u32) {
+	if strings.has_suffix(name, ".widb") do return FILE_MAGIC, FILE_FORMAT
+	return CK_MAGIC, CK_FORMAT
+}
+
+// Reuse a temporary name only if the existing file can come from an interrupted write.
+@(private)
+open_storage_temp :: proc(path, magic: string, version: u32) -> (File, bool) {
+	if file, created := file_create_exclusive(path); created do return file, true
+	file, _, header := inspect_storage_file(path, magic, version, write = true)
+	if header == .Valid || header == .Short do return file, true
+	file_close(&file)
+	return {}, false
+}
+
+// The identity check narrows the race; unlink still operates on a name, not on this handle.
+@(private)
+remove_checked_file :: proc(path: string, file: File) -> bool {
+	if file_matches_path(file, path) do return file_delete_if_present(path)
+	_, status := os.lstat(path, context.temp_allocator)
+	return status == .Not_Found
+}
+
+@(private)
+remove_storage_file :: proc(path, magic: string, version: u32, allow_short: bool = false) -> bool {
+	file, _, header := inspect_storage_file(path, magic, version)
+	defer file_close(&file)
+	if header == .Valid || (allow_short && header == .Short) do return remove_checked_file(path, file)
+	return header != .Unreadable && header != .Unsupported
+}
+
+@(private)
+publish_storage_file :: proc(source: File, temporary, path, magic: string, version: u32, allow_short: bool = false) -> bool {
+	destination, _, header := inspect_storage_file(path, magic, version)
+	defer file_close(&destination)
+	if !file_matches_path(source, temporary) do return false
+	if header == .Missing do return file_publish_new(temporary, path)
+	if header != .Valid && !(allow_short && header == .Short) do return false
+	matches := file_matches_path(destination, path)
+	// Windows can refuse replacement while our destination handle is still open.
+	file_close(&destination)
+	return matches && file_rename(temporary, path)
+}
+
+// Journal and checkpoint headers start with the same magic and version fields.
+@(private)
+journal_header :: proc(file: File, size: i64, magic: string, version: u32) -> Journal_Header {
+	if size < 0 do return .Unreadable
+	if size == 0 do return .Short
+	header: [HEADER_SIZE]byte
+	count := int(min(size, HEADER_SIZE))
+	if !file_read_at(file, 0, header[:count]) do return .Unreadable
+	magic_bytes := min(count, len(magic))
+	if string(header[:magic_bytes]) != magic[:magic_bytes] do return .Foreign
+	if count <= len(magic) do return .Short
+	version_bytes: [size_of(u32)]byte
+	endian.put_u32(version_bytes, version, .Little)
+	if string(header[len(magic):count]) != string(version_bytes[:count - len(magic)]) do return .Unsupported
+	return .Valid if count == HEADER_SIZE else .Short
+}
+
+@(private)
+clean_journal_generations :: proc(dir, stem: string, names: []string, selected: u32) {
+	for name in names {
+		rest      := name[len(stem):]
+		temporary := strings.has_suffix(rest, ".tmp")
+		if temporary { rest = rest[:len(rest) - len(".tmp")] }
+		generation, journal := generation_of(rest, ".widb")
+		if !journal {
+			generation = generation_of(rest, ".widx") or_continue
+		}
+		if !temporary && generation >= selected do continue
+		path := strings.concatenate([]string {dir, SEP, name}, context.temp_allocator) or_continue
+		magic, format := storage_format(rest)
+		_ = remove_storage_file(path, magic, format)
+	}
+}
+
+// Select and replay an origin on the storage worker before cleaning up retired generations.
+load_origin :: proc(dir, stem: string, allocator: Allocator, retain_values := false) -> (res: Origin_Load) {
+	names, listed := dir_files_with_prefix(dir, stem)
 	data_init(&res.data, allocator)
-	res.data.replay_gen = 0
-	names := dir_files_with_prefix(dir, stem)
-	gens  := collections.array_make(u32, 0, context.temp_allocator)
+	if !listed { res.failed = true; return }
+	generations := collections.array_make(u32, 0, context.temp_allocator)
 
-	for n in names {
-		rest := n[len(stem):]
-		if g, ok := generation_of(rest, ".widb"); ok { _ = collections.append(&gens, g) }
-		if strings.has_suffix(rest, ".tmp") && (strings.has_prefix(rest, ".wid") || strings.has_prefix(rest, "~")) {
-			file_delete((strings.concatenate([]string {dir, SEP, n}, context.temp_allocator) or_else "")) // a write that never finished
+	for name in names {
+		generation := generation_of(name[len(stem):], ".widb") or_continue
+		if collections.append(&generations, generation) != .None { res.failed = true; return }
+	}
+
+	slice.sort_by(collections.to_slice(&generations), proc(a, b: u32) -> bool { return a > b })
+	short: Origin_Load
+	defer file_close(&short.jfile)
+
+	for generation in collections.to_slice(&generations) {
+		name := generation_name(stem, generation, ".widb", context.temp_allocator)
+		path := strings.concatenate([]string { dir, SEP, name }, context.temp_allocator) or { res.failed = true; return }
+		file, size, header := inspect_storage_file(path, FILE_MAGIC, FILE_FORMAT, write = true)
+		if header == .Valid {
+			candidate := replay_generation(dir, stem, generation, file, size, allocator)
+			if !candidate.failed && retain_values {
+				candidate.failed = !load_resident_values(&candidate.data, candidate.jfile)
+			}
+			if !candidate.failed {
+				clean_journal_generations(dir, stem, names, generation)
+			} else {
+				file_close(&candidate.jfile)
+			}
+			data_destroy(&res.data)
+			return candidate
+		}
+		if header == .Short && !file_valid(short.jfile) {
+			short = Origin_Load {jfile = file, jgen = generation, .size}
+			continue
+		}
+		file_close(&file)
+		if header == .Unreadable { res.failed = true; return }
+		if header == .Unsupported { res.alien = true; return }
+	}
+
+	if file_valid(short.jfile) {
+		res.jfile, res.jgen, res.size = short.jfile, short.jgen, short.size
+		res.data.replay_gen = u8(short.jgen & 1)
+		short.jfile         = {}
+		return
+	}
+
+	// Do not let the first write open a directory or follow a link at generation zero.
+	base_path := strings.concatenate([]string { dir, SEP, stem, ".widb" }, context.temp_allocator) or { res.failed = true; return }
+	_, status := os.lstat(base_path, context.temp_allocator)
+	res.alien  = status == .None
+	res.failed = status != .None && status != .Not_Found
+	return
+}
+
+@(private)
+load_resident_values :: proc(data: ^Data, journal: File) -> bool {
+	for database in collections.to_slice(&data.dbs) {
+		for store in collections.to_slice(&database.stores) {
+			if store.resident && !store_read_values(data, store, journal) do return false
 		}
 	}
 
-	if gens.count == 0 do return
-	slice.sort_by(collections.to_slice(&gens), proc(a, b: u32) -> bool { return a > b })
-	res.jgen = gens.data[0]
-	res.data.replay_gen = u8(res.jgen & 1)
+	return true
+}
 
-	// older generations: what a finished compaction left (or one that died: the highest generation is complete)
-	for g in collections.to_slice(&gens)[1:] {
-		file_delete((strings.concatenate([]string {dir, SEP, generation_name(stem, g, ".widb", context.temp_allocator)}, context.temp_allocator) or_else ""))
-		file_delete((strings.concatenate([]string {dir, SEP, generation_name(stem, g, ".widx", context.temp_allocator)}, context.temp_allocator) or_else ""))
-	}
-
-	for n in names {
-		rest := n[len(stem):]
-		if g, ok := generation_of(rest, ".widx"); ok && g != res.jgen {
-			file_delete((strings.concatenate([]string {dir, SEP, n}, context.temp_allocator) or_else ""))
-		}
-	}
-
-	jpath := (strings.concatenate([]string {dir, SEP, generation_name(stem, res.jgen, ".widb", context.temp_allocator)}, context.temp_allocator) or_else "")
-	f, ok := file_open(jpath, true, false)
-	if !ok do return
-	size, _  := file_size(f)
-	res.size  = size
-	res.jfile = f
-	if size < HEADER_SIZE do return // creation interrupted: nothing in it (the first write starts it again)
-	hdr: [HEADER_SIZE]byte
-	if !file_read_at(f, 0, hdr) do return
-	if string(hdr[:4]) != FILE_MAGIC { res.alien = true; file_close(&res.jfile); return }
-	if v, _ := endian.get_u32(hdr[4:], .Little); v != FILE_FORMAT { res.alien = true; file_close(&res.jfile); return }
+@(private)
+replay_generation :: proc(dir, stem: string, generation: u32, f: File, size: i64, allocator: Allocator) -> (res: Origin_Load) {
+	data_init(&res.data, allocator)
+	res.jfile, res.jgen, res.size = f, generation, size
+	res.data.replay_gen = u8(generation & 1)
 
 	// the checkpoint
 	from   := i64(HEADER_SIZE)
 	ckpath := (strings.concatenate([]string {dir, SEP, generation_name(stem, res.jgen, ".widx", context.temp_allocator)}, context.temp_allocator) or_else "")
-	if ckf, cok := file_open(ckpath, false, false); cok {
-		if cd, dok := ck_read_directory(ckf, size, context.temp_allocator); dok {
+	if ckf, cok := open_storage_file(ckpath, CK_MAGIC, CK_FORMAT); cok {
+		defer file_close(&ckf)
+		// A readable checkpoint can show that a compacted image lost whole batches.
+		limit := max(i64) if generation != 0 else size
+		if cd, dok := ck_read_directory(ckf, limit, context.temp_allocator); dok {
+			if cd.journal_len > size { res.failed = true; return }
 			if ck_apply_directory(&res.data, &cd) {
 				res.ck_len, res.ck_gen = cd.journal_len, res.jgen
 				from = cd.journal_len
@@ -359,24 +568,28 @@ load_origin :: proc(dir, stem: string, allocator: Allocator) -> (res: Origin_Loa
 				res.data.replay_gen = u8(res.jgen & 1)
 			}
 		}
-		file_close(&ckf)
 	}
 	res.full = res.ck_len == 0
 	fr: Frame_Reader
 	frame_reader_init(&fr, f, size, from, context.temp_allocator)
+	defer frame_reader_destroy(&fr)
 	res.good_len = from
+	mode        := Replay_Mode.All if res.full else Replay_Mode.Origin_Tail
 
 	for {
 		payload, off := frame_next(&fr) or_break
-		mode         := Replay_Mode.All if res.full else Replay_Mode.Origin_Tail
-		if !replay_ops(&res.data, payload[1:], off + 1, mode) do break
+		if !replay_ops(&res.data, payload[1:], off + 1, mode) { res.failed = true; return }
 		res.good_len = fr.end
 		res.records += 1
 	}
 
-	if res.full && res.good_len < HEADER_SIZE { res.good_len = HEADER_SIZE }
+	// A compacted image always has a schema batch, even when it represents an empty origin.
+	if fr.read_failed || (res.full && res.records == 0 && generation != 0) {
+		res.failed = true
+		return
+	}
 	res.tail_bytes = res.good_len - from
 	res.damaged    = res.good_len < size
-	if res.damaged { file_truncate(f, res.good_len) } // (the next record starts there)
+	if res.damaged && !file_truncate(f, res.good_len) { res.failed = true }
 	return
 }

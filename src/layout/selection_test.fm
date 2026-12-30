@@ -39,6 +39,54 @@ text_of_all :: proc(f: ^Fixture) -> string {
 }
 
 @(test)
+selection_capture_matches_ranges_in_the_flat_tree :: proc(t: ^testing.T) {
+	fixture: Fixture
+	fixture_init(&fixture, `<body><p id=first>a<b>b</b>c</p>` +
+		`<div id=host><template shadowrootmode=open><p>shadow</p><slot></slot><p>after</p></template><i id=slotted>slot</i></div>` +
+		`<details id=details><summary>summary</summary><summary>excluded</summary></details>` +
+		`<table><tbody><tr><td id=cell>cell</td><td>last</td></tr></tbody><tbody><tr><td>row</td></tr></tbody></table></body>`)
+	defer fixture_destroy(&fixture)
+	f      := &fixture
+	host   := dom.find_by_id(f.doc, "host")
+	shadow := dom.shadow_root_of(f.doc, host)
+	shadow_text := dom.get(f.doc, dom.get(f.doc, shadow).first_child).first_child
+	body        := dom.find_first_by_tag(f.doc, "body")
+	points := [12]Text_Pos {
+		{body, 0}, {body, 2}, {body, child_count(f.doc, body)},
+		{dom.find_by_id(f.doc, "first"), 1}, {first_text_of(f, "first"), 1},
+		{host, 0}, {host, 2}, {shadow_text, 2},
+		{first_text_of(f, "slotted"), 0}, {first_text_of(f, "slotted"), 2},
+		{first_text_of(f, "details"), 2}, {first_text_of(f, "cell"), 2},
+	}
+
+	for anchor, anchor_index in points {
+		for focus, focus_index in points {
+			arena: base.Arena
+			_ = base.arena_init_growing(&arena)
+			defer base.arena_destroy(&arena)
+			allocator := base.arena_allocator(&arena)
+			capture: Range_Capture
+			range_capture_init(&capture, anchor, focus, allocator)
+			turn_limit :: 32
+
+			for _ in 0..<turn_limit {
+				if capture.status != .Pending do break
+				if range_capture_needs_memory(&capture) && !range_capture_supply(&capture) { break }
+				_ = range_capture_step(&capture, f.doc, f.st)
+			}
+
+			start, end := anchor, focus
+			if pos_compare(f.doc, start, end) > 0 { start, end = end, start }
+			text, html, ok := range_capture_serialize(&capture, allocator)
+			expected_text  := range_text(f.doc, f.st, start, end, selectable_only = true).text
+			expected_html  := range_html(f.doc, start, end)
+			testing.expectf(t, ok && text == expected_text, "text at {}..{}: {:q}, expected {:q}", anchor_index, focus_index, text, expected_text)
+			testing.expectf(t, ok && html == expected_html, "HTML at {}..{}: {:q}, expected {:q}", anchor_index, focus_index, html, expected_html)
+		}
+	}
+}
+
+@(test)
 boundary_order :: proc(t: ^testing.T) {
 	f := fixture_load(`<body><div id=a>one<b id=b>two</b>three</div><p id=c>four</p></body>`)
 	defer fixture_unload(f)

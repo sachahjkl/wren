@@ -18,6 +18,10 @@ The queued store keeps a pointer to itself, so startup must keep the Views at th
 The loop registers and attaches the views after startup.
 Rollback closes the store if a later stage fails.
 
+Load the saved service worker registrations before restoring the first tab. The restart scenario seeds
+a registration and a session for an unused loopback address. Only the saved worker can supply the document.
+Check the first navigation after a cold start and again after a normal shutdown, with shipped JavaScript code.
+
 `host.thread_call` gives a worker exclusive use of its input and result until it joins.
 Use it before the UI loop starts or after it stops, including for private folder cleanup.
 If the thread cannot start, fail startup without reading a partial profile or bypassing the worker.
@@ -32,6 +36,10 @@ After a complete window pass, Wren compares the cached serial and applies any ch
 Minimized windows keep their redraw request until they become visible.
 
 ## Instance ownership
+
+Setup passes the app to each status and quit request. Resolve the name from that app's profile for each request.
+An empty or unresolved profile path, a missing executable identity or an unacknowledged request returns false.
+The installer commands run before the window loop. On macOS, the query worker resolves both paths and sends the request.
 
 On macOS, Linux and Windows, a startup worker claims the instance name or forwards the launch to its owner.
 A refused or unresponsive owner stops startup. A different executable keeps the separate-window behavior.

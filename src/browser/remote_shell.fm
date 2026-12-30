@@ -31,17 +31,20 @@ process :: #import "trame:process"
 i18n :: #import "trame:i18n"
 #import "wb:page"
 #import "wb:remote"
+#import "wb:remote/api"
 #import "wb:remote/client"
 #import "std:collections"
 #import "std:memory"
 
 Remote_Wait :: enum u8 { Load, Idle, Stable, Selector, Function, Quiet }
-Remote_Op_Kind :: enum u8 { Wait, Capture, Frames, Eval, Click, Replay, Drag }
+Remote_Op_Kind :: enum u8 { Wait, Capture, Frames, Eval, Click, Replay, Drag, Site_Data, Stats }
 Capture_Target :: enum u8 { Window, Page, Rect, Selector }
 
 Remote_Op :: struct {
-	kind:     Remote_Op_Kind,
-	conn:     u64,
+	retired_next: ^Remote_Op,
+	finished:     bool,
+	kind:         Remote_Op_Kind,
+	conn:         u64,
 	id:       string, // the request's id as JSON text (owned)
 	tab:      u64,
 	window:   int, // the window the call was about (remote_dispatch): active while the op is looked at (gone: the front one)
@@ -63,7 +66,10 @@ Remote_Op :: struct {
 	until: u64, // frame number to reach
 	stage: int,
 	// Eval
-	eval_id: int,
+	eval_id:       int, // zero until the expression starts
+	eval_document: u64,
+	eval_tag:      u32,
+	eval_await:    bool,
 	// Capture
 	target: Capture_Target,
 	path:   string, // owned
@@ -86,6 +92,12 @@ Remote_Op :: struct {
 	hold:     bool, // Drag: the button stays down at the end (a later drag with "resume" goes on)
 	snapshot: string, // Capture: also write <snapshot>.html and .json (owned)
 	local:    ^Control_Outcome, // the call came from this process: its answer goes there, no line is written (control.odin)
+	site_request:    ^Site_Request,
+	site_keep:       Keep,
+	site_checkpoint: ^Checkpoint,
+	site_wait:       api.Wait,
+	site_limits:     Wait_Limits,
+	stats_reset_frames, stats_reset_latency: bool,
 }
 
 Remote :: struct {
@@ -95,6 +107,8 @@ Remote :: struct {
 	error:       string, // why it did not start (owned)
 	cfg:         remote.Settings,
 	ops:         collections.Array(^Remote_Op),
+	ticking:     bool,
+	retired_ops: ^Remote_Op,
 	subs:        collections.Array(u64),
 	loaded:      collections.Map(u64, bool), // tab id -> what the last look at it said (the load event)
 	timer:       base.Handle,
@@ -193,7 +207,7 @@ remote_start :: proc(app: ^App, requested: bool, arg_name: string) {
 	r.timer = base.NIL_HANDLE
 	// (a failed write is told by the writer, and tried again)
 	host.profile_write(&app.writer, remote.info_path(app.profile_dir), remote.info_text(app.profile_dir, name, APP_VERSION))
-	remote_take_baseline(app)
+	_ = remote_take_baseline(app)
 }
 
 // The notice of a start that failed, once the interface exists.
@@ -208,6 +222,13 @@ remote_notice :: proc(app: ^App) {
 
 remote_stop :: proc(app: ^App) {
 	r := &app.remote
+
+	for index := r.ops.count - 1; index >= 0; index -= 1 {
+		if op := r.ops.data[index]; op.kind == .Site_Data || op.kind == .Stats {
+			op_finish(op, fail(remote.ERR_FAILED, "The browser is closing."))
+		}
+	}
+
 	if r.started {
 		browser_shutdown_work("remote transport", proc(_: rawptr) { remote.stop() }, nil, app.cfg.shutdown_force_ms)
 		host.profile_remove(&app.writer, remote.info_path(app.profile_dir))
@@ -239,14 +260,30 @@ remote_indicator_tip :: proc() -> string {
 	return fmt.temp(i18n.tr("Remote control is listening ({}): `wren ctl` can drive this window"), the_app.remote.path)
 }
 
-@(private = "file")
+@(private)
 remote_closed :: proc(_: rawptr, conn: u64) {
-	r := &the_app.remote
+	remote_disconnect(the_app, conn)
+}
+
+@(private)
+remote_disconnect :: proc(app: ^App, conn: u64) {
+	if app == nil do return
+	r := &app.remote
 
 	for i := r.subs.count - 1; i >= 0; i -= 1 { if r.subs.data[i] == conn { collections.unordered_remove(&r.subs, i) } }
 
 	for i := r.ops.count - 1; i >= 0; i -= 1 {
-		if r.ops.data[i].conn == conn { op_free(r.ops.data[i]); collections.unordered_remove(&r.ops, i) }
+		if op := r.ops.data[i]; op.conn == conn {
+			collections.ordered_remove(&r.ops, i)
+			op_retire(r, op)
+		}
+	}
+
+	for index := r.queued.count - 1; index >= 0; index -= 1 {
+		if item := r.queued.data[index]; item.conn == conn {
+			memory.free(item.line, context.allocator)
+			collections.ordered_remove(&r.queued, index)
+		}
 	}
 }
 
@@ -273,7 +310,7 @@ done :: proc(result: string = "{}") -> Reply { return Reply { .result } }
 
 fail :: proc(code: int, message: string, data: string = "") -> Reply { return Reply { .code, .message, .data } }
 
-@(private = "file")
+@(private)
 remote_handle :: proc(_: rawptr, conn: u64, line: []byte) {
 	app := the_app
 	if app == nil do return
@@ -341,6 +378,8 @@ op_new :: proc(app: ^App, c: ^Call, kind: Remote_Op_Kind, timeout_ms: int, what:
 }
 
 op_free :: proc(op: ^Remote_Op) {
+	if op.site_request != nil { site_request_cancel(op.site_request) }
+	checkpoint_free(op.site_checkpoint)
 	memory.free(op.id, context.allocator); memory.free(op.what, context.allocator); memory.free(op.result, context.allocator); memory.free(op.arg, context.allocator); memory.free(op.path, context.allocator); collections.destroy(&op.events); memory.free(op.snapshot, context.allocator); collections.destroy(&op.via)
 	memory.free(op, context.allocator)
 }
@@ -358,21 +397,44 @@ op_finish :: proc(op: ^Remote_Op, rep: Reply) {
 
 // Ends `op`, its answer given.
 op_finish_silent :: proc(op: ^Remote_Op) {
-	for o, i in collections.to_slice(&the_app.remote.ops) { if o == op { collections.unordered_remove(&the_app.remote.ops, i); break } }
+	r := &the_app.remote
 
-	op_free(op)
+	for o, i in collections.to_slice(&r.ops) {
+		if o == op { collections.ordered_remove(&r.ops, i); break }
+	}
+
+	op_retire(r, op)
+}
+
+@(private = "file")
+op_retire :: proc(r: ^Remote, op: ^Remote_Op) {
+	// A script can deliver another reply or a disconnect while the tick holds a snapshot of the queue.
+	if !r.ticking { op_free(op); return }
+	op.finished     = true
+	op.retired_next = r.retired_ops
+	r.retired_ops   = op
 }
 
 // The pending ops are looked at (after a frame, when the timer fires, after a command that made one).
 remote_tick :: proc(app: ^App) {
 	r := &app.remote
-	if !r.active || shell_nested() do return // (not from a chrome frame under a page's script: the frame of the interface looks again)
+	if !r.active || r.ticking || shell_nested() do return
+	r.ticking = true
+	defer {
+		r.ticking = false
+
+		for r.retired_ops != nil {
+			op := r.retired_ops
+			r.retired_ops = op.retired_next
+			op_free(op)
+		}
+	}
 	now := host.now_ns(&app.loop)
 	// (an op may finish, and finishing removes it: work from a copy of the list)
 	list := (memory.make_slice(^Remote_Op, r.ops.count, context.temp_allocator) or_else nil)
 	copy(list, collections.to_slice(&r.ops))
 
-	for op in list { op_step(app, op, now) }
+	for op in list { if !op.finished { op_step(app, op, now) } }
 
 	remote_loaded_events(app)
 	remote_arm(app)
@@ -380,6 +442,7 @@ remote_tick :: proc(app: ^App) {
 
 // After each loop turn's frame (main loop): the cost when nothing is asked is this comparison.
 remote_after_frame :: proc(app: ^App) {
+	site_requests_resume(app)
 	r := &app.remote
 	if !r.active do return
 	r.frame_no += 1
@@ -394,7 +457,7 @@ remote_after_frame :: proc(app: ^App) {
 	if r.ops.count > 0 || r.subs.count > 0 { remote_tick(app) }
 }
 
-@(private = "file")
+@(private)
 remote_arm :: proc(app: ^App) {
 	r := &app.remote
 	if r.ops.count == 0 {
@@ -444,7 +507,7 @@ op_polls :: proc(app: ^App, op: ^Remote_Op) -> bool {
 	case .Wait: return true
 	case .Capture: return op.stage != 0 || render_capture_busy(app)
 	case .Replay: return true
-	case .Frames, .Eval, .Click, .Drag: return false
+	case .Frames, .Eval, .Click, .Drag, .Site_Data, .Stats: return false
 	}
 	return false
 }
@@ -489,8 +552,9 @@ remote_take_console :: proc(message: string, tab: u64) -> bool {
 	}
 
 	for op in collections.to_slice(&r.ops) {
-		if op.kind == .Eval && op.eval_id == id && op.tab == tab {
-			op_finish_eval(op, obj)
+		if op.kind == .Eval && op.eval_id != 0 && op.eval_id == id && op.tab == tab {
+			target, _ := eval_target(the_app, op)
+			if target != nil && host.now_ns(&the_app.loop) < op.deadline { op_finish_eval(op, obj) }
 			return true
 		}
 	}
@@ -537,14 +601,69 @@ eval_source :: proc(id: int, expression: string, await: bool) -> string {
 eval_start :: proc(t: ^Tab, expression: string, await: bool) -> (id: int, ran: bool) {
 	r := &the_app.remote
 	if t == nil || t.page == nil || t.kind != .Web do return 0, false
+	p := t.page
+	document, tag := page.page_id(p), p.tag
+	eval_stash_clear(r)
 	r.eval_next += 1
 	id   = r.eval_next
 	src := eval_source(id, expression, await)
 	r.start_id, r.start_tab = id, t.id
 	defer r.start_id, r.start_tab = 0, 0
-	if st := page.js_run(t.page, transmute([]byte) src, "wren-remote", 1, trusted = true); st == .Trapped { return id, false }
-	page.js_checkpoint(t.page)
+	if st := page.js_run(p, transmute([]byte) src, "wren-remote", 1, trusted = true); st == .Trapped { return id, false }
+	if live := page.page_by_id(document); live != nil && !live.close_pending && live.tag == tag { page.js_checkpoint(live) }
 	return id, true
+}
+
+@(private)
+eval_stash_clear :: proc(r: ^Remote) {
+	memory.free(r.stash_text, context.allocator)
+	r.stash_text, r.stash_id = "", 0
+}
+
+@(private = "file")
+eval_target :: proc(app: ^App, op: ^Remote_Op) -> (^Tab, ^Browser_Window) {
+	t := tab_by_id(app, op.tab)
+	if app.shutting_down || t == nil || t.kind != .Web do return nil, nil
+	p := t.page
+	if p == nil || p.closed || p.close_pending || page.page_id(p) != op.eval_document || p.tag != op.eval_tag do return nil, nil
+	if load := t.load; load != nil && (load.stopped || (op.eval_id == 0 && load.failed != .None)) do return nil, nil
+	window := window_by_id(app, op.window)
+	if op.window == 0 && app.windows.count == 0 { window = &app.bare }
+	if window == nil || window.closing || !slice.contains(collections.to_slice(&window.tabs), t) do return nil, nil
+	return t, window
+}
+
+@(private = "file")
+eval_step :: proc(app: ^App, op: ^Remote_Op) {
+	t, window := eval_target(app, op)
+	if t == nil { op_finish(op, fail(remote.ERR_FAILED, "the script's document was closed or replaced")); return }
+	if host.now_ns(&app.loop) >= op.deadline {
+		message := "timed out waiting for the script's promise" if op.eval_id != 0 else "timed out waiting for the script's document"
+		op_finish(op, fail(remote.ERR_TIMEOUT, message))
+		return
+	}
+	if op.eval_id != 0 || eval_waits_for_document(t) do return
+	// Give the parser its scheduled turn if it yielded before running the first inline script.
+	if scripts := t.page.scripts; scripts != nil && scripts.phase == .Parsing && scripts.pump.state != .Idle do return
+
+	previous := app.active
+	if window != &app.bare { window_activate(app, window) }
+	defer control_leave(app, previous)
+	id, ran := eval_start(t, op.arg, op.eval_await)
+	r       := &app.remote
+	defer eval_stash_clear(r)
+	if op.finished do return
+	memory.free(op.arg, context.allocator)
+	op.arg = ""
+	if !ran { op_finish(op, fail(remote.ERR_FAILED, EVAL_NO_PAGE)); return }
+	op.eval_id = id
+	target, _ := eval_target(app, op)
+	if target == nil || host.now_ns(&app.loop) >= op.deadline do return // the next tick reports the cancellation
+	if r.stash_id != id do return
+	value, error := json.parse(r.stash_text, {}, context.temp_allocator)
+	answer, ok   := value.(json.Object)
+	if error.kind != .None || !ok { op_finish(op, fail(remote.ERR_FAILED, "unreadable script answer")); return }
+	op_finish_eval(op, answer)
 }
 
 // The value of `expression` as JSON text, at once (not for promises). `error` says why not.
@@ -592,6 +711,7 @@ tab_loaded :: proc(_: ^App, t: ^Tab) -> bool {
 	load := t.load
 	if load != nil && load.task != base.NIL_HANDLE do return false
 	if t.page == nil do return load == nil
+	if page.storage_loading(t.page) do return false
 	if load != nil {
 		for s in collections.to_slice(&load.slots) { if s.state == .Pending || s.state == .Ready do return false }
 
@@ -632,12 +752,14 @@ op_tab :: proc(app: ^App, id: u64) -> ^Tab {
 @(private = "file")
 op_step :: proc(app: ^App, op: ^Remote_Op, now: i64) {
 	r := &app.remote
+	if op.kind == .Eval { eval_step(app, op); return }
+	if op.kind == .Site_Data || op.kind == .Stats { _ = remote_site_valid(app, op, now); return }
 	// the op's window is the active one while it is looked at (its frames, its page area, its capture), then the one that was
 	prev := app.active
 	if w := window_by_id(app, op.window); w != nil { window_activate(app, w) }
 	defer if prev != nil && prev != app.active && slice.contains(collections.to_slice(&app.windows), prev) { window_activate(app, prev) }
 	t := op_tab(app, op.tab)
-	if t == nil && op.kind != .Eval && op.kind != .Frames && op.kind != .Replay && op.kind != .Drag {
+	if t == nil && op.kind != .Frames && op.kind != .Replay && op.kind != .Drag {
 		op_finish(op, fail(remote.ERR_FAILED, "the tab was closed"))
 		return
 	}
@@ -647,7 +769,6 @@ op_step :: proc(app: ^App, op: ^Remote_Op, now: i64) {
 		window_invalidate(active_window(app), .Remote)
 		if r.frame_no >= op.until { op_finish(op, done(op.result == "" ?"{}": op.result)) }
 	case .Eval:
-		if timed_out { op_finish(op, fail(remote.ERR_TIMEOUT, "timed out waiting for the script's promise")) }
 	case .Wait:
 		ok := false
 		switch op.wait {
@@ -689,6 +810,7 @@ op_step :: proc(app: ^App, op: ^Remote_Op, now: i64) {
 	case .Replay: replay_step(app, op, now)
 	case .Click: click_step(app, op, t, timed_out)
 	case .Drag: drag_step(app, op, timed_out)
+	case .Site_Data, .Stats:
 	}
 }
 
@@ -702,7 +824,7 @@ remote_driving :: proc(app: ^App, period_ms: f64) -> bool {
 	for op in collections.to_slice(&r.ops) {
 		switch op.kind {
 		case .Frames, .Click, .Drag, .Capture: return true
-		case .Wait, .Eval, .Replay:
+		case .Wait, .Eval, .Replay, .Site_Data, .Stats:
 		}
 	}
 

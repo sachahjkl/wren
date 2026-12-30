@@ -686,8 +686,7 @@ frame_navigate_srcdoc :: proc(n: ^Navigable, markup: string, commit: Frame_Commi
 			if n == nil || n.navigations != t.gen || n.parent != pg do return
 			c := frame_install_page(n, FRAME_SRCDOC_URL, .Inherit, t.commit)
 			if c == nil do return
-			load_html(c, transmute([]byte) t.html)
-			frame_document_adopted(c)
+			parse_document(c, transmute([]byte) t.html, "", frame_parsed, n, decoded_utf8 = true)
 		}, t)
 }
 
@@ -1148,6 +1147,7 @@ window_keep :: proc(c: ^Page, href: string) {
 		cf.ready_poll = base.NIL_HANDLE
 	}
 	set_document_url(c, href)
+	sw_document_connect(c, replace = true)
 	csp.list_destroy(&c.env.policies)
 	set_history_state(c, "", false)
 	scripts_free(c) // (the new document's start from its parse: js_load.odin)

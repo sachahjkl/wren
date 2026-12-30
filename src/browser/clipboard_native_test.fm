@@ -1,0 +1,245 @@
+#+build linux, windows
+#module browser
+
+#import "base:target"
+#import "std:collections"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:draw"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:forms"
+#import "wb:host"
+#import "wb:page"
+
+@(test)
+native_browser_clipboard_form_rechecks_beforeinput :: proc(t: ^testing.T) {
+	host.main_stack_ensure()
+	bad_frees := base.mem_stats().bad_frees
+	defer testing.expect_value(t, base.mem_stats().bad_frees, bad_frees)
+	#if target.OS == .Windows {
+		defer testing.expect(t, platform.clipboard_worker_stop(NATIVE_CLIPBOARD_TEST_LIMIT))
+	}
+	app := test_app(t)
+	if !testing.expect(t, page.register_imports()) do return
+	defer page.process_shutdown()
+	window := &app.bare
+	FIXTURE_SIZE :: [1, 1]
+	window.id  = 1
+	window.win = platform.open_window_offscreen("clipboard fixture", FIXTURE_SIZE)
+	if !testing.expect(t, window.win != nil && platform.is_offscreen(window.win)) do return
+	defer { platform.set_clipboard(window.win, ""); platform.destroy_window(window.win); window.win = nil }
+	_ = collections.append(&app.windows, window)
+	defer collections.destroy(&app.windows)
+	host.blocking_init(&app.blocking, &app.loop, 1)
+	defer {
+		clipboard_workers_shutdown(app)
+		host.blocking_destroy(&app.blocking)
+
+		for job in app.clipboard_workers.jobs { testing.expect(t, job.phase == .Free) }
+	}
+	defer forms_shell_destroy(&window.own.forms)
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("clipboard form")
+	defer base.scope_close(scope)
+	tab := tab_new_bare(app, window)
+	defer collections.destroy(&window.tabs)
+	tab.kind        = .Web
+	app.loader.loop = &app.loop
+	document       := page.page_create(&app.loop, &app.loader, &settings, scope, "https://clipboard.invalid/")
+	tab.page        = document
+	defer { tab.page = nil; page.page_close(document); host.loop_drain(&app.loop) }
+	markup :: `<body><input id="field" value="keep"><input id="other" value="untouched"></body>`
+	page.load_html(document, transmute([]u8) string(markup))
+	field := dom.find_by_id(document.doc, "field")
+	other := dom.find_by_id(document.doc, "other")
+	form  := page.page_forms(document)
+	testing.expect(t, forms.focus(form, field))
+	forms.select_all(form, field)
+	platform.set_clipboard(window.win, "pasted")
+
+	script :: `
+		document.getElementById("field").addEventListener("beforeinput", event => {
+			document.getElementById("other").focus();
+		}, {once: true});
+	`
+	if !testing.expect_value(t, page.js_run(document, transmute([]u8) string(script), "paste.js"), .Ok) do return
+	form_clipboard_paste(app, document, form, field)
+	if !native_clipboard_test_paste_reply(t, app, window) do return
+	testing.expect_value(t, form.focus, other)
+	testing.expect_value(t, forms.edit_text(form, field), "keep")
+	testing.expect_value(t, forms.edit_text(form, other), "untouched")
+
+	testing.expect(t, forms.focus(form, field))
+	forms.select_all(form, field)
+	form_clipboard_paste(app, document, form, field)
+	if !native_clipboard_test_paste_reply(t, app, window) do return
+	testing.expect_value(t, forms.edit_text(form, field), "pasted")
+
+	forms.select_all(form, field)
+	cancel_cut :: `
+		document.getElementById("field").addEventListener("cut", event => event.preventDefault(), {once: true});
+	`
+	if !testing.expect_value(t, page.js_run(document, transmute([]u8) string(cancel_cut), "cut.js"), .Ok) do return
+	platform.set_clipboard(window.win, "prior")
+	form_clipboard_cut(app, document, form, field)
+	testing.expect_value(t, forms.selected_text(form, field), "pasted")
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), "prior")
+
+	cancel_beforeinput :: `
+		document.getElementById("field").addEventListener("beforeinput", event => {
+			if (event.inputType === "deleteByCut") event.preventDefault();
+		}, {once: true});
+	`
+	if !testing.expect_value(t, page.js_run(document, transmute([]u8) string(cancel_beforeinput), "cut-beforeinput.js"), .Ok) do return
+	form_clipboard_cut(app, document, form, field)
+	testing.expect_value(t, forms.selected_text(form, field), "pasted")
+	testing.expect_value(t, app.clipboard_workers.preparing, 0)
+
+	// Refuse submission after Wren has prepared the text. Trame retains no pointer on this path.
+	NATIVE_WRITE_CAPACITY :: 32
+	window.win.clip_writes.count = NATIVE_WRITE_CAPACITY
+	form_clipboard_cut(app, document, form, field)
+	prepared := native_clipboard_test_prepared(t, app)
+	window.win.clip_writes.count = 0
+	if !prepared do return
+	testing.expect_value(t, window.clipboard.awaiting, 0)
+	testing.expect_value(t, forms.selected_text(form, field), "pasted")
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), "prior")
+
+	form_clipboard_cut(app, document, form, field)
+	testing.expect(t, forms.edit_text(form, field) == "pasted", "cut must wait for publication")
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), "prior")
+	if !native_clipboard_test_prepared(t, app) do return
+	reply := native_clipboard_test_reply(t, window) or { return }
+	testing.expect_value(t, forms.edit_text(form, field), "pasted")
+	clipboard_events(app, window, {reply})
+	testing.expect_value(t, forms.edit_text(form, field), "")
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), "pasted")
+
+	// Route the user's double-click before delivering a reply collected from the same input batch.
+	DOUBLE_CLICK_COUNT :: 2
+	FIELD_BOUNDS :: draw.Rect {{0, 0}, {100, 24}}
+	FIELD_TEXT :: "one two"
+	forms.set_value(form, field, FIELD_TEXT)
+	forms.select_all(form, field)
+	form_clipboard_cut(app, document, form, field)
+	if !native_clipboard_test_prepared(t, app) do return
+	reply = native_clipboard_test_reply(t, window) or { return }
+	{
+		batch: Clipboard_Batch
+		defer clipboard_batch_free(&batch)
+		clipboard_collect(app, window, {reply}, &batch)
+		_ = collections.set(&forms_view(app).painted, field, Painted {content = FIELD_BOUNDS})
+		gesture_of(app).clicks.count = DOUBLE_CLICK_COUNT
+		testing.expect(t, forms_pointer_down(app, tab, {kind = .Mouse_Press, button = .Left}, field, {}))
+		testing.expect(t, forms.selected_text(form, field) == "one" || forms.selected_text(form, field) == "two")
+		clipboard_deliver_batch(app, window, &batch)
+		testing.expect_value(t, forms.edit_text(form, field), FIELD_TEXT)
+		testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), FIELD_TEXT)
+	}
+
+	forms.select_all(form, field)
+	form_clipboard_cut(app, document, form, field)
+	if !native_clipboard_test_prepared(t, app) do return
+	platform.minimize(window.win)
+	testing.expect(t, platform.is_minimized(window.win))
+	reply = native_clipboard_test_reply(t, window) or { return }
+	clipboard_events(app, window, {reply})
+	testing.expect_value(t, window.clipboard.awaiting, 0)
+	testing.expect_value(t, forms.selected_text(form, field), FIELD_TEXT)
+	testing.expect(t, platform.set_offscreen_state(window.win, .Normal))
+
+	form_clipboard_cut(app, document, form, field)
+	if !native_clipboard_test_prepared(t, app) do return
+	other_window: Browser_Window
+	window_set_front(app, &other_window)
+	window_set_front(app, window)
+	reply = native_clipboard_test_reply(t, window) or { return }
+	clipboard_events(app, window, {reply})
+	testing.expect_value(t, forms.selected_text(form, field), FIELD_TEXT)
+
+	form_clipboard_cut(app, document, form, field)
+	if !native_clipboard_test_prepared(t, app) do return
+	nav_to(app, tab, .Requested)
+	nav_to(app, tab, .Painted)
+	reply = native_clipboard_test_reply(t, window) or { return }
+	clipboard_events(app, window, {reply})
+	testing.expect_value(t, forms.selected_text(form, field), FIELD_TEXT)
+
+	form_clipboard_cut(app, document, form, field)
+	if !native_clipboard_test_prepared(t, app) do return
+	window.closing = true
+	reply = native_clipboard_test_reply(t, window) or { return }
+	clipboard_events(app, window, {reply})
+	testing.expect_value(t, window.clipboard.awaiting, 0)
+	testing.expect_value(t, forms.selected_text(form, field), FIELD_TEXT)
+
+	// Close before the loop accepts preparation. The worker must release its snapshot itself.
+	window.closing = false
+	platform.set_clipboard(window.win, "prior")
+	form_clipboard_cut(app, document, form, field)
+	testing.expect_value(t, app.clipboard_workers.preparing, 1)
+	window.closing = true
+	clipboard_recheck(app)
+	{
+		// The completion owns its App even without an interface currently bound to this thread.
+		bound  := the_app
+		the_app = nil
+		defer the_app = bound
+		if !native_clipboard_test_prepared(t, app) do return
+	}
+	testing.expect_value(t, window.clipboard.awaiting, 0)
+	testing.expect_value(t, forms.selected_text(form, field), FIELD_TEXT)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), "prior")
+}
+
+// Windows can confirm publication after polling starts, independently of Wren's preparation.
+@(private = "file") NATIVE_CLIPBOARD_TEST_LIMIT :: 5 * time.Second
+@(private = "file") NATIVE_CLIPBOARD_TEST_WAIT_MS :: 20
+
+@(private = "file")
+native_clipboard_test_prepared :: proc(t: ^testing.T, app: ^App) -> bool {
+	start := time.monotonic_now()
+
+	for app.clipboard_workers.preparing > 0 && time.monotonic_since(start) < NATIVE_CLIPBOARD_TEST_LIMIT {
+		host.loop_wait(&app.loop, NATIVE_CLIPBOARD_TEST_WAIT_MS)
+	}
+
+	return testing.expect_value(t, app.clipboard_workers.preparing, 0)
+}
+
+@(private = "file")
+native_clipboard_test_paste_reply :: proc(t: ^testing.T, app: ^App, window: ^Browser_Window) -> bool {
+	if !testing.expect_value(t, window.clipboard.awaiting, 1) do return false
+	start := time.monotonic_now()
+
+	for window.clipboard.awaiting != 0 && time.monotonic_since(start) < NATIVE_CLIPBOARD_TEST_LIMIT {
+		clipboard_events(app, window, platform.poll_events(window.win, false))
+		if window.clipboard.awaiting != 0 { _ = host.loop_wait(&app.loop, NATIVE_CLIPBOARD_TEST_WAIT_MS) }
+	}
+
+	return testing.expect_value(t, window.clipboard.awaiting, 0)
+}
+
+@(private = "file")
+native_clipboard_test_reply :: proc(t: ^testing.T, window: ^Browser_Window) -> (platform.Event, bool) {
+	if !testing.expect_value(t, window.clipboard.awaiting, 1) do return {}, false
+	start := time.monotonic_now()
+
+	for time.monotonic_since(start) < NATIVE_CLIPBOARD_TEST_LIMIT {
+		for event in platform.poll_events(window.win, false) {
+			if event.kind == .Clipboard_Data && event.clipboard.write {
+				return event, testing.expect(t, event.clipboard.ok && event.clipboard.event_owner == window.win)
+			}
+		}
+
+		platform.wait_event(window.win, NATIVE_CLIPBOARD_TEST_WAIT_MS)
+	}
+
+	testing.expect(t, false, "the private clipboard did not confirm publication")
+	return {}, false
+}

@@ -1,0 +1,371 @@
+#module page
+
+#import "base:intrinsics"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "wb:base"
+#import "wb:host"
+
+@(private)
+Storage_Backing :: struct { data: []byte, references: int }
+
+@(private)
+storage_backing_take :: proc(data: []byte) -> ^Storage_Backing {
+	backing := memory.new(Storage_Backing, base.process_allocator()) or { return nil }
+	backing^ = {.data, references = 1}
+	return backing
+}
+
+@(private)
+storage_backing_retain :: proc(backing: ^Storage_Backing) {
+	if backing != nil { intrinsics.atomic_add(&backing.references, 1) }
+}
+
+@(private)
+storage_backing_release :: proc(backing: ^Storage_Backing) {
+	if backing == nil || intrinsics.atomic_sub(&backing.references, 1) != 1 do return
+	allocator := base.process_allocator()
+	memory.free_slice(backing.data, allocator)
+	memory.free_ptr(backing, allocator)
+}
+
+@(private)
+Storage_Mutation :: enum { Set, Remove, Replace }
+
+@(private)
+Storage_Update :: struct {
+	link:        host.Profile_Update,
+	mutation:    Storage_Mutation,
+	key, value:  string,
+	image:       ^Storage_Backing,
+	initial:     bool,
+	references:  int,
+	previous:    ^Storage_Update,
+	sequence:    u64,
+	output:      ^Storage_Write_Output,
+	unpublished: ^Storage_Journal,
+}
+
+@(private)
+Storage_Write_Output :: struct {
+	references: int,
+	prepared:   ^Storage_Backing, // writer owns until completion of the last pending write
+}
+
+@(private)
+storage_new_update :: proc(a: ^Storage_Area, mutation: Storage_Mutation, key, value: string = "") -> (^host.Profile_Update, bool) {
+	m := a.manager
+	if a.kind != .Local || m.loop == nil do return nil, true
+	allocator := base.process_allocator()
+	update    := memory.new(Storage_Update, allocator) or { return nil, false }
+	update.link.data  = update
+	update.references = 1
+	update.mutation   = mutation
+	update.key        = strings.clone(key, allocator) or { storage_release_updates(&update.link); return nil, false }
+	update.value      = strings.clone(value, allocator) or { storage_release_updates(&update.link); return nil, false }
+	if !storage_journal_reserve(a, update) { storage_release_updates(&update.link); return nil, false }
+	if a.write_base && mutation != .Replace {
+		update.initial, update.image = true, a.backing
+		storage_backing_retain(update.image)
+	}
+	return &update.link, true
+}
+
+@(private)
+storage_release_updates :: proc(first: ^host.Profile_Update) {
+	for link := first; link != nil; {
+		update := (^Storage_Update)(link.data)
+		link    = link.next
+		storage_release_update(update)
+	}
+}
+
+@(private)
+storage_release_update :: proc(update: ^Storage_Update) {
+	if intrinsics.atomic_sub(&update.references, 1) != 1 do return
+	allocator := base.process_allocator()
+	if update.unpublished != nil { storage_journal_free(update.unpublished) }
+	storage_backing_release(update.image)
+	if output := update.output; output != nil && intrinsics.atomic_sub(&output.references, 1) == 1 {
+		storage_backing_release(output.prepared)
+		memory.free_ptr(output, allocator)
+	}
+	memory.free_string(update.key, allocator)
+	memory.free_string(update.value, allocator)
+	memory.free_ptr(update, allocator)
+}
+
+@(private)
+storage_apply_update :: proc(image: ^Storage_Area, update: ^Storage_Update) -> bool {
+	switch update.mutation {
+	case .Set: return area_put(image, update.key, update.value, borrowed = true)
+	case .Remove: area_remove(image, update.key)
+	case .Replace:
+		area_clear(image)
+		if update.image != nil { return area_parse(image, update.image.data, borrowed = true) }
+	}
+	return true
+}
+
+// The worker borrows immutable bytes from the update list. Only its own index and item order change.
+@(private)
+storage_prepare :: proc(path, previous: string, updates: ^host.Profile_Update) -> (string, bool) {
+	first := updates
+
+	for link := updates; link != nil; link = link.next {
+		if (^Storage_Update)(link.data).mutation == .Replace { first = link }
+	}
+
+	head      := (^Storage_Update)(first.data)
+	allocator := base.process_allocator()
+	if head.mutation == .Replace && first.next == nil {
+		// The restore worker already validated these bytes. The writer needs only its own copy.
+		text := EMPTY_LOCAL_IMAGE
+		if head.image != nil { text = transmute(string) head.image.data }
+		owned := strings.clone(text, allocator) or { return "", false }
+		if output := head.output; output != nil {
+			storage_backing_retain(head.image)
+			storage_backing_release(output.prepared)
+			output.prepared = head.image
+		}
+		return owned, true
+	}
+	data: []byte
+	parse := false
+	if head.mutation == .Replace || head.initial {
+		if head.image != nil { data, parse = head.image.data, true }
+	} else if previous != "" {
+		data, parse = transmute([]byte) previous, true
+	} else {
+		bytes, err := os.read_entire_file(path, context.temp_allocator)
+		if err != .None && err != .Not_Found do return "", false
+		data, parse = bytes, err == .None
+	}
+	image := Storage_Area {
+		items = collections.array_make(Storage_Item, 0, context.temp_allocator),
+		index = collections.map_make(string, int, 0, context.temp_allocator),
+	}
+	if parse && !area_parse(&image, data, borrowed = true) do return "", false
+
+	last := head
+
+	for link := first; link != nil; link = link.next {
+		update := (^Storage_Update)(link.data)
+		last    = update
+		if update.mutation != .Replace && !storage_apply_update(&image, update) do return "", false
+	}
+
+	bytes := area_serialize(&image, allocator)
+	if len(bytes) == 0 do return "", false
+	if output := last.output; output != nil {
+		copy_bytes := memory.make_slice(byte, len(bytes), allocator) or {
+			memory.free_slice(bytes, allocator)
+			return "", false
+		}
+		copy(copy_bytes, bytes)
+		prepared := storage_backing_take(copy_bytes)
+		if prepared == nil {
+			memory.free_slice(copy_bytes, allocator)
+			memory.free_slice(bytes, allocator)
+			return "", false
+		}
+		storage_backing_release(output.prepared)
+		output.prepared = prepared
+	}
+	return transmute(string) bytes, true
+}
+
+@(private)
+storage_queue_write :: proc(a: ^Storage_Area, update: ^host.Profile_Update, delay_ms: f64) {
+	m := a.manager
+	if m.loop == nil {
+		if m.dir != "" { host.profile_write(nil, area_path(m, a.origin), transmute(string) area_serialize(a, context.temp_allocator)) }
+		return
+	}
+	assert(update != nil, "a local storage change must have an owned update")
+	storage_journal_append(a, (^Storage_Update)(update.data))
+	if m.dir == "" { storage_release_updates(update); return }
+	a.write_base = false
+	if a.last_update == nil { a.first_update = update } else { a.last_update.next = update }
+	a.last_update = update
+	if a.dirty do return
+	a.dirty = true
+	if m.last_dirty == nil { m.first_dirty = a } else { m.last_dirty.next_dirty = a }
+	m.last_dirty = a
+	storage_schedule_write(m, delay_ms)
+}
+
+@(private)
+storage_replace_area :: proc(a: ^Storage_Area, image: ^Storage_Area = nil) {
+	update, ready := storage_new_update(a, .Replace)
+	assert(ready, "cannot allocate an authoritative storage update")
+	storage_clear_area(a)
+	a.state    = .Loaded
+	a.changes += 1
+	if image != nil {
+		a.items, a.index, a.used, a.backing = image.items, image.index, image.used, image.backing
+		image.items, image.index, image.used, image.backing = {}, {}, 0, nil
+		if update != nil {
+			(^Storage_Update)(update.data).image = a.backing
+			storage_backing_retain(a.backing)
+		}
+	}
+	storage_area_inventory_update(a)
+	storage_queue_write(a, update, 0)
+}
+
+@(private)
+storage_write_next :: proc(m: ^Storage_Manager) {
+	a := m.first_dirty
+	m.first_dirty = a.next_dirty
+	if m.first_dirty == nil { m.last_dirty = nil }
+	a.dirty, a.next_dirty = false, nil
+	if a.write_file == nil {
+		a.write_file = host.profile_update_file(m.writer, area_path(m, a.origin), storage_prepare, storage_release_updates)
+		host.profile_update_watch(a.write_file, proc(user: rawptr) {
+				area := (^Storage_Area)(user)
+				if !area.dirty { storage_journal_saved(area) }
+				storage_evict_unused_area(area.manager, area)
+			}, a)
+	}
+	first, last := a.first_update, a.last_update
+	a.first_update, a.last_update = nil, nil
+	host.profile_update_submit(a.write_file, first, last)
+}
+
+@(private)
+storage_schedule_write :: proc(m: ^Storage_Manager, delay_ms: f64) {
+	if m.closing || m.write_timer != base.NIL_HANDLE do return
+	m.write_timer = host.set_timer(m.loop, delay_ms, 0, proc(user: rawptr) {
+			manager := (^Storage_Manager)(user)
+			manager.write_timer = base.NIL_HANDLE
+			// Limit the number of paths handed off in one loop turn.
+			WRITES_PER_TURN :: 16
+
+			for _ in 0..<WRITES_PER_TURN {
+				if manager.first_dirty == nil || manager.capture_active do break
+				storage_write_next(manager)
+			}
+
+			storage_journal_prune(manager)
+			storage_resume_evictions(manager)
+			storage_reclaim_start(manager)
+			if !manager.capture_active && (manager.first_dirty != nil || manager.journal_finished != nil) ||
+			(manager.restore == nil && manager.restore_evictions != nil) {storage_schedule_write(manager, 0)}
+		}, m)
+}
+
+// Detach obsolete items in constant time. The reclaimer never reads the live area.
+@(private)
+storage_clear_area :: proc(a: ^Storage_Area) {
+	m := a.manager
+	defer { if a.kind == .Session { storage_area_inventory_update(a) } }
+	if m.loop == nil { area_clear(a); return }
+	allocator := base.process_allocator()
+	retired   := (memory.new(Storage_Area, allocator) or_else nil)
+	retired.items, retired.index, retired.backing = a.items, a.index, a.backing
+	retired.owned_items = a.owned_items
+	a.items   = collections.array_make(Storage_Item, 0, allocator)
+	a.index   = collections.map_make(string, int, 0, allocator)
+	a.backing = nil
+	a.owned_items, a.used = 0, 0
+	storage_retire_area(m, retired)
+}
+
+@(private)
+Storage_Reclaim :: struct {
+	owner:       ^Storage_Reclaim_Owner,
+	first, last: ^Storage_Disposal,
+}
+
+@(private)
+Storage_Disposal :: struct {
+	next: ^Storage_Disposal,
+	free: host.Task_Proc,
+	data: rawptr,
+}
+
+@(private)
+Storage_Reclaim_Owner :: struct {
+	manager:    ^Storage_Manager, // only the owner thread reads or changes this link
+	references: int,
+}
+
+@(private)
+storage_reclaim_owner_release :: proc(owner: ^Storage_Reclaim_Owner) {
+	if intrinsics.atomic_sub(&owner.references, 1) == 1 { memory.free_ptr(owner, base.process_allocator()) }
+}
+
+@(private)
+storage_retire_area :: proc(m: ^Storage_Manager, area: ^Storage_Area) {
+	if area.write_file != nil { host.profile_update_watch(area.write_file, nil, nil); area.write_file = nil }
+	storage_retire(m, proc(data: rawptr) { area_free((^Storage_Area)(data)) }, area)
+}
+
+@(private)
+storage_retire :: proc(m: ^Storage_Manager, free: host.Task_Proc, data: rawptr) {
+	if m.loop == nil { free(data); return }
+	item := memory.new(Storage_Disposal, base.process_allocator()) or_else nil
+	item^ = {.free, .data}
+	if m.last_retired == nil { m.retired = item } else { m.last_retired.next = item }
+	m.last_retired = item
+	storage_reclaim_start(m)
+}
+
+@(private)
+storage_reclaim_free :: proc(job: ^Storage_Reclaim) {
+	for item := job.first; item != nil; {
+		next := item.next
+		item.free(item.data)
+		memory.free_ptr(item, base.process_allocator())
+		item = next
+	}
+}
+
+@(private)
+storage_reclaim_start :: proc(m: ^Storage_Manager) {
+	if m.closing || m.retired == nil do return
+	pool := storage_load_pool(m)
+	if pool.threads.count == 0 || pool.stopping { storage_schedule_write(m, host.FILE_RETRY_FIRST_MS); return }
+	allocator := base.process_allocator()
+	if m.reclaim == nil {
+		m.reclaim  = memory.new(Storage_Reclaim_Owner, allocator) or { storage_schedule_write(m, host.FILE_RETRY_FIRST_MS); return }
+		m.reclaim^ = {manager = m, references = 1}
+	}
+	job := memory.new(Storage_Reclaim, allocator) or { storage_schedule_write(m, host.FILE_RETRY_FIRST_MS); return }
+	intrinsics.atomic_add(&m.reclaim.references, 1)
+	job^ = {owner = m.reclaim, first = m.retired, last = m.last_retired}
+	m.retired, m.last_retired = nil, nil
+	host.run_blocking(pool, proc(user: rawptr) {
+			job := (^Storage_Reclaim)(user)
+			storage_reclaim_free(job)
+			storage_reclaim_owner_release(job.owner)
+			memory.free_ptr(job, base.process_allocator())
+		}, nil, job, storage_reclaim_refused)
+}
+
+@(private)
+storage_reclaim_refused :: proc(user: rawptr) {
+	job := (^Storage_Reclaim)(user)
+	if m := job.owner.manager; m != nil {
+		job.last.next = m.retired
+		m.retired     = job.first
+		if m.last_retired == nil { m.last_retired = job.last }
+		storage_schedule_write(m, host.FILE_RETRY_FIRST_MS)
+	} else {
+		storage_reclaim_free(job)
+	}
+	storage_reclaim_owner_release(job.owner)
+	memory.free_ptr(job, base.process_allocator())
+}
+
+@(private)
+storage_reclaim_shutdown :: proc(m: ^Storage_Manager) {
+	if m.reclaim != nil {
+		m.reclaim.manager = nil
+		storage_reclaim_owner_release(m.reclaim)
+	}
+	storage_reclaim_free(&Storage_Reclaim {first = m.retired})
+}

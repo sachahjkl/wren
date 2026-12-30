@@ -2,9 +2,7 @@
 #module host
 
 #import "std:memory"
-#import "std:sync"
 #import "std:sys/darwin"
-#import "std:temporal"
 #import "std:testing"
 #import "std:threads"
 
@@ -22,49 +20,80 @@ darwin_main_stack_bounds :: proc(t: ^testing.T) {
 	testing.expect(t, low == again_low && high == again_high, "the bounds stay valid after startup")
 }
 
+@(private = "file")
+Worker_Stack_Probe :: struct {
+	low, high, address:       uintptr,
+	native_high, native_size: uintptr,
+}
+
+@(private = "file")
+worker_stack_probe :: proc() -> Worker_Stack_Probe {
+	low, high := thread_stack_bounds()
+	thread    := darwin.pthread\ _self()
+	marker: byte
+	return {
+		low, high, address = uintptr(&marker),
+		native_high        = uintptr(darwin.pthread_get_stackaddr\ _np(thread)),
+		native_size        = uintptr(darwin.pthread_get_stacksize\ _np(thread)),
+	}
+}
+
+@(private = "file")
+expect_worker_stack :: proc(t: ^testing.T, probe: Worker_Stack_Probe, requested: uintptr) {
+	testing.expect(t, 0 < probe.low && probe.low < probe.address && probe.address < probe.high,
+		"the cached bounds bracket a worker stack address")
+	testing.expect_value(t, probe.high, probe.native_high)
+	testing.expect_value(t, probe.high - probe.low, probe.native_size)
+
+	// pthread_attr_setstacksize can round up to a VM page. On arm64, libpthread adds
+	// PTHREAD_T_OFFSET so the pthread structure shares the top page of the stack.
+	PTHREAD_ARM64_OFFSET_BYTES :: 12 * 1024
+	page_bytes := darwin.getpagesize()
+	if !testing.expect(t, page_bytes > 0, "Darwin reports a VM page size") do return
+	page    := uintptr(page_bytes)
+	rounded := (requested + page - 1) / page * page
+	testing.expectf(t, requested <= probe.native_size && probe.native_size <= rounded + PTHREAD_ARM64_OFFSET_BYTES,
+		"pthread reports {} stack bytes; expected {} to {}", probe.native_size, requested, rounded + PTHREAD_ARM64_OFFSET_BYTES)
+}
+
 @(test)
 darwin_worker_stack_context_and_join :: proc(t: ^testing.T) {
 	// Distinguish the requested size from the standard library's default.
 	STACK_BYTES :: 2 * threads.THREAD_STACK_SIZE
-	// Give a loaded runner time to reach either handoff, but fail if the other side never signals.
-	HANDOFF_TIMEOUT :: 5 * temporal.Second
 	NAME :: "wren-darwin-test-worker"
 	// Darwin's pthread name limit, including its terminator.
 	NAME_BUFFER_BYTES :: 64
 
 	Probe :: struct {
-		started, release:   sync.Sema,
-		low, high, address: uintptr,
+		started, release: Host_Test_Event,
+		stack: Worker_Stack_Probe,
 		caller_allocator, caller_temp:      Allocator,
 		context_ok, temp_ok, finished_work: bool,
 	}
 	probe := Probe {caller_allocator = context.allocator, caller_temp = context.temp_allocator}
 	worker := thread_start(proc(data: rawptr) {
-			probe := (^Probe)(data)
-			probe.low, probe.high = thread_stack_bounds()
-			marker: byte
-			probe.address    = uintptr(&marker)
+			probe      := (^Probe)(data)
+			probe.stack = worker_stack_probe()
 			probe.context_ok = context.allocator.procedure == probe.caller_allocator.procedure &&
 			context.allocator.data == probe.caller_allocator.data
 			scratch      := memory.new(bool, context.temp_allocator) or_else nil
 			probe.temp_ok = scratch != nil && context.temp_allocator.data != probe.caller_temp.data
-			sync.sema_post(&probe.started)
-			probe.finished_work = sync.sema_wait_with_timeout(&probe.release, HANDOFF_TIMEOUT)
+			host_test_signal(&probe.started)
+			probe.finished_work = host_test_wait(&probe.release, HOST_TEST_HANDOFF)
 		}, &probe, stack_bytes = STACK_BYTES, priority = .Below_Normal, name = NAME)
 	if !testing.expect(t, worker != nil, "the explicit stack request starts a worker") do return
 
-	if testing.expect(t, sync.sema_wait_with_timeout(&probe.started, HANDOFF_TIMEOUT), "the worker starts") {
+	if testing.expect(t, host_test_wait(&probe.started, HOST_TEST_HANDOFF), "the worker starts") {
 		testing.expect(t, !thread_finished(worker), "the worker has not finished while its release is pending")
 		name: [NAME_BUFFER_BYTES]byte
 		status := darwin.pthread_getname_np(worker.native.handle, raw_data(name[:]), len(name))
 		testing.expect(t, status == 0 && string(name[:len(NAME)]) == NAME && name[len(NAME)] == 0, "Darwin reports the worker name")
 	}
-	sync.sema_post(&probe.release)
+	host_test_signal(&probe.release)
 	thread_join(worker)
 
 	testing.expect(t, probe.finished_work, "the join publishes the worker's result")
-	testing.expect(t, probe.low < probe.address && probe.address < probe.high, "the native bounds bracket the worker stack address")
-	testing.expect_value(t, probe.high - probe.low, uintptr(STACK_BYTES))
+	expect_worker_stack(t, probe.stack, STACK_BYTES)
 	testing.expect(t, probe.context_ok, "the worker inherits the caller's allocator")
 	testing.expect(t, probe.temp_ok, "the worker has its own temporary allocator")
 }
@@ -81,14 +110,13 @@ darwin_rejects_an_invalid_worker_stack :: proc(t: ^testing.T) {
 
 @(test)
 darwin_default_worker_stack :: proc(t: ^testing.T) {
-	size: uintptr
+	probe: Worker_Stack_Probe
 	worker := thread_start(proc(data: rawptr) {
-			low, high        := thread_stack_bounds()
-			(^uintptr)(data)^ = high - low
-		}, &size)
+			(^Worker_Stack_Probe)(data)^ = worker_stack_probe()
+		}, &probe)
 	if !testing.expect(t, worker != nil, "the default stack request starts a worker") do return
 	thread_join(worker)
-	testing.expect_value(t, size, uintptr(threads.THREAD_STACK_SIZE))
+	expect_worker_stack(t, probe, threads.THREAD_STACK_SIZE)
 }
 
 @(test)

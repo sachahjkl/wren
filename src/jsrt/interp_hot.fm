@@ -644,7 +644,7 @@ hot_run :: #force_no_inline proc(h: ^Hot) {
 // The instructions that call nothing, from (h.ip, h.s): what is left of them there is for hot_run. A procedure of its own, without a
 // single call: the register allocator keeps the few values that live through the switch in registers only if nothing clobbers them.
 @(private = "file")
-hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check #no_type_assert {
+hot_loop :: #force_no_inline proc(h: ^Hot) -> Hot_Exit #no_bounds_check {
 	ip, s        := h.ip, h.s
 	locals, args := h.regs.locals, h.regs.args
 

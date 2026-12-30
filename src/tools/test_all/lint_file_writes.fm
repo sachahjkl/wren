@@ -1,13 +1,15 @@
 #module test_all
 
 fmt :: #import "std:format"
+#import "std:lang/lexer"
+#import "std:lang/parser"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
 #import "wb:tools/tooling"
 #import "std:collections"
 
-// The profile's files have one writer (src/host/profile_file.odin: host.Profile_File, profile_write, file_put): it writes off
+// The profile's files have one writer (src/host/profile_file.fm: host.Profile_File, profile_write, file_put): it writes off
 // the interface thread, atomically, and tries again after a failure. A direct write elsewhere in the product (a write of a
 // whole file, an open for writing, a rename, a removal) is how a file got cut short by a crash, or a slow disk held the
 // interface (docs/organisation-review.md, 3). The ones left are the ones of tools/file_writes_allowed.txt, each with why it
@@ -18,12 +20,10 @@ FILE_WRITER_SOURCE :: "src/host/profile_file.fm"
 // Not the product: the tools, the test harnesses, the generators (and every test and system test module).
 FILE_WRITE_SKIPPED :: ["src/tools/", "src/e2e/", "src/testenv/", "/gen/"]
 FILE_WRITE_CALLS :: [
-	"os.write_entire_file(", "os.rename(", "os.remove(", "os.remove_all(",
-	"base.file_write_atomic(", "base.file_write_parts(", "base.file_replace(", "base.file_delete(", "base.remove_tree(",
-	"fsx.write_atomic(", "fsx.write_parts(", "fsx.replace(", "fsx.delete_file(", "fsx.remove_tree(",
+	"os.write_entire_file", "os.rename", "os.remove", "os.remove_all",
+	"base.file_write_atomic", "base.file_write_parts", "base.file_replace", "base.file_delete", "base.remove_tree",
+	"fsx.write_atomic", "fsx.write_parts", "fsx.replace", "fsx.delete_file", "fsx.remove_tree",
 ]
-// An os.open is a write when its line asks for one of these.
-FILE_WRITE_OPEN_FLAGS :: [".Write", ".Create", ".Append", ".Trunc", "O_WRONLY", "O_RDWR", "O_CREATE", "O_APPEND", "O_TRUNC"]
 
 @(private = "file")
 is_product_source :: proc(path: string) -> bool {
@@ -35,69 +35,135 @@ is_product_source :: proc(path: string) -> bool {
 	return !strings.contains(name, "_test.") && !strings.contains(name, "_test_")
 }
 
-// The code of a line: what is in a string ("...", '...', `...` on the line) and what follows a // of the code left out.
-code_of_line :: proc(line: string, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.builder_make(0, allocator)
-	i := 0
-
-	for i < len(line) {
-		c := line[i]
-		i += 1
-		switch c {
-		case '/':
-			if i < len(line) && line[i] == '/' do return strings.to_string(&b)
-			_ = strings.builder_write_byte(&b, c)
-		case '"', '\'', '`':
-			for i < len(line) && line[i] != c {
-				if line[i] == '\\' && c != '`' { i += 1 }
-				i += 1
-			}
-
-			i += 1
-			_  = strings.builder_write_byte(&b, c)
-			_  = strings.builder_write_byte(&b, c)
-		case:
-			_ = strings.builder_write_byte(&b, c)
-		}
+@(private = "file")
+is_whole_file_write :: proc(package_name, name: string) -> bool {
+	for write in FILE_WRITE_CALLS {
+		module_name, procedure_name, _ := strings.cut_byte(write, '.')
+		if package_name == module_name && name == procedure_name do return true
 	}
 
-	return strings.to_string(&b)
-}
-
-// How many direct file writes a source has.
-count_file_writes :: proc(text: string) -> int {
-	n    := 0
-	rest := text
-	calls, flags := FILE_WRITE_CALLS, FILE_WRITE_OPEN_FLAGS
-
-	for line in strings.lines_iterator(&rest) {
-		code := code_of_line(line)
-
-		for call in calls { n += strings.count(code, call) }
-
-		if opens := strings.count(code, "os.open("); opens > 0 {
-			for f in flags { if strings.contains(code, f) { n += opens; break } }
-		}
-	}
-
-	return n
+	return false
 }
 
 @(private = "file")
-scan_file_writes :: proc(dir: string, found: ^collections.Map(string, int)) {
+can_contain_direct_write :: proc(source: string) -> bool {
+	tokens, tokenized := lexer.tokenize(source, context.temp_allocator)
+	if !tokenized do return true
+	code         := tokens.tokens[:tokens.count]
+	names, named := lexer.identifier_names(source, code, context.temp_allocator)
+	if !named do return true
+
+	for token, index in code {
+		if index + 2 >= len(code) do break
+		if token.kind != .Identifier || code[index + 1].kind != .Dot ||
+		code[index + 2].kind != .Identifier do continue
+		package_name := lexer.token_value(source, token, names)
+		name         := lexer.token_value(source, code[index + 2], names)
+		if (package_name == "os" && name == "open") || is_whole_file_write(package_name, name) do return true
+	}
+
+	return false
+}
+
+@(private = "file")
+read_only_open_flags :: proc(a: ^parser.Ast, id: u32) -> bool {
+	expression := a.nodes[id]
+	#partial switch expression.kind {
+	case .Expr_Compound:
+		for flag := expression.b; flag != parser.NO_NODE; flag = a.nodes[flag].next {
+			member := a.nodes[flag]
+			if member.kind != .Expr_Selector do return false
+			switch ast_identifier(a, member.token) {
+			case "Read", "Excl", "Non_Blocking", "Close_On_Exec", "Inheritable":
+			case: return false
+			}
+		}
+
+		return true
+	case .Expr_Binary:
+		return a.tokens[expression.token].kind == .Pipe &&
+		read_only_open_flags(a, expression.a) && read_only_open_flags(a, expression.b)
+	case .Expr_Ternary:
+		return read_only_open_flags(a, expression.b) && read_only_open_flags(a, expression.c)
+	}
+	// Unknown flags can enable writes, including flags assembled in a local variable.
+	return false
+}
+
+@(private = "file")
+writes_on_open :: proc(a: ^parser.Ast, first_argument: u32) -> bool {
+	position := 0
+
+	for argument := first_argument; argument != parser.NO_NODE; argument = a.nodes[argument].next {
+		node := a.nodes[argument]
+		if node.kind == .Field_Init {
+			if ast_identifier(a, node.token) == "flags" do return !read_only_open_flags(a, node.a)
+		} else {
+			if position == 1 do return !read_only_open_flags(a, argument)
+			position += 1
+		}
+	}
+
+	return false // os.open defaults to {.Read}.
+}
+
+// Read all calls, including those in branches for other targets.
+count_file_writes :: proc(text: string, parse_buffer: ^[]u8) -> (count: int, parse_error: string) {
+	a, ok := parse_formula_source(parse_buffer, text)
+	if !ok {
+		// The library parser can reject compiler-only directives. Skip only files with no candidate call.
+		if !can_contain_direct_write(text) do return 0, ""
+		return 0, a.error_text
+	}
+
+	for call in a.nodes {
+		if call.kind != .Expr_Call || call.a == parser.NO_NODE do continue
+		callee := a.nodes[call.a]
+		if callee.kind != .Expr_Selector || callee.a == parser.NO_NODE do continue
+		receiver := a.nodes[callee.a]
+		if receiver.kind != .Expr_Ident do continue
+		package_name := ast_identifier(&a, receiver.token)
+		name         := ast_identifier(&a, callee.token)
+		if package_name == "os" && name == "open" {
+			if writes_on_open(&a, call.b) { count += 1 }
+		} else if is_whole_file_write(package_name, name) { count += 1 }
+	}
+
+	return count, ""
+}
+
+@(private = "file")
+scan_file_writes :: proc(dir: string, found: ^collections.Map(string, int), parse_buffer: ^[]u8, out: ^strings.Builder) -> int {
 	entries, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None do return
+	if err != .None {
+		_, _ = fmt.write(out, "error: {}: cannot read directory for direct file writes\n", dir)
+		return 1
+	}
+	errors := 0
 
 	for e in entries {
 		path := (strings.concatenate([]string {dir, "/", e.name}, context.allocator) or_else "")
 		if e.type == .Directory {
-			if !strings.has_prefix(e.name, ".") { scan_file_writes(path, found) }
+			if !strings.has_prefix(e.name, ".") { errors += scan_file_writes(path, found, parse_buffer, out) }
 			continue
 		}
 		if !is_product_source(path) do continue
-		data := read_file_bytes(context.temp_allocator, e.fullpath) or_continue
-		if n := count_file_writes(string(data)); n > 0 { _ = collections.set(found, path, n) }
+		data, read_error := read_file_bytes(context.temp_allocator, e.fullpath)
+		if read_error != .None {
+			_, _    = fmt.write(out, "error: {}: cannot read source for direct file writes\n", path)
+			errors += 1
+			continue
+		}
+		n, parse_error := count_file_writes(string(data), parse_buffer)
+		if parse_error != "" {
+			_, _    = fmt.write(out, "error: {}: cannot parse source for direct file writes ({})\n", path, parse_error)
+			errors += 1
+		} else if n > 0 {
+			_ = collections.set(found, path, n)
+		}
 	}
+
+	return errors
 }
 
 lint_file_writes :: proc(log: string = "") -> bool {
@@ -110,8 +176,9 @@ lint_file_writes :: proc(log: string = "") -> bool {
 	for l in bad { _, _ = fmt.write(&out, "error: {}: not `<path> <count>  # why`: {}\n", FILE_WRITES_ALLOWED, l); errors += 1 }
 
 	found: collections.Map(string, int)
-	scan_file_writes("src", &found)
-	names := collections.array_make(string, 0, context.allocator)
+	parse_buffer: []u8
+	errors += scan_file_writes("src", &found, &parse_buffer, &out)
+	names  := collections.array_make(string, 0, context.allocator)
 
 	for _me0 in found.entries { if _me0.state != .Occupied do continue; path := _me0.key; _ = collections.append(&names, path) }
 

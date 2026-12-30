@@ -1,15 +1,18 @@
 #module browser
 
+#import "base:intrinsics"
 fmt :: #import "std:format"
-#import "std:os"
 #import "std:slice"
 #import "std:strings"
 #import "wb:base"
 #import "wb:cookies"
 #import "wb:httpcache"
 #import "wb:host"
+#import "wb:inventory"
 i18n :: #import "trame:i18n"
 #import "wb:page"
+#import "wb:remote"
+#import "wb:remote/api"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
@@ -17,7 +20,7 @@ i18n :: #import "trame:i18n"
 // What the browser keeps for each site, and how it goes: about:sites lists the sites (a host: every origin, port and
 // partition of it) with what each holds by type (localStorage, sessionStorage, IndexedDB, cookies, HTTP cache), their sizes,
 // and removes one type or everything for one site or for all of them. "Clear site data" in the page-info box does the same
-// for the page's host (`clear_site`). The storage is the page package's (storage_sites.odin); the cookies and the HTTP cache
+// for the page's host. The storage is the page package's; the cookies and the HTTP cache
 // are the profile's.
 
 SITES_URL :: "about:sites"
@@ -34,22 +37,6 @@ Clear_Kind :: enum u8 { Local, Session, Indexed_Db, Cookies, Cache }
 Clear_Kinds :: bit_set[Clear_Kind]
 CLEAR_ALL :: Clear_Kinds {.Local, .Session, .Indexed_Db, .Cookies, .Cache}
 
-// Removes what `kinds` names for every storage key, cookie and cache entry of `host` ("*": all of them). Returns a
-// description for the status bar.
-clear_site :: proc(app: ^App, host: string, kinds: Clear_Kinds) -> string {
-	storage_kinds := site_storage_kinds(kinds)
-	if storage_kinds != {} {
-		for s in page.storage_sites(&app.storage) {
-			// (a site's partitions of other sites' data, stored while it was the top level, go with it)
-			if site_matches(host, registrable_or_host(host), s.key) {
-				page.storage_clear_site(&app.storage, s.key, storage_kinds)
-			}
-		}
-	}
-	cookie_count, entries := clear_site_profile(app, host, kinds)
-	return clear_site_notice(host, kinds, cookie_count, entries)
-}
-
 @(private = "file")
 site_storage_kinds :: proc(kinds: Clear_Kinds) -> (storage_kinds: page.Site_Kinds) {
 	if .Local in kinds { storage_kinds += { .Local } }
@@ -64,27 +51,68 @@ site_matches :: proc(host, site, key: string) -> bool {
 }
 
 @(private = "file")
-clear_site_profile :: proc(app: ^App, host: string, kinds: Clear_Kinds) -> (cookie_count, entries: int) {
-	if .Cookies in kinds {
-		if host == "*" {
-			cookie_count = cookies.count(&app.profile.jar)
-			cookies.clear_all(&app.profile.jar)
-		} else {
-			cookie_count  = cookies.delete_for_host(&app.profile.jar, host)
-			cookie_count += cookies.delete_partitions_of(&app.profile.jar, registrable_or_host(host))
-		}
+clear_site_profile :: proc(request: ^Site_Request) {
+	app := request.app
+	if .Cookies in request.kinds && request.origin != "*" {
+		request.clear_domain = registrable_or_host(request.origin)
+		clear_site_cookies_submit(request)
+		return
 	}
-	if .Cache in kinds && app.profile.cache != nil {
-		if host == "*" {
-			entries = httpcache.summary(app.profile.cache).entries
-			httpcache.clear_all(app.profile.cache)
-		} else {
-			entries = httpcache.delete_for_host(app.profile.cache, host)
-		}
+	if .Cookies in request.kinds && !request.restore_cookies {
+		request.cookies_removed = cookies.count(&app.profile.jar)
+		cookies.clear_all(&app.profile.jar)
+		profile_cookies_reclaim(app)
 	}
-	if .Cache in kinds && host == "*" { art_clear_cache() } // newtab_art.odin: the cached paintings are temporary like the HTTP cache
-	request_frames(app, 2)
-	return
+	clear_site_cache(request)
+}
+
+@(private = "file")
+clear_site_cookies_submit :: proc(request: ^Site_Request) {
+	request.clear_source = cookies.snapshot_take(&request.app.profile.jar)
+	host.run_blocking(&request.app.blocking, proc(data: rawptr) {
+			request := (^Site_Request)(data)
+			request.clear_cookies, request.cookies_removed, request.clear_prepared =
+			cookies.snapshot_prepare_host_clear(request.clear_source, request.origin, request.clear_domain, base.process_allocator())
+		}, clear_site_cookies_done, request, site_request_refused)
+}
+
+@(private = "file")
+clear_site_cookies_done :: proc(data: rawptr) {
+	request := (^Site_Request)(data)
+	if !site_request_clear_valid(request) do return
+	if !request.clear_prepared { site_request_refused(request); return }
+	app     := request.app
+	jar     := &app.profile.jar
+	current := cookies.snapshot_current(jar, request.clear_source)
+	cookies.snapshot_retire(jar, &request.clear_source)
+	if !current {
+		cookies.prepared_retire(jar, &request.clear_cookies)
+		profile_cookies_reclaim(app)
+		clear_site_cookies_submit(request)
+		return
+	}
+	if request.cookies_removed > 0 { cookies.snapshot_install(jar, &request.clear_cookies) }
+	profile_cookies_reclaim(app)
+	clear_site_cache(request)
+}
+
+@(private = "file")
+clear_site_cache :: proc(request: ^Site_Request) {
+	app := request.app
+	if .Cache in request.kinds && app.profile.cache != nil {
+		httpcache.clear(app.profile.cache, &app.blocking, request.origin, clear_site_cache_done, request)
+		return
+	}
+	clear_site_cache_done(request, 0, true)
+}
+
+@(private = "file")
+clear_site_cache_done :: proc(data: rawptr, entries: int, ok: bool) {
+	request := (^Site_Request)(data)
+	if !site_request_clear_valid(request) do return
+	if !ok { site_request_refused(request); return }
+	request.entries_removed, request.profile_cleared = entries, true
+	site_request_clear_done(request)
 }
 
 @(private = "file")
@@ -139,6 +167,7 @@ Site_Row :: struct {
 	local_keys, session_keys: int,
 	cookies: int,
 	cache:   i64,
+	service_workers: int,
 }
 
 @(private = "file")
@@ -164,52 +193,74 @@ sd_param :: proc(query, name: string) -> string {
 SD_KEEP :: url.UNRESERVED + "*"
 
 @(private = "file")
-sd_cell :: proc(sb: ^strings.Builder, bytes: i64, detail: string, host, type: string) {
+sd_cell :: proc(sb: ^strings.Builder, bytes: i64, detail: string, host, type, clear: string) {
 	if bytes <= 0 && detail == "" {
 		_, _ = strings.builder_write_string(sb, "<td class=\"num\"><span class=\"none\">-</span></td>")
 		return
 	}
-	_, _ = fmt.write(sb, "<td class=\"num\">{}{}<a class=\"rm\" href=\"{}?clear={}&amp;type={}\" title=\"{}\">&times;</a></td>", bytes > 0 ?sd_size(bytes): "", detail != "" ?fmt.temp(" <span class=\"none\">{}</span>", escape_html(detail)): "", SITES_URL, url.percent_encoded(host, SD_KEEP), type, escape_html(i18n.tr("Clear")))
+	_, _ = fmt.write(sb, "<td class=\"num\">{}{}<a class=\"rm\" href=\"{}?clear={}&amp;type={}\" title=\"{}\">&times;</a></td>", bytes > 0 ?sd_size(bytes): "", detail != "" ?fmt.temp(" <span class=\"none\">{}</span>", escape_html(detail)): "", SITES_URL, url.percent_encoded(host, SD_KEEP), type, escape_html(clear))
 }
 
-// The rows: one per host, from the storage, the cookies and the HTTP cache.
 @(private = "file")
-sites_rows :: proc(app: ^App, snapshot: []page.Site_Data) -> []Site_Row {
+site_row :: proc(rows: ^collections.Map(string, ^Site_Row), host: string) -> ^Site_Row {
+	if row, ok := collections.get(rows, host); ok { return row }
+	row     := memory.new(Site_Row, context.temp_allocator) or { panic("Cannot allocate a site row.") }
+	row.host = host
+	_        = collections.set(rows, host, row)
+	return row
+}
+
+// Count domain cookies separately so the cost is proportional to cookies and host labels.
+@(private)
+sites_rows :: proc(snapshot: []page.Site_Data, jar: cookies.Snapshot, cache: inventory.View(i64)) -> []Site_Row {
 	rows := collections.map_make(string, ^Site_Row, 0, context.temp_allocator)
-	row :: proc(rows: ^collections.Map(string, ^Site_Row), host: string) -> ^Site_Row {
-		if r, ok := collections.get(rows, host); ok { return r }
-		r     := (memory.new(Site_Row, context.temp_allocator) or_else nil)
-		r.host = (strings.clone(host, context.temp_allocator) or_else "")
-		_      = collections.set(rows, r.host, r)
-		return r
-	}
 
 	for s in snapshot {
-		r       := row(&rows, page.storage_key_host(s.key))
+		r       := site_row(&rows, page.storage_key_host(s.key))
 		r.local += s.local_bytes
 		r.local_keys   += max(s.local_keys, 0)
 		r.session      += s.session_bytes
 		r.session_keys += s.session_keys
 		r.idb += s.idb_bytes
+		r.service_workers += s.service_workers
 	}
 
-	for c in cookies.all(&app.profile.jar) {
+	domain_counts := collections.map_make(string, int, 0, context.temp_allocator)
+	host\ _counts := collections.map_make(string, int, 0, context.temp_allocator)
+	now      := cookies.now_ms()
+	iterator := cookies.snapshot_iterator(jar)
+
+	for c in cookies.snapshot_next(&iterator) {
 		h := strings.trim_prefix(c.domain, ".")
 		if h == "" do continue
-		_ = row(&rows, h)
+		_ = site_row(&rows, h)
+		if c.expires_ms != 0 && c.expires_ms <= now do continue
+		counts := &host_counts if c.host_only else &domain_counts
+		_       = collections.set(counts, c.domain, (collections.get(counts, c.domain) or_else 0) + 1)
 	}
 
-	for _me0 in rows.entries { if _me0.state != .Occupied do continue; r := _me0.value; r.cookies = cookies.count_for_host(&app.profile.jar, r.host) }
+	// Cache-only rows did not participate in the jar's per-host count.
+	for entry in rows.entries {
+		if entry.state != .Occupied do continue
+		row        := entry.value
+		row.cookies = (collections.get(&host_counts, row.host) or_else 0) + (collections.get(&domain_counts, row.host) or_else 0)
+		suffix     := row.host
 
-	if c := app.profile.cache; c != nil {
-		by_host := httpcache.bytes_by_host(c)
-
-		for _me in by_host.entries { if _me.state != .Occupied do continue; row(&rows, _me.key).cache += _me.value }
+		for separator := strings.index_byte(suffix, '.'); separator >= 0; separator = strings.index_byte(suffix, '.') {
+			suffix = suffix[separator + 1:]
+			if !cookies.domain_match(row.host, suffix) do break
+			row.cookies += collections.get(&domain_counts, suffix) or_else 0
+		}
 	}
+
+	inventory.visit(cache, &rows, proc(rows: ^collections.Map(string, ^Site_Row), host: string, bytes: i64) {
+			site_row(rows, host).cache += bytes
+		})
+
 	list := collections.array_make(Site_Row, rows.count, context.temp_allocator)
 
 	for _me1 in rows.entries { if _me1.state != .Occupied do continue; r := _me1.value;
-		if r.local == 0 && r.session == 0 && r.idb == 0 && r.cookies == 0 && r.cache == 0 && r.session_keys == 0 { continue }
+		if r.local == 0 && r.session == 0 && r.idb == 0 && r.cookies == 0 && r.cache == 0 && r.session_keys == 0 && r.service_workers == 0 { continue }
 		_ = collections.append(&list, r^)
 	}
 
@@ -217,13 +268,37 @@ sites_rows :: proc(app: ^App, snapshot: []page.Site_Data) -> []Site_Row {
 	return collections.to_slice(&list)
 }
 
-sites_page_html :: proc(app: ^App, filter, notice: string, snapshot: []page.Site_Data) -> string {
-	sb   := strings.builder_make(0, context.temp_allocator)
-	_, _  = fmt.write(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>", escape_html(i18n.tr("Site data")))
-	_, _  = strings.builder_write_string(&sb, SITES_STYLE)
-	_, _  = fmt.write(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>{}</h1>\n", escape_html(i18n.tr("Site data")))
-	_, _  = fmt.write(&sb, "<p class=\"intro\">{} {}</p>\n", escape_html(i18n.tr("What the browser keeps for each site: local and session storage, IndexedDB, cookies and cached responses. A site is a host, with every port, scheme and partition of it.")), notice != "" ?fmt.temp("<b>{}</b>", escape_html(notice)): "")
-	rows := sites_rows(app, snapshot)
+@(private)
+Sites_Text :: struct {
+	title, intro, sites, local, session, idb, cookies, cache: string,
+	filter_by_site, filter, clear_everything, site:      string,
+	local_heading, session_heading, cookies_heading:     string,
+	clear, clear_all, no_match, limits, service_workers: string,
+}
+
+@(private)
+sites_text :: proc() -> Sites_Text {
+	// Resolve Wren's literals at submission. Catalogue strings live for the process.
+	return {
+		title = i18n.tr("Site data"),
+		intro = i18n.tr("What the browser keeps for each site: local and session storage, IndexedDB, cookies and cached responses. A site is a host, with every port, scheme and partition of it."),
+		sites = i18n.tr("sites"), local = i18n.tr("local storage"), session = i18n.tr("session storage"), idb = i18n.tr("IndexedDB"),
+		cookies = i18n.tr("cookies"), cache = i18n.tr("HTTP cache"),
+		filter_by_site = i18n.tr("Filter by site"), filter = i18n.tr("Filter"), clear_everything = i18n.tr("Clear everything"),
+		site = i18n.tr("Site"), local_heading = i18n.tr("Local storage"), session_heading = i18n.tr("Session storage"), cookies_heading = i18n.tr("Cookies"),
+		clear = i18n.tr("Clear"), clear_all = i18n.tr("Clear all"), no_match = i18n.tr("No site matches."),
+		limits = i18n.tr("Limits and durability are preferences in about:config:"),
+		service_workers = i18n.tr("{} service worker(s)"),
+	}
+}
+
+@(private)
+sites_page_html :: proc(text: Sites_Text, filter, notice: string, rows: []Site_Row) -> string {
+	sb  := strings.builder_make(0, context.temp_allocator)
+	_, _ = fmt.write(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>", escape_html(text.title))
+	_, _ = strings.builder_write_string(&sb, SITES_STYLE)
+	_, _ = fmt.write(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>{}</h1>\n", escape_html(text.title))
+	_, _ = fmt.write(&sb, "<p class=\"intro\">{} {}</p>\n", escape_html(text.intro), notice != "" ?fmt.temp("<b>{}</b>", escape_html(notice)): "")
 	local, session, idb, cache: i64
 	n_cookies := 0
 
@@ -233,15 +308,15 @@ sites_page_html :: proc(app: ^App, filter, notice: string, snapshot: []page.Site
 		_, _ = fmt.write(sb, "<div class=\"stat\"><b>{}</b><span>{}</span></div>", escape_html(value), escape_html(label))
 	}
 	_, _ = strings.builder_write_string(&sb, "<div class=\"stats\">")
-	stat(&sb, fmt.temp("{}", len(rows)), i18n.tr("sites"))
-	stat(&sb, sd_size(local), i18n.tr("local storage"))
-	stat(&sb, sd_size(session), i18n.tr("session storage"))
-	stat(&sb, sd_size(idb), i18n.tr("IndexedDB"))
-	stat(&sb, fmt.temp("{}", n_cookies), i18n.tr("cookies"))
-	stat(&sb, sd_size(cache), i18n.tr("HTTP cache"))
+	stat(&sb, fmt.temp("{}", len(rows)), text.sites)
+	stat(&sb, sd_size(local), text.local)
+	stat(&sb, sd_size(session), text.session)
+	stat(&sb, sd_size(idb), text.idb)
+	stat(&sb, fmt.temp("{}", n_cookies), text.cookies)
+	stat(&sb, sd_size(cache), text.cache)
 	_, _    = strings.builder_write_string(&sb, "</div>\n")
-	_, _    = fmt.write(&sb, "<form action=\"{}\" method=\"get\"><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"{}\"><button type=\"submit\">{}</button><a class=\"clear\" href=\"{}?clear=*&amp;type=all\">{}</a></form>\n", SITES_URL, escape_html(filter), escape_html(i18n.tr("Filter by site")), escape_html(i18n.tr("Filter")), SITES_URL, escape_html(i18n.tr("Clear everything")))
-	_, _    = fmt.write(&sb, "<table><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th></th></tr>\n", escape_html(i18n.tr("Site")), escape_html(i18n.tr("Local storage")), escape_html(i18n.tr("Session storage")), escape_html(i18n.tr("IndexedDB")), escape_html(i18n.tr("Cookies")), escape_html(i18n.tr("HTTP cache")))
+	_, _    = fmt.write(&sb, "<form action=\"{}\" method=\"get\"><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"{}\"><button type=\"submit\">{}</button><a class=\"clear\" href=\"{}?clear=*&amp;type=all\">{}</a></form>\n", SITES_URL, escape_html(filter), escape_html(text.filter_by_site), escape_html(text.filter), SITES_URL, escape_html(text.clear_everything))
+	_, _    = fmt.write(&sb, "<table><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th></th></tr>\n", escape_html(text.site), escape_html(text.local_heading), escape_html(text.session_heading), escape_html(text.idb), escape_html(text.cookies_heading), escape_html(text.cache))
 	needle := (strings.to_lower(filter, context.temp_allocator) or_else "")
 	shown  := 0
 
@@ -249,17 +324,17 @@ sites_page_html :: proc(app: ^App, filter, notice: string, snapshot: []page.Site
 		if needle != "" && !strings.contains(r.host, needle) do continue
 		shown += 1
 		_, _   = fmt.write(&sb, "<tr><td class=\"site\">{}</td>", escape_html(r.host))
-		sd_cell(&sb, r.local, r.local_keys > 0 ?fmt.temp("{} keys", r.local_keys): "", r.host, "local")
-		sd_cell(&sb, r.session, r.session_keys > 0 ?fmt.temp("{} keys", r.session_keys): "", r.host, "session")
-		sd_cell(&sb, r.idb, "", r.host, "idb")
-		sd_cell(&sb, 0, r.cookies > 0 ?fmt.temp("{}", r.cookies): "", r.host, "cookies")
-		sd_cell(&sb, r.cache, "", r.host, "cache")
-		_, _ = fmt.write(&sb, "<td><a class=\"clear\" href=\"{}?clear={}&amp;type=all\">{}</a></td></tr>\n", SITES_URL, url.percent_encoded(r.host, SD_KEEP), escape_html(i18n.tr("Clear all")))
+		sd_cell(&sb, r.local, r.local_keys > 0 ?fmt.temp("{} keys", r.local_keys): "", r.host, "local", text.clear)
+		sd_cell(&sb, r.session, r.session_keys > 0 ?fmt.temp("{} keys", r.session_keys): "", r.host, "session", text.clear)
+		sd_cell(&sb, r.idb, r.service_workers > 0 ?fmt.temp(text.service_workers, r.service_workers): "", r.host, "idb", text.clear)
+		sd_cell(&sb, 0, r.cookies > 0 ?fmt.temp("{}", r.cookies): "", r.host, "cookies", text.clear)
+		sd_cell(&sb, r.cache, "", r.host, "cache", text.clear)
+		_, _ = fmt.write(&sb, "<td><a class=\"clear\" href=\"{}?clear={}&amp;type=all\">{}</a></td></tr>\n", SITES_URL, url.percent_encoded(r.host, SD_KEEP), escape_html(text.clear_all))
 	}
 
 	_, _ = strings.builder_write_string(&sb, "</table>\n")
-	if shown == 0 { _, _ = fmt.write(&sb, "<p class=\"note\">{}</p>\n", escape_html(i18n.tr("No site matches."))) }
-	_, _ = fmt.write(&sb, "<p class=\"note\">{} <code>indexeddb.*</code>, <code>storage.*</code>, <code>network.cache.*</code>.</p>\n", escape_html(i18n.tr("Limits and durability are preferences in about:config:")))
+	if shown == 0 { _, _ = fmt.write(&sb, "<p class=\"note\">{}</p>\n", escape_html(text.no_match)) }
+	_, _ = fmt.write(&sb, "<p class=\"note\">{} <code>indexeddb.*</code>, <code>storage.*</code>, <code>network.cache.*</code>.</p>\n", escape_html(text.limits))
 	_, _ = strings.builder_write_string(&sb, "</div>\n</body>\n</html>\n")
 	return strings.to_string(&sb)
 }
@@ -314,7 +389,12 @@ clear_site_request :: proc(app: ^App, t: ^Tab, name: string) {
 }
 
 @(private = "file")
+// Bound the number of retained documents and remote calls behind one disk request.
 SITE_REQUEST_LIMIT :: 32
+
+@(private)
+// Limit outstanding journal jobs and give input a turn between groups of live storage changes.
+SITE_CLEAR_BATCH :: 16
 
 Site_Requests :: struct {
 	active:  ^Site_Request,
@@ -323,28 +403,72 @@ Site_Requests :: struct {
 }
 
 @(private)
+Site_Request_Kind :: enum { Inventory_Or_Clear, Save, Stats, Cache_Clear }
+
+@(private)
 Site_Request :: struct {
-	app:      ^App,
-	arena:    memory.Growing_Arena,
+	app: ^App,
+	continuation: host.Continuation,
+	arena:        memory.Growing_Arena,
 	tab:      u64,
 	document: u32,
 	origin, filter: string,
 	notice:         string,
-	kinds:     Clear_Kinds,
-	show_page: bool,
-	disk:      []page.Site_Data,
-	keys:      []string,
+	kinds:        Clear_Kinds,
+	show_page:    bool,
+	keys:         []string,
+	remote_op:    ^Remote_Op,
+	cancelled:    bool,
+	idb_next:     int,
+	idb_pending:  int,
+	idb_failed:   bool,
+	live_next:    int,
+	live_active:  bool,
+	kind:         Site_Request_Kind,
+	read_parked:  bool,
+	image_read:   bool,
+	local_images: ^page.Local_Images,
+	capture_held: bool,
+	stats:        api.Stats,
+
+	view: page.Storage_Site_View,
+	cookie\ _view: cookies.Snapshot,
+	cache\  _view: inventory.View(i64),
+	text:         Sites_Text,
+	html:         page.Prepared_HTML,
+	render_page:  bool,
+	inventory_ok: bool,
+	cleanup_retry:     bool,
+	dispose_on_worker: bool,
+
+	restore_cookies:    bool,
+	restore_source:     cookies.Snapshot,
+	prepared_cookies:   cookies.Prepared_Snapshot,
+	restore_checkpoint: ^Checkpoint,
+	restore_plan:       ^page.Local_Restore,
+	restore_prepared:   bool,
+	clear_source:       cookies.Snapshot,
+	clear_cookies:      cookies.Prepared_Snapshot,
+	clear_domain:       string,
+	clear_prepared:     bool,
+	profile_cleared:    bool,
+	clear_parked:       bool,
+	cookies_removed, entries_removed: int,
 }
 
 @(private)
-site_request_enqueue :: proc(app: ^App, tab: ^Tab, origin, filter: string, kinds: Clear_Kinds, show_page: bool) -> bool {
+site_request_enqueue :: proc(app: ^App, tab: ^Tab, origin, filter: string, kinds: Clear_Kinds, show_page: bool, remote_op: ^Remote_Op = nil, kind: Site_Request_Kind = .Inventory_Or_Clear) -> bool {
 	queue := &app.site_requests
-	if queue.closing || queue.queue.count >= SITE_REQUEST_LIMIT || !profile_pool_ready(app) do return false
+	if app.shutting_down || queue.closing || queue.queue.count >= SITE_REQUEST_LIMIT || !profile_pool_ready(app) do return false
 	request      := memory.new(Site_Request, base.process_allocator()) or { return false }
-	request.arena = memory.growing_arena_make(os.page_allocator())
+	request.arena = memory.growing_arena_make(base.process_allocator())
 	allocator    := memory.allocator(&request.arena)
-	request.app, request.tab = app, tab.id
-	if tab.page != nil { request.document = tab.page.tag }
+	request.app   = app
+	request.kind  = kind
+	if tab != nil {
+		request.tab = tab.id
+		if tab.page != nil { request.document = tab.page.tag }
+	}
 	request.kinds, request.show_page = kinds, show_page
 	request.origin = strings.clone(origin, allocator) or_else ""
 	request.filter = strings.clone(filter, allocator) or_else ""
@@ -352,46 +476,220 @@ site_request_enqueue :: proc(app: ^App, tab: ^Tab, origin, filter: string, kinds
 		site_request_free(request)
 		return false
 	}
-	site_request_next(app)
+	request.remote_op = remote_op
+	if remote_op != nil {
+		remote_op.site_request = request
+		if kind == .Inventory_Or_Clear && remote_op.site_checkpoint != nil {
+			request.restore_cookies = true
+			request.restore_source  = cookies.snapshot_retain(remote_op.site_checkpoint.cookies)
+		}
+	}
+	// A site button can enqueue a clear during the interface build.
+	if next := site_request_begin(app, false); next != nil { site_request_submit(next) }
 	return true
 }
 
 @(private = "file")
-site_request_next :: proc(app: ^App) {
+site_request_begin :: proc(app: ^App, allow_remote_read: bool) -> ^Site_Request {
 	queue := &app.site_requests
-	if queue.active != nil || queue.queue.count == 0 do return
+	if app.shutting_down || queue.closing || queue.active != nil || queue.queue.count == 0 || shell_nested() do return nil
 	request := queue.queue.data[0]
+	if !allow_remote_read && (request.kind != .Inventory_Or_Clear || request.restore_cookies) do return nil
 	collections.ordered_remove(&queue.queue, 0)
 	queue.active = request
-	host.run_blocking(&app.blocking, site_request_read, site_request_read_done, request, site_request_refused)
+	return request
+}
+
+@(private = "file")
+site_request_submit :: proc(request: ^Site_Request) {
+	app := request.app
+	if request.kind != .Save && (request.show_page || request.kind == .Stats || site_storage_kinds(request.kinds) != {}) {
+		if request.show_page && (request.kinds == {} || request.render_page) {
+			tab := site_request_tab(request)
+			if tab == nil {
+				host.next_turn(&app.loop, &request.continuation, proc(data: rawptr) {
+						site_request_end((^Site_Request)(data))
+					}, request)
+				return
+			}
+			request.render_page = true
+			request.html        = page.prepare_html(tab.page)
+			request.text        = sites_text()
+			request.cookie_view = cookies.snapshot_take(&app.profile.jar)
+			request.cache_view  = httpcache.site_usage_capture(app.profile.cache)
+		}
+		request.view = page.storage_sites_capture(&app.storage)
+		// If submission fails, a worker must still release the last retained root.
+		request.dispose_on_worker = true
+	}
+	// A synchronous refusal must not run a completion inside a widget build.
+	host.run_blocking(&app.blocking, site_request_read, site_request_read_done, request, proc(data: rawptr) {
+			request := (^Site_Request)(data)
+			host.next_turn(&request.app.loop, &request.continuation, site_request_refused, request)
+		})
+}
+
+@(private = "file")
+site_request_next :: proc(app: ^App) {
+	request := site_request_begin(app, true)
+	if request == nil do return
+	if op := request.remote_op; op != nil {
+		if !remote_site_valid(app, op, host.now_ns(&app.loop)) { site_request_end(request); return }
+	}
+	switch request.kind {
+	case .Cache_Clear:
+		clear_site_profile(request)
+		return
+	case .Inventory_Or_Clear:
+		if request.restore_cookies {
+			request.restore_checkpoint        = request.remote_op.site_checkpoint
+			request.restore_checkpoint.users += 1
+			request.restore_plan = page.storage_local_restore_new(&app.storage)
+			if request.restore_plan == nil { site_request_refused(request); return }
+		}
+	case .Save:
+		if !site_request_capture_checkpoint(request) { site_request_refused(request); return }
+	case .Stats:
+	}
+	site_request_submit(request)
+}
+
+@(private = "file")
+site_request_capture_checkpoint :: proc(request: ^Site_Request) -> bool {
+	app      := request.app
+	op       := request.remote_op
+	previous := control_enter(app, op.window)
+	defer control_leave(app, previous)
+	op.site_checkpoint = checkpoint_take(app, op.arg, true, true)
+	if op.site_checkpoint == nil do return false
+	request.local_images = page.storage_local_snapshot(&app.storage)
+	request.capture_held = request.local_images != nil
+	return request.capture_held
+}
+
+site_requests_resume :: proc(app: ^App) {
+	if shell_nested() do return
+	if active := app.site_requests.active; active != nil {
+		switch {
+		case active.cleanup_retry: site_request_end(active)
+		case active.clear_parked: site_request_clear_done(active)
+		case active.read_parked: site_request_read_done(active)
+		}
+		return
+	}
+	site_request_next(app)
 }
 
 @(private = "file")
 site_request_free :: proc(request: ^Site_Request) {
-	memory.destroy(&request.arena)
+	app := request.app
+	cookies.snapshot_retire(&app.profile.jar, &request.restore_source)
+	cookies.prepared_retire(&app.profile.jar, &request.prepared_cookies)
+	cookies.snapshot_retire(&app.profile.jar, &request.clear_source)
+	cookies.prepared_retire(&app.profile.jar, &request.clear_cookies)
+	profile_cookies_reclaim(app)
+	if request.capture_held { page.storage_local_capture_end(&app.storage) }
+	page.storage_local_images_retire(&app.storage, request.local_images)
+	page.storage_local_restore_retire(&app.storage, request.restore_plan)
+	checkpoint_free(request.restore_checkpoint)
+	if !request.dispose_on_worker { memory.destroy(&request.arena) }
 	memory.free(request, base.process_allocator())
+}
+
+// Only the interface owns these links. A running worker owns its request until it publishes.
+site_request_cancel :: proc(request: ^Site_Request) {
+	request.remote_op = nil
+	request.cancelled = true
+	queue := &request.app.site_requests
+	if queue.active == request do return
+
+	for queued, index in collections.to_slice(&queue.queue) {
+		if queued != request do continue
+		collections.ordered_remove(&queue.queue, index)
+		site_request_free(request)
+		return
+	}
 }
 
 @(private = "file")
 site_request_tab :: proc(request: ^Site_Request) -> ^Tab {
-	if request.app.site_requests.closing do return nil
+	if request.cancelled || request.app.shutting_down || request.app.site_requests.closing do return nil
 	tab := tab_find(request.app, request.tab)
-	if tab == nil || tab.page == nil || tab.page.tag != request.document do return nil
+	if tab == nil || tab.page == nil || tab.page.closed || tab.page.tag != request.document do return nil
+	if request.show_page && (nav_pending(tab) || tab.nav_state.left == rawptr(tab.page) || !is_sites_address(tab.url)) do return nil
 	return tab
 }
 
 @(private = "file")
 site_request_end :: proc(request: ^Site_Request) {
-	app := request.app
+	request.read_parked, request.clear_parked, request.cleanup_retry = false, false, false
+	if request.live_active {
+		page.storage_site_clear_cancel(&request.app.storage)
+		request.live_active = false
+		host.next_turn(&request.app.loop, &request.continuation, site_request_drain_notices, request)
+		return
+	}
+	if request.dispose_on_worker {
+		host.run_blocking(&request.app.blocking, site_request_dispose, site_request_finish, request, site_request_dispose_refused)
+		return
+	}
+	site_request_finish(request)
+}
+
+@(private = "file")
+site_request_drain_notices :: proc(data: rawptr) {
+	request := (^Site_Request)(data)
+	budget  := SITE_CLEAR_BATCH
+	if !page.storage_site_clear_step(&request.app.storage, &budget) {
+		host.next_turn(&request.app.loop, &request.continuation, site_request_drain_notices, request)
+		return
+	}
+	site_request_end(request)
+}
+
+@(private = "file")
+site_request_dispose :: proc(data: rawptr) {
+	request := (^Site_Request)(data)
+	site_request_release_view(request)
+	page.prepare_html_destroy(&request.html)
+	memory.destroy(&request.arena)
+}
+
+@(private = "file")
+site_request_release_view :: proc(request: ^Site_Request) {
+	page.storage_sites_release(&request.view)
+	cookies.snapshot_destroy(&request.cookie_view)
+	inventory.release(&request.cache_view)
+}
+
+@(private = "file")
+site_request_finish :: proc(data: rawptr) {
+	request := (^Site_Request)(data)
+	app     := request.app
 	app.site_requests.active = nil
 	site_request_free(request)
 	site_request_next(app)
 }
 
 @(private = "file")
+site_request_dispose_refused :: proc(data: rawptr) {
+	request := (^Site_Request)(data)
+	request.cleanup_retry = true
+	if !request.app.site_requests.closing { request_frames(request.app, 1) }
+}
+
+@(private = "file")
 site_request_refused :: proc(data: rawptr) {
 	request := (^Site_Request)(data)
+	if op := site_request_take_remote(request); op != nil {
+		op_finish(op, fail(remote.ERR_FAILED, "The site data request could not finish."))
+	}
 	if tab := site_request_tab(request); tab != nil {
+		if request.kind == .Cache_Clear {
+			http_cache_clear_finished(request.app, tab, false)
+			site_request_end(request)
+			return
+		}
 		message := i18n.tr("The site data request could not finish.")
 		if request.show_page { page.load_html(tab.page, transmute([]byte) fmt.temp("<h1>{}</h1>", escape_html(message))) }
 		set_status(tab, message)
@@ -403,37 +701,169 @@ site_request_refused :: proc(data: rawptr) {
 @(private = "file")
 site_request_read :: proc(data: rawptr) {
 	request := (^Site_Request)(data)
+	if request.kind == .Save {
+		request.image_read = page.storage_local_read(request.local_images)
+		return
+	}
+	defer site_request_release_view(request)
+	if request.restore_cookies {
+		prepared, ok := cookies.snapshot_prepare(request.restore_source, base.process_allocator())
+		cookies.snapshot_destroy(&request.restore_source)
+		if !ok do return
+		request.prepared_cookies = prepared
+		request.restore_prepared = page.storage_local_restore_prepare(request.restore_plan, request.restore_checkpoint.storage)
+		if !request.restore_prepared do return
+	}
+	if request.kind != .Stats && !request.render_page && site_storage_kinds(request.kinds) == {} {
+		request.inventory_ok = true
+		return
+	}
 	page.bind(&request.app.pages)
 	defer page.bind(nil)
-	request.disk = page.storage_sites_read(&request.app.storage, memory.allocator(&request.arena))
+	files_listed: bool
+	disk, listed := page.storage_sites_read(&request.app.storage, context.temp_allocator, &files_listed)
+	if !listed || !files_listed do return
+	live := page.storage_sites_live(request.view, context.temp_allocator)
+	if request.kind == .Stats {
+		request.stats = control_stats_process()
+		request.stats.storage_sites = page.storage_sites_count(disk, &live)
+		request.inventory_ok        = true
+		request.dispose_on_worker   = false
+		return
+	}
+	snapshot := page.storage_sites_merge(disk, &live)
+	if request.render_page {
+		rows := sites_rows(snapshot, request.cookie_view, request.cache_view)
+		html := sites_page_html(request.text, request.filter, request.notice, rows)
+		request.inventory_ok = page.prepare_html_work(request.html, transmute([]byte) html)
+		return
+	}
+	site      := registrable_or_host(request.origin)
+	allocator := memory.allocator(&request.arena)
+	keys      := collections.array_make(string, 0, allocator)
+
+	for row in snapshot {
+		if !site_matches(request.origin, site, row.key) do continue
+		key := strings.clone(row.key, allocator) or { return }
+		if collections.append(&keys, key) != .None do return
+	}
+
+	request.keys         = collections.to_slice(&keys)
+	request.inventory_ok = true
 }
 
 @(private = "file")
 site_request_read_done :: proc(data: rawptr) {
-	request  := (^Site_Request)(data)
-	app      := request.app
-	snapshot := page.storage_sites_merge(&app.storage, request.disk)
-	storage_kinds := site_storage_kinds(request.kinds)
-	if storage_kinds != {} {
-		site := registrable_or_host(request.origin)
-		keys := collections.array_make(string, 0, memory.allocator(&request.arena))
-
-		for row in snapshot {
-			if !site_matches(request.origin, site, row.key) do continue
-			key := strings.clone(row.key, keys.allocator) or { site_request_refused(request); return }
-			if collections.append(&keys, key) != .None { site_request_refused(request); return }
-		}
-
-		request.keys = collections.to_slice(&keys)
-
-		for key in request.keys { page.storage_clear_live(&app.storage, key, storage_kinds) }
-
-		if .Indexed_Db in storage_kinds && len(request.keys) > 0 {
-			host.run_blocking(&app.blocking, site_request_clear_disk, site_request_clear_done, request, site_request_refused)
-			return
-		}
+	request := (^Site_Request)(data)
+	app     := request.app
+	if request.capture_held {
+		page.storage_local_capture_end(&app.storage)
+		request.capture_held = false
+	}
+	if request.kind == .Stats && !request.read_parked { host.quiet_note(&app.loop) }
+	request.read_parked = false
+	if !site_request_clear_valid(request) do return
+	if (request.kind != .Inventory_Or_Clear || request.render_page || request.restore_cookies) && shell_nested() {
+		request.read_parked = true
+		return
+	}
+	if request.kind == .Save {
+		if !request.image_read { site_request_refused(request); return }
+		op         := site_request_take_remote(request)
+		checkpoint := op.site_checkpoint
+		checkpoint.storage = collections.to_slice(&request.local_images.images)
+		checkpoint.storage_images, request.local_images = request.local_images, nil
+		op_finish(op, checkpoint_publish(app, checkpoint))
+		site_request_end(request)
+		return
+	}
+	if !request.inventory_ok { site_request_refused(request); return }
+	if request.kind == .Stats {
+		remote_stats_finish(app, site_request_take_remote(request), request.stats)
+		site_request_end(request)
+		return
+	}
+	if request.render_page { site_request_display(request); return }
+	if .Indexed_Db in request.kinds && len(request.keys) > 0 {
+		site_request_idb_next(request)
+		return
 	}
 	site_request_clear_done(request)
+}
+
+@(private = "file")
+site_request_idb_next :: proc(data: rawptr) {
+	request := (^Site_Request)(data)
+	if !site_request_clear_valid(request) do return
+	if request.idb_next < len(request.keys) {
+		host.run_blocking(&request.app.blocking, site_request_idb_admit, nil, request, site_request_refused)
+		return
+	}
+	host.run_blocking(&request.app.blocking, site_request_clear_disk, site_request_clear_done, request, site_request_refused)
+}
+
+@(private = "file")
+site_request_idb_admit :: proc(data: rawptr) {
+	request := (^Site_Request)(data)
+	first   := request.idb_next
+	request.idb_next = min(first + SITE_CLEAR_BATCH, len(request.keys))
+	// A callback can run inline. The extra reference keeps the keys alive through the last submission.
+	request.idb_pending = request.idb_next - first + 1
+
+	for key in request.keys[first:request.idb_next] {
+		page.idb_clear_origin(&request.app.storage, key, site_request_idb_done, request)
+	}
+
+	site_request_idb_done(request, true)
+}
+
+@(private)
+site_request_idb_done :: proc(data: rawptr, ok: bool) {
+	request := (^Site_Request)(data)
+	if !ok { intrinsics.atomic_store(&request.idb_failed, true) }
+	if intrinsics.atomic_sub(&request.idb_pending, 1) == 1 {
+		// An inline refusal runs on the submitting worker. A disk completion runs on the loop.
+		loop := &request.app.loop
+		if host.on_loop_thread(loop) {
+			host.next_turn(loop, &request.continuation, site_request_idb_next, request)
+		} else {
+			host.post(loop, site_request_idb_next, request)
+		}
+	}
+}
+
+@(private = "file")
+site_request_live_step :: proc(request: ^Site_Request) -> bool {
+	app    := request.app
+	budget := SITE_CLEAR_BATCH
+	kinds  := site_storage_kinds(request.kinds)
+	// Local and session storage switch generation together after the profile clear succeeds.
+	if request.restore_cookies { kinds = { .Indexed_Db } }
+
+	for request.live_next < len(request.keys) && budget > 0 {
+		if !request.live_active {
+			// A key with no matching data must still count toward this turn's work.
+			budget -= 1
+			page.storage_site_clear_begin(&app.storage, request.keys[request.live_next], kinds)
+			request.live_active = true
+		}
+		if !page.storage_site_clear_step(&app.storage, &budget) do return false
+		request.live_active = false
+		request.live_next  += 1
+	}
+
+	return request.live_next == len(request.keys)
+}
+
+// A committed generation belongs to the profile even if the caller has gone away.
+@(private = "file")
+site_request_restore_step :: proc(data: rawptr) {
+	request := (^Site_Request)(data)
+	if page.storage_local_restore_step(&request.app.storage) {
+		site_request_end(request)
+	} else {
+		host.next_turn(&request.app.loop, &request.continuation, site_request_restore_step, request)
+	}
 }
 
 @(private = "file")
@@ -446,29 +876,61 @@ site_request_clear_disk :: proc(data: rawptr) {
 }
 
 @(private = "file")
+site_request_clear_valid :: proc(request: ^Site_Request) -> bool {
+	app := request.app
+	if request.cancelled || app.site_requests.closing { site_request_end(request); return false }
+	if op := request.remote_op; op != nil {
+		if !remote_site_valid(app, op, host.now_ns(&app.loop)) { site_request_end(request); return false }
+		if request.idb_failed { site_request_refused(request); return false }
+	}
+	return true
+}
+
+@(private = "file")
 site_request_clear_done :: proc(data: rawptr) {
 	request := (^Site_Request)(data)
-	app     := request.app
-	notice  := ""
-	if request.kinds != {} {
-		if .Indexed_Db in request.kinds {
-			for key in request.keys { page.storage_clear_registrations(key) }
+	if !site_request_clear_valid(request) do return
+	app := request.app
+	if request.profile_cleared && shell_nested() { request.clear_parked = true; return }
+	request.clear_parked = false
+	if request.kind == .Cache_Clear {
+		if tab := site_request_tab(request); tab != nil { http_cache_clear_finished(app, tab, true) }
+		site_request_end(request)
+		return
+	}
+	if request.kinds != {} && !request.profile_cleared {
+		if !site_request_live_step(request) {
+			host.next_turn(&app.loop, &request.continuation, site_request_clear_done, request)
+			return
 		}
-		cookies, entries := clear_site_profile(app, request.origin, request.kinds)
-		notice = clear_site_notice(request.origin, request.kinds, cookies, entries)
+		clear_site_profile(request)
+		return
+	}
+	notice := ""
+	if request.kinds != {} {
+		if .Cache in request.kinds && request.origin == "*" { art_clear_cache() }
+		request_frames(app, 2)
+		if op := site_request_take_remote(request); op != nil {
+			if request.restore_cookies { page.storage_local_restore_begin(&app.storage, request.restore_plan) }
+			remote_site_cleared(app, op, len(request.keys), request.cookies_removed, request.entries_removed, &request.prepared_cookies)
+			if request.restore_cookies {
+				page.storage_local_restore_tabs_done(request.restore_plan)
+				host.next_turn(&app.loop, &request.continuation, site_request_restore_step, request)
+			} else {
+				site_request_end(request)
+			}
+			return
+		}
+		notice = clear_site_notice(request.origin, request.kinds, request.cookies_removed, request.entries_removed)
+		if request.idb_failed { notice = i18n.tr("The site data request could not finish.") }
 	}
 	if tab := site_request_tab(request); tab != nil {
 		if request.show_page {
-			// A disk snapshot taken before deletion cannot be used for the rows that deletion changed.
-			if request.kinds != {} {
-				allocator     := memory.allocator(&request.arena)
-				request.notice = strings.clone(notice, allocator) or_else ""
-				host.run_blocking(&app.blocking, site_request_read, site_request_display, request, site_request_refused)
-				return
-			}
-			snapshot := page.storage_sites_merge(&app.storage, request.disk)
-			page.load_html(tab.page, transmute([]byte) sites_page_html(app, request.filter, notice, snapshot))
-			set_status(tab, SITES_URL)
+			// The inputs of the first read predate the clear.
+			request.notice = strings.clone(notice, memory.allocator(&request.arena)) or_else ""
+			request.render_page, request.inventory_ok = true, false
+			site_request_submit(request)
+			return
 		} else if notice != "" {
 			tab_log(tab, .Log, notice)
 		}
@@ -478,14 +940,19 @@ site_request_clear_done :: proc(data: rawptr) {
 }
 
 @(private = "file")
-site_request_display :: proc(data: rawptr) {
-	request := (^Site_Request)(data)
+site_request_take_remote :: proc(request: ^Site_Request) -> ^Remote_Op {
+	op := request.remote_op
+	request.remote_op = nil
+	if op != nil { op.site_request = nil }
+	return op
+}
+
+@(private = "file")
+site_request_display :: proc(request: ^Site_Request) {
 	if tab := site_request_tab(request); tab != nil {
-		app      := request.app
-		snapshot := page.storage_sites_merge(&app.storage, request.disk)
-		page.load_html(tab.page, transmute([]byte) sites_page_html(app, request.filter, request.notice, snapshot))
-		set_status(tab, request.notice)
-		request_frames(app, 2)
+		page.prepare_html_adopt(tab.page, request.html)
+		set_status(tab, request.notice if request.notice != "" else SITES_URL)
+		request_frames(request.app, 2)
 	}
 	site_request_end(request)
 }
@@ -494,9 +961,24 @@ site_requests_stop :: proc(app: ^App) {
 	queue        := &app.site_requests
 	queue.closing = true
 
-	for queue.active != nil { host.blocking_settle(&app.blocking) }
+	if request := queue.active; request != nil {
+		if op := site_request_take_remote(request); op != nil { op_finish(op, fail(remote.ERR_FAILED, "The browser is closing.")) }
+		if request.read_parked || request.clear_parked { site_request_end(request) }
+	}
 
-	for request in collections.to_slice(&queue.queue) { site_request_free(request) }
+	for request in collections.to_slice(&queue.queue) {
+		if op := site_request_take_remote(request); op != nil { op_finish(op, fail(remote.ERR_FAILED, "The browser is closing.")) }
+		site_request_free(request)
+	}
 
 	collections.destroy(&queue.queue)
+
+	for queue.active != nil {
+		if request := queue.active; request.cleanup_retry {
+			browser_shutdown_work("site data reclamation", site_request_dispose, request, app.cfg.shutdown_force_ms)
+			site_request_finish(request)
+		} else {
+			browser_shutdown_settle(app, "site data requests")
+		}
+	}
 }

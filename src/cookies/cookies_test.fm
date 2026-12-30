@@ -1,6 +1,7 @@
 #module cookies
 
 fmt :: #import "std:format"
+#import "std:memory"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
@@ -189,7 +190,7 @@ the_per_site_count_follows_the_jar :: proc(t: ^testing.T) {
 	remove(&j, "a", "a.example.com", "/")
 	testing.expect_value(t, site_count(&j, "example.com"), 1)
 	clear_all(&j)
-	testing.expect_value(t, j.per_site.count, 0)
+	testing.expect_value(t, site_count(&j, "example.com"), 0)
 }
 
 @(test)
@@ -248,7 +249,9 @@ expiry :: proc(t: ^testing.T) {
 	// the 400-day cap
 	store(&j, "long=1; Max-Age=999999999", st)
 
-	for c in all(&j) { if c.name == "long" { testing.expect(t, c.expires_ms <= NOW + settings_default().max_age_ms) } }
+	iterator := jar_iterator(&j)
+
+	for c in snapshot_next(&iterator) { if c.name == "long" { testing.expect(t, c.expires_ms <= NOW + settings_default().max_age_ms) } }
 }
 
 @(test)
@@ -266,7 +269,9 @@ eviction :: proc(t: ^testing.T) {
 
 	n := 0
 
-	for c in all(&j) { if strings.has_suffix(c.domain, "example.com") { n += 1 } }
+	iterator := jar_iterator(&j)
+
+	for c in snapshot_next(&iterator) { if strings.has_suffix(c.domain, "example.com") { n += 1 } }
 
 	testing.expect_value(t, n, 5) // per registrable domain
 	// the oldest were evicted, the newest survive
@@ -295,8 +300,10 @@ persistence_roundtrip :: proc(t: ^testing.T) {
 	st := ctx_for("https://example.com/")
 	store(&j, "session=1", st)
 	store(&j, "tab\tname=va%lue\nx; Max-Age=3600; Path=/p; Secure; HttpOnly; SameSite=Lax", ctx_for("https://example.com/p/"))
-	path := "build/cookies_test.tsv"
-	defer _ = os.remove(path)
+	folder, status := os.make_directory_temp("", "wren-cookie-roundtrip-*", context.temp_allocator)
+	if !testing.expect_value(t, status, os.Error.None) do return
+	defer _ = os.remove_all(folder)
+	path := fmt.temp("{}/cookies.txt", folder)
 	testing.expect(t, save_for_test(&j, path, NOW))
 	j2 := jar_make()
 	defer jar_destroy(&j2)
@@ -370,21 +377,133 @@ cookies_of_a_host_can_be_counted_and_cleared :: proc(t: ^testing.T) {
 }
 
 @(test)
+host_clear_snapshot_preserves_foreign_changes_and_partitions :: proc(t: ^testing.T) {
+	jar := jar_make()
+	defer jar_destroy(&jar)
+	shop    := ctx_for("https://shop.example.com/")
+	other   := ctx_for("https://other.example.com/")
+	tracker := ctx_for("https://tracker.net/", .Cross_Site)
+	tracker.partition = "http://example.com"
+	foreign := tracker
+	foreign.partition = "https://foreign.net"
+	store(&jar, "host=1; Max-Age=3600", shop)
+	store(&jar, "domain=2; Domain=example.com; Max-Age=3600", shop)
+	store(&jar, "other=3; Max-Age=3600", other)
+	store(&jar, "id=target; SameSite=None; Secure; Max-Age=3600", tracker)
+	store(&jar, "id=foreign; SameSite=None; Secure; Max-Age=3600", foreign)
+
+	view := snapshot_take(&jar)
+	defer snapshot_destroy(&view)
+	stale, removed, ready := snapshot_prepare_host_clear(view, "shop.example.com", "example.com", context.allocator)
+	defer prepared_retire(&jar, &stale)
+	testing.expect(t, ready && removed == 3)
+	store(&jar, "other=new; Max-Age=3600", other)
+	testing.expect(t, !snapshot_current(&jar, view))
+
+	latest := snapshot_take(&jar)
+	defer snapshot_destroy(&latest)
+	prepared, removed_again, ready_again := snapshot_prepare_host_clear(latest, "shop.example.com", "example.com", context.allocator)
+	defer prepared_retire(&jar, &prepared)
+	if !testing.expect(t, ready_again && removed_again == 3 && snapshot_current(&jar, latest)) do return
+	snapshot_install(&jar, &prepared)
+	testing.expect_value(t, count(&jar), 2)
+	testing.expect_value(t, site_count(&jar, "example.com"), 1)
+	testing.expect_value(t, site_count(&jar, "tracker.net"), 1)
+	testing.expect_value(t, header_for(&jar, other, context.temp_allocator), "other=new")
+	testing.expect_value(t, header_for(&jar, foreign, context.temp_allocator), "id=foreign")
+	testing.expect_value(t, header_for(&jar, tracker, context.temp_allocator), "")
+	testing.expect_value(t, snapshot_count(view), 5)
+
+	folder, status := os.make_directory_temp("", "wren-cookie-host-clear-*", context.temp_allocator)
+	if !testing.expect_value(t, status, os.Error.None) do return
+	defer _ = os.remove_all(folder)
+	path := fmt.temp("{}/cookies.txt", folder)
+	if !testing.expect(t, save_for_test(&jar, path, NOW)) do return
+	reopened := jar_make()
+	defer jar_destroy(&reopened)
+	loaded, ok := load(&reopened, path, NOW)
+	testing.expect(t, ok && loaded == 2)
+	testing.expect_value(t, header_for(&reopened, other, context.temp_allocator), "other=new")
+	testing.expect_value(t, header_for(&reopened, foreign, context.temp_allocator), "id=foreign")
+}
+
+@(test)
 a_copy_of_the_jar_puts_it_back_session_cookies_included :: proc(t: ^testing.T) {
-	j := jar_make()
+	Capture_Allocator :: struct { parent: Allocator, calls: int }
+	capture_allocate :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, place := #caller_location) -> ([]byte, memory.Allocator_Error) {
+		counter       := (^Capture_Allocator)(data)
+		counter.calls += 1
+		parent        := transmute(memory.Allocator_Proc) counter.parent.procedure
+		return parent(counter.parent.data, mode, size, alignment, old_memory, old_size, place)
+	}
+	tracker := memory.tracking_allocator_make(context.allocator, context.allocator)
+	defer {
+		testing.expect_value(t, tracker.live_count, 0)
+		testing.expect_value(t, tracker.bad_free_count, 0)
+		memory.tracking_allocator_destroy(&tracker)
+	}
+	counter   := Capture_Allocator {parent = memory.tracking_allocator(&tracker)}
+	allocator := Allocator {transmute(rawptr) capture_allocate, &counter}
+	j         := jar_make(allocator = allocator)
 	defer jar_destroy(&j)
 	st := ctx_for("https://shop.example.com/cart/view")
 	testing.expect_value(t, store(&j, "a=1", st), Store_Result.Stored) // a session cookie
 	testing.expect_value(t, store(&j, "b=2; Domain=example.com; Path=/; Max-Age=3600", st), Store_Result.Stored)
-	saved := copy_all(&j)
-	defer copy_destroy(saved)
-	testing.expect_value(t, len(saved), 2)
+
+	// Force the retained view to span more than one block.
+	for index in 0..<COOKIES_PER_BLOCK {
+		store(&j, fmt.temp("item{}=x; Path=/", index), ctx_for("https://fixture.example/"))
+	}
+
+	counter.calls = 0
+	saved        := snapshot_take(&j)
+	defer snapshot_destroy(&saved)
+	testing.expect_value(t, counter.calls, 0)
+	testing.expect_value(t, snapshot_count(saved), COOKIES_PER_BLOCK + 2)
 
 	testing.expect_value(t, store(&j, "c=3; Path=/", st), Store_Result.Stored)
 	testing.expect_value(t, store(&j, "a=changed", st), Store_Result.Replaced)
-	replace_all(&j, saved)
-	testing.expect_value(t, count(&j), 2)
+	second := snapshot_take(&j)
+	defer snapshot_destroy(&second)
+	second_text  := snapshot_serialize(second, NOW, context.temp_allocator)
+	later        := st
+	later.now_ms += 1 // The next access must mark only the live cookie's timestamp.
+	_ = header_for(&j, later, context.temp_allocator)
+	testing.expect(t, second_text == snapshot_serialize(second, NOW, context.temp_allocator))
+	testing.expect(t, second_text != serialize(&j, NOW, context.temp_allocator))
+	testing.expect(t, set_value(&j, "b", "example.com", "/", "edit"))
+	testing.expect_value(t, delete_for_host(&j, "fixture.example"), COOKIES_PER_BLOCK)
+	testing.expect_value(t, snapshot_count(second), COOKIES_PER_BLOCK + 3)
+	testing.expect(t, strings.contains(second_text, "b\t2\t"))
+	testing.expect(t, strings.contains(serialize(&j, NOW, context.temp_allocator), "b\tedit\t"))
+
+	refuse :: proc(_: rawptr, _: memory.Allocator_Mode, _: int, _: int, _: rawptr, _: int, _: Source_Place) -> ([]byte, memory.Allocator_Error) {
+		return nil, .Out_Of_Memory
+	}
+	_, prepared := snapshot_prepare(saved, Allocator {transmute(rawptr) refuse, nil})
+	testing.expect(t, !prepared)
+	testing.expect_value(t, snapshot_count(saved), COOKIES_PER_BLOCK + 2)
+	first, ready := snapshot_prepare(saved, allocator)
+	if !testing.expect(t, ready) do return
+	counter.calls = 0
+	snapshot_install(&j, &first)
+	testing.expect_value(t, counter.calls, 0)
+	testing.expect_value(t, count(&j), COOKIES_PER_BLOCK + 2)
+	testing.expect_value(t, site_count(&j, "example.com"), 2)
+	testing.expect_value(t, site_count(&j, "fixture.example"), COOKIES_PER_BLOCK)
 	testing.expect_value(t, cookie_header(&j, "https://shop.example.com/cart/x"), "a=1; b=2")
-	replace_all(&j, saved) // twice: nothing doubles, nothing leaks (the test runner checks)
-	testing.expect_value(t, count(&j), 2)
+	again, ready_again := snapshot_prepare(saved, allocator)
+	if !testing.expect(t, ready_again) do return
+	snapshot_install(&j, &again)
+	testing.expect_value(t, count(&j), COOKIES_PER_BLOCK + 2)
+
+	counter.calls = 0
+	clear_all(&j)
+	snapshot_retire(&j, &saved)
+	snapshot_retire(&j, &second)
+	retired := retired_take(&j)
+	retired_return(&j, &retired)
+	testing.expect_value(t, counter.calls, 0)
+	testing.expect(t, retired_pending(&j))
+	testing.expect_value(t, count(&j), 0)
 }

@@ -94,15 +94,13 @@
 		info: windows.MEMORY_BASIC_INFORMATION
 		windows.VirtualQuery(block, &info, size_of(info))
 		if info.State != windows.MEM_COMMIT { poison_fail("double free", p, 0) }
-		guard_decommit(p)
+		if !guard_decommit(p) { poison_fail("cannot decommit a guarded block", p, 0) }
 	}
 
 	@(private)
-	guard_decommit :: proc "contextless" (p: rawptr) {
+	guard_decommit :: proc "contextless" (p: rawptr) -> bool {
 		block := rawptr(uintptr(p) - uintptr(GUARD_HEADER))
-		if !windows.VirtualFree(block, guard_pages((^uint)(block)^) * GUARD_PAGE, windows.MEM_DECOMMIT) {
-			poison_fail("cannot decommit a guarded block", p, 0)
-		}
+		return bool(windows.VirtualFree(block, guard_pages((^uint)(block)^) * GUARD_PAGE, windows.MEM_DECOMMIT))
 	}
 
 	@(private)
@@ -276,7 +274,10 @@
 		queue_block_poison :: proc "contextless" (address: rawptr) -> int {
 			if guard_owns(address) {
 				// A stale read must fault before the worker consumes the release.
-				guard_decommit(address)
+				if !guard_decommit(address) {
+					intrinsics.atomic_store(&memory_queue.decommit_failure, address)
+					intrinsics.trap()
+				}
 				return -1
 			}
 			size := HeapSize(GetProcessHeap(), 0, address)

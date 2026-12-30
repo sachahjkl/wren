@@ -578,10 +578,10 @@ console_open_source :: proc(app: ^App, tab: ^Tab, src: Con_Source) {
 		})
 }
 
-@(private = "file")
+@(private)
 console_keys :: proc(app: ^App, t: ^Tab, c: ^Dev_Console, n: int) {
 	if !c.list.focused || n == 0 do return
-	if ui.key_press(.C, { .Ctrl }) && c.has_sel { clip_set(con_text(t, c, true, app.con_prefs.timestamps)) }
+	if ui.key_press(.C, { .Ctrl }) && c.has_sel { ui.window_clipboard_set(con_text(t, c, true, app.con_prefs.timestamps)) }
 	if ui.key_press(.A, { .Ctrl }) { c.has_sel, c.sel_a, c.sel_b = true, c.rows.data[0].abs, c.rows.data[n - 1].abs }
 	if c.has_sel && ui.key_press(.Escape) { c.has_sel = false } // (else Escape is the drawer's: devtools_drawer_toggle)
 	if dt_list_keys(&c.list, n, max(int(c.list.view / app.dtm.row) - 1, 1)) {
@@ -608,12 +608,12 @@ console_row_menu_items :: proc(app: ^App, t: ^Tab, c: ^Dev_Console) {
 	sel := con_selected_count(c)
 	n   := c.rows.count
 	if ui.menu_item(sel > 1 ?fmt.temp("Copy {} messages###dt_con_copy", sel): "Copy message###dt_con_copy", "Ctrl+C", icon = lucide.COPY, disabled = !(sel > 0)).clicked {
-		clip_set(con_text(t, c, true, app.con_prefs.timestamps))
+		ui.window_clipboard_set(con_text(t, c, true, app.con_prefs.timestamps))
 	}
-	if ui.menu_item("Copy stack trace###dt_con_copy_stack", disabled = !(c.menu_src.line > 0 || row_has_stack(t, c)), icon = lucide.COPY).clicked { clip_set(row_stack_text(t, c)) }
+	if ui.menu_item("Copy stack trace###dt_con_copy_stack", disabled = !(c.menu_src.line > 0 || row_has_stack(t, c)), icon = lucide.COPY).clicked { ui.window_clipboard_set(row_stack_text(t, c)) }
 	ref, rpage := row_object(t, c)
 	if ui.menu_item("Copy object###dt_con_copy_obj", disabled = !(ref > 0 && rpage != nil), icon = lucide.COPY).clicked { console_object_effect(app, t, rpage, ref, store = false) }
-	if ui.menu_item("Copy all messages shown###dt_con_copy_all", disabled = !(n > 0), icon = lucide.COPY).clicked { clip_set(con_text(t, c, false, app.con_prefs.timestamps)) }
+	if ui.menu_item("Copy all messages shown###dt_con_copy_all", disabled = !(n > 0), icon = lucide.COPY).clicked { ui.window_clipboard_set(con_text(t, c, false, app.con_prefs.timestamps)) }
 	ui.menu_separator()
 	if ui.menu_item("Store as global variable###dt_con_store", disabled = !(ref > 0 && rpage != nil), icon = lucide.TERMINAL).clicked {
 		console_object_effect(app, t, rpage, ref, store = true)
@@ -642,9 +642,9 @@ console_row_menu_items :: proc(app: ^App, t: ^Tab, c: ^Dev_Console) {
 @(private = "file")
 console_object_effect :: proc(app: ^App, tab: ^Tab, target: ^page.Page, ref: int, store: bool) {
 	if target == nil || tab.page == nil do return
-	Effect :: struct { app: ^App, tab, target: u64, document: u32, ref: int, store: bool }
+	Effect :: struct { app: ^App, tab, target: u64, document: u32, ref: int, store: bool, state: ^ui.State }
 	effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
-	effect^ = {app, tab.id, page.page_id(target), tab.page.tag, ref, store}
+	effect^ = {app, tab.id, page.page_id(target), tab.page.tag, ref, store, ui.current_state()}
 	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
 			effect := (^Effect)(data)
 			tab    := tab_find(effect.app, effect.tab)
@@ -656,6 +656,9 @@ console_object_effect :: proc(app: ^App, tab: ^Tab, target: ^page.Page, ref: int
 				page.dev_console_store(target, effect.ref)
 				tab.conlog.evaluating = false
 			} else {
+				// The guest reports the JSON during this call, after the build has released its state.
+				tab.conlog.copy_state = effect.state
+				defer tab.conlog.copy_state = nil
 				page.dev_console_copy(target, effect.ref)
 			}
 			app_invalidate(effect.app, .Chrome)

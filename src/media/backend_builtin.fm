@@ -3,13 +3,6 @@
 
 #import "base:target"
 
-@(private = "file")
-audio_null_asked: Atomic(bool)
-
-apply_audio_backend_pref :: proc(name: string) {
-	audio_null_asked.store(name == "null", .Release)
-}
-
 backend_name :: proc() -> string { return "built-in" }
 
 backend_video_decoder :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
@@ -24,16 +17,8 @@ backend_video_decoder :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
 
 backend_audio_decoder :: proc(t: Track, stream_start := true) -> ^Audio_Decoder { return rust_audio_create(t, stream_start) }
 
-backend_audio_output :: proc(rate: int) -> ^Audio_Output {
-	return select_audio_output(rate, audio_null_asked.load(.Acquire) || audio_output_silenced(), cpal_audio_open)
-}
-
-@(private)
-select_audio_output :: proc(rate: int, silent: bool, open_device: proc(rate: int) -> ^Audio_Output) -> ^Audio_Output {
-	if !silent {
-		if output := open_device(rate); output != nil { return output }
-	}
-	return null_audio_open(rate)
+backend_audio_output :: proc(rate: int, silent: bool) -> ^Audio_Output {
+	return select_audio_output(rate, silent, cpal_audio_open)
 }
 
 backend_video_support :: proc(c: Codec) -> Decoder_Support {

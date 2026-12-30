@@ -1,0 +1,360 @@
+#+build darwin
+#module browser
+
+#import "std:collections"
+#import "std:temporal"
+#import "std:testing"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:host"
+
+@(private = "file") COPY_TEST_TEXT :: "paper"
+@(private = "file") COPY_TEST_NEW_TEXT :: "cardboard"
+@(private = "file") COPY_TEST_SECONDS :: 2
+@(private = "file") COPY_TEST_DELAY :: COPY_TEST_SECONDS * temporal.Second
+@(private = "file") COPY_TEST_DEADLINE :: 5 * temporal.Second
+// Allow one recheck after the six-second admission window.
+@(private = "file") COPY_TEST_CLEAR_BOUND :: 7 * temporal.Second
+@(private = "file") COPY_TEST_WAIT_MS :: 20
+@(private = "file") COPY_TEST_NATIVE_CAPACITY :: 32
+
+@(private = "file")
+vault_clip_test_window :: proc(t: ^testing.T, app: ^App, window: ^Browser_Window, id: int) -> bool {
+	window.id  = id
+	window.win = platform.open_window_offscreen("temporary clipboard fixture", {1, 1})
+	if !testing.expect(t, window.win != nil && platform.is_offscreen(window.win)) do return false
+	_ = collections.append(&app.windows, window)
+	app.active = window
+	return true
+}
+
+@(private = "file")
+vault_clip_test_close :: proc(app: ^App, window: ^Browser_Window) {
+	if window.win == nil do return
+
+	for candidate, index in collections.to_slice(&app.windows) {
+		if candidate == window { collections.ordered_remove(&app.windows, index); break }
+	}
+
+	if app.active == window { app.active = nil }
+	platform.destroy_window(window.win)
+	window.win = nil
+	if app.windows.count == 0 { collections.destroy(&app.windows) }
+}
+
+@(private = "file")
+vault_clip_test_setup :: proc(t: ^testing.T, app: ^App, clock: ^host.Virtual_Clock) -> bool {
+	if !testing.expect_value(t, app_prefs_init(app, { "general.messages=off" }), "") do return false
+	app.vault.v.settings.clear_seconds = COPY_TEST_SECONDS
+	host.clock_virtual(&app.loop, clock)
+	host.blocking_init(&app.blocking, &app.loop, 1)
+	return true
+}
+
+@(private = "file")
+vault_clip_test_stop :: proc(app: ^App) {
+	clipboard_workers_shutdown(app)
+	if app.blocking.threads.count != 0 { host.blocking_destroy(&app.blocking) }
+}
+
+@(private = "file")
+vault_clip_test_prepared :: proc(t: ^testing.T, app: ^App) -> bool {
+	started := temporal.monotonic_now()
+
+	for app.clipboard_workers.preparing > 0 && temporal.monotonic_since(started) < COPY_TEST_DEADLINE {
+		host.loop_wait(&app.loop, COPY_TEST_WAIT_MS)
+	}
+
+	return testing.expect_value(t, app.clipboard_workers.preparing, 0)
+}
+
+@(private = "file")
+vault_clip_test_ack :: proc(t: ^testing.T, window: ^Browser_Window, ok: bool) -> (platform.Event, bool) {
+	for event in platform.poll_events(window.win, false) {
+		if event.kind == .Clipboard_Data && event.clipboard.write {
+			return event, testing.expect_value(t, event.clipboard.ok, ok)
+		}
+	}
+
+	testing.expect(t, false, "expected an offscreen write acknowledgement")
+	return {}, false
+}
+
+@(test)
+darwin_vault_clipboard_waits_for_matching_publication :: proc(t: ^testing.T) {
+	app := test_app(t)
+	owner, other: Browser_Window
+	if !vault_clip_test_window(t, app, &owner, 1) do return
+	defer vault_clip_test_close(app, &owner)
+	if !vault_clip_test_window(t, app, &other, 2) do return
+	defer vault_clip_test_close(app, &other)
+	defer platform.set_clipboard(other.win, "")
+	clock: host.Virtual_Clock
+	if !vault_clip_test_setup(t, app, &clock) do return
+	defer vault_clip_test_stop(app)
+	app.active = &owner
+
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	testing.expect_value(t, app.vault.clip_timer, base.NIL_HANDLE)
+	if !vault_clip_test_prepared(t, app) do return
+	ack := vault_clip_test_ack(t, &owner, true) or { return }
+	testing.expect(t, ack.clipboard.change_count != 0)
+	_      = host.clock_advance(&app.loop, COPY_TEST_DELAY)
+	wrong := ack
+	wrong.clipboard.id += 1
+	clipboard_events(app, &owner, {wrong})
+	wrong = ack
+	wrong.clipboard.write = false
+	clipboard_events(app, &owner, {wrong})
+	wrong = ack
+	wrong.clipboard.event_owner = other.win
+	clipboard_events(app, &owner, {wrong})
+	clipboard_events(app, &other, {ack})
+	testing.expect_value(t, app.vault.clip_timer, base.NIL_HANDLE)
+	testing.expect(t, app.announcer.window == nil)
+
+	app.active = &other
+	batch: Clipboard_Batch
+	clipboard_collect(app, &owner, {ack}, &batch)
+	testing.expect(t, app.vault.clip_timer != base.NIL_HANDLE)
+	testing.expect(t, app.announcer.window == nil)
+	input_delay :: temporal.Second
+	_ = host.clock_advance(&app.loop, input_delay)
+	clipboard_batch_free(&batch)
+	_ = host.clock_advance(&app.loop, COPY_TEST_DELAY - input_delay - temporal.Millisecond)
+	testing.expect_value(t, platform.get_clipboard(other.win, context.temp_allocator), COPY_TEST_TEXT)
+	owner.minimized = true
+	_      = host.clock_advance(&app.loop, temporal.Millisecond)
+	clear := vault_clip_test_ack(t, &owner, true) or { return }
+	clipboard_events(app, &owner, {clear})
+	testing.expect_value(t, owner.clipboard.awaiting, 0)
+	testing.expect_value(t, platform.get_clipboard(other.win, context.temp_allocator), "")
+
+	owner.minimized = false
+	app.active      = &owner
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	ack = vault_clip_test_ack(t, &owner, true) or { return }
+	clipboard_collect(app, &owner, {ack}, &batch)
+	defer clipboard_batch_free(&batch)
+	app.active = &other
+	clipboard_deliver_batch(app, &owner, &batch)
+	testing.expect(t, app.announcer.window == nil)
+}
+
+@(test)
+darwin_vault_clipboard_preserves_identical_republication :: proc(t: ^testing.T) {
+	app    := test_app(t)
+	window := &app.bare
+	if !vault_clip_test_window(t, app, window, 1) do return
+	defer vault_clip_test_close(app, window)
+	defer platform.set_clipboard(window.win, "")
+	clock: host.Virtual_Clock
+	if !vault_clip_test_setup(t, app, &clock) do return
+	defer vault_clip_test_stop(app)
+
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	first := vault_clip_test_ack(t, window, true) or { return }
+	clipboard_events(app, window, {first})
+	platform.set_clipboard(window.win, COPY_TEST_TEXT)
+	_        = host.clock_advance(&app.loop, COPY_TEST_DELAY)
+	refused := vault_clip_test_ack(t, window, false) or { return }
+	clipboard_events(app, window, {refused})
+	testing.expect_value(t, window.clipboard.awaiting, 0)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), COPY_TEST_TEXT)
+
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	second := vault_clip_test_ack(t, window, true) or { return }
+	clipboard_events(app, window, {second})
+	testing.expect(t, app.vault.clip_timer != base.NIL_HANDLE)
+	app.vault.v.settings.clear_seconds = 0
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	third := vault_clip_test_ack(t, window, true) or { return }
+	clipboard_events(app, window, {third})
+	clipboard_events(app, window, {second})
+	testing.expect_value(t, app.vault.clip_timer, base.NIL_HANDLE)
+	_ = host.clock_advance(&app.loop, COPY_TEST_DELAY)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), COPY_TEST_TEXT)
+
+	app.vault.v.settings.clear_seconds = COPY_TEST_SECONDS
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	without_token := vault_clip_test_ack(t, window, true) or { return }
+	without_token.clipboard.change_count = 0
+	clipboard_events(app, window, {without_token})
+	testing.expect_value(t, app.vault.clip_timer, base.NIL_HANDLE)
+
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	fourth := vault_clip_test_ack(t, window, true) or { return }
+	clipboard_events(app, window, {fourth})
+
+	for _ in 0..<COPY_TEST_NATIVE_CAPACITY { testing.expect(t, platform.clipboard_request(window.win, .Text) != 0) }
+
+	_ = host.clock_advance(&app.loop, COPY_TEST_DELAY + COPY_TEST_CLEAR_BOUND)
+	testing.expect_value(t, app.vault.clipboard.change, 0)
+	testing.expect_value(t, window.clipboard.awaiting, 0)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), COPY_TEST_TEXT)
+}
+
+@(test)
+darwin_vault_clipboard_refusal_keeps_previous_timer :: proc(t: ^testing.T) {
+	app    := test_app(t)
+	window := &app.bare
+	if !vault_clip_test_window(t, app, window, 1) do return
+	defer vault_clip_test_close(app, window)
+	defer platform.set_clipboard(window.win, "")
+	clock: host.Virtual_Clock
+	if !vault_clip_test_setup(t, app, &clock) do return
+	defer vault_clip_test_stop(app)
+
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	first := vault_clip_test_ack(t, window, true) or { return }
+	clipboard_events(app, window, {first})
+	timer := app.vault.clip_timer
+	if !testing.expect(t, timer != base.NIL_HANDLE) do return
+	app.announcer.window = nil
+
+	vault_copied(app, .Password, COPY_TEST_NEW_TEXT, 0)
+
+	for _ in 0..<COPY_TEST_NATIVE_CAPACITY { testing.expect(t, platform.clipboard_request(window.win, .Text) != 0) }
+
+	if !vault_clip_test_prepared(t, app) do return
+	clipboard_events(app, window, platform.poll_events(window.win, false))
+	testing.expect_value(t, app.vault.clip_timer, timer)
+	testing.expect(t, app.announcer.window == nil)
+
+	// A browser without preparation workers cannot admit a copy.
+	browser_shutdown_settle(app, "clipboard test workers")
+	host.blocking_destroy(&app.blocking)
+	vault_copied(app, .Password, COPY_TEST_NEW_TEXT, 0)
+	testing.expect_value(t, app.vault.clip_timer, timer)
+	_      = host.clock_advance(&app.loop, COPY_TEST_DELAY)
+	clear := vault_clip_test_ack(t, window, true) or { return }
+	clipboard_events(app, window, {clear})
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), "")
+}
+
+@(test)
+darwin_vault_clipboard_drops_closed_and_stopped_requests :: proc(t: ^testing.T) {
+	app := test_app(t)
+	owner, successor, other: Browser_Window
+	if !vault_clip_test_window(t, app, &owner, 1) do return
+	defer vault_clip_test_close(app, &owner)
+	if !vault_clip_test_window(t, app, &successor, 2) do return
+	defer vault_clip_test_close(app, &successor)
+	if !vault_clip_test_window(t, app, &other, 3) do return
+	defer vault_clip_test_close(app, &other)
+	defer platform.set_clipboard(other.win, "")
+	clock: host.Virtual_Clock
+	if !vault_clip_test_setup(t, app, &clock) do return
+	defer vault_clip_test_stop(app)
+
+	app.active = &owner
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	ack := vault_clip_test_ack(t, &owner, true) or { return }
+	clipboard_events(app, &owner, {ack})
+	vault_copied(app, .Password, COPY_TEST_NEW_TEXT, 0)
+	vault_clip_test_close(app, &owner)
+	app.active = &successor
+	if !vault_clip_test_prepared(t, app) do return
+	_ = host.clock_advance(&app.loop, COPY_TEST_DELAY)
+	testing.expect_value(t, successor.clipboard.awaiting, 1)
+	vault_clip_test_close(app, &successor)
+	app.active = &other
+	_      = host.clock_advance(&app.loop, COPY_TEST_DELAY)
+	clear := vault_clip_test_ack(t, &other, true) or { return }
+	clipboard_events(app, &other, {clear})
+	testing.expect_value(t, platform.get_clipboard(other.win, context.temp_allocator), "")
+
+	app.vault.v.settings.clear_seconds = COPY_TEST_SECONDS
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	without_receiver := vault_clip_test_ack(t, &other, true) or { return }
+	clipboard_events(app, &other, {without_receiver})
+	other.closing = true
+	_ = host.clock_advance(&app.loop, COPY_TEST_DELAY)
+	testing.expect_value(t, app.vault.clipboard.change, 0)
+	testing.expect_value(t, other.clipboard.awaiting, 0)
+	testing.expect_value(t, platform.get_clipboard(other.win, context.temp_allocator), COPY_TEST_TEXT)
+	other.closing = false
+
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	last := vault_clip_test_ack(t, &other, true) or { return }
+	clipboard_events(app, &other, {last})
+	vault_copied(app, .Password, COPY_TEST_NEW_TEXT, 0)
+	app.shutting_down = true
+	clipboard_workers_shutdown(app)
+	testing.expect_value(t, app.vault.clip_timer, base.NIL_HANDLE)
+	clipboard_events(app, &other, {last})
+	_ = host.clock_advance(&app.loop, COPY_TEST_DELAY)
+	testing.expect_value(t, platform.get_clipboard(other.win, context.temp_allocator), COPY_TEST_TEXT)
+}
+
+@(test)
+darwin_vault_clipboard_submits_only_latest_preparation :: proc(t: ^testing.T) {
+	app := test_app(t)
+	first, latest: Browser_Window
+	if !vault_clip_test_window(t, app, &first, 1) do return
+	defer vault_clip_test_close(app, &first)
+	if !vault_clip_test_window(t, app, &latest, 2) do return
+	defer vault_clip_test_close(app, &latest)
+	defer platform.set_clipboard(latest.win, "")
+	clock: host.Virtual_Clock
+	if !vault_clip_test_setup(t, app, &clock) do return
+	defer vault_clip_test_stop(app)
+
+	app.active = &first
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	app.active = &latest
+	vault_copied(app, .Password, COPY_TEST_NEW_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	testing.expect_value(t, first.clipboard.awaiting, 0)
+	ack := vault_clip_test_ack(t, &latest, true) or { return }
+	clipboard_events(app, &latest, {ack})
+
+	app.active = &first
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	older     := vault_clip_test_ack(t, &first, true) or { return }
+	app.active = &latest
+	vault_copied(app, .Password, COPY_TEST_NEW_TEXT, 0)
+
+	for _ in 0..<COPY_TEST_NATIVE_CAPACITY { testing.expect(t, platform.clipboard_request(latest.win, .Text) != 0) }
+
+	if !vault_clip_test_prepared(t, app) do return
+	testing.expect_value(t, latest.clipboard.awaiting, 0)
+	clipboard_events(app, &first, {older})
+	testing.expect(t, app.vault.clip_timer != base.NIL_HANDLE)
+	testing.expect_value(t, latest.clipboard.awaiting, 0)
+	clipboard_events(app, &latest, platform.poll_events(latest.win, false))
+	_      = host.clock_advance(&app.loop, COPY_TEST_DELAY)
+	clear := vault_clip_test_ack(t, &first, true) or { return }
+	clipboard_events(app, &first, {clear})
+	testing.expect_value(t, platform.get_clipboard(latest.win, context.temp_allocator), "")
+
+	app.active = &first
+	vault_copied(app, .Password, COPY_TEST_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	older      = vault_clip_test_ack(t, &first, true) or { return }
+	app.active = &latest
+	vault_copied(app, .Password, COPY_TEST_NEW_TEXT, 0)
+	if !vault_clip_test_prepared(t, app) do return
+	testing.expect_value(t, latest.clipboard.awaiting, 0)
+	clipboard_events(app, &first, {older})
+	older_timer := app.vault.clip_timer
+	if !testing.expect(t, older_timer != base.NIL_HANDLE) do return
+	newer := vault_clip_test_ack(t, &latest, true) or { return }
+	clipboard_events(app, &latest, {newer})
+	newer_timer := app.vault.clip_timer
+	testing.expect(t, newer_timer != base.NIL_HANDLE && newer_timer != older_timer)
+	clipboard_events(app, &first, {older})
+	testing.expect_value(t, app.vault.clip_timer, newer_timer)
+	testing.expect_value(t, platform.get_clipboard(latest.win, context.temp_allocator), COPY_TEST_NEW_TEXT)
+}

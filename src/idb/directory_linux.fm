@@ -1,0 +1,37 @@
+#module idb
+
+#import "std:collections"
+#import "std:strings"
+#import "std:sys/linux"
+
+// Read names without letting a concurrent unlink of an unrelated file invalidate the scan.
+@(private)
+dir_files_with_prefix :: proc(dir, prefix: string) -> ([]string, bool) {
+	path := cpath(dir)
+	if path == nil do return nil, false
+	descriptor := linux.file_open(([^]u8)(path), linux.O_RDONLY | linux.O_DIRECTORY | linux.O_CLOEXEC, 0)
+	if descriptor < 0 do return nil, descriptor == -i64(linux.Errno.ENOENT)
+	defer _ = linux.file_close(i32(descriptor))
+	names := collections.array_make(string, 0, context.temp_allocator)
+	// Use the standard library's batch size to amortize directory reads.
+	DIRECTORY_BATCH_BYTES :: 8192
+	buffer: [DIRECTORY_BATCH_BYTES]byte
+
+	for {
+		length := linux.directory_read_entries(i32(descriptor), buffer)
+		if length == linux.EINTR do continue
+		if length < 0 do return nil, false
+		if length == 0 do return collections.to_slice(&names), true
+		offset := 0
+
+		for offset < int(length) {
+			entry, valid := linux.dirent_iterate_buf(buffer[:length], &offset)
+			if !valid do return nil, false
+			name := linux.dirent_name(entry)
+			if name == "" || offset_of(linux.Dirent, name) + len(name) >= int(entry.reclen) do return nil, false
+			if !strings.has_prefix(name, prefix) do continue
+			owned := strings.clone(name, context.temp_allocator) or { return nil, false }
+			if collections.append(&names, owned) != .None do return nil, false
+		}
+	}
+}

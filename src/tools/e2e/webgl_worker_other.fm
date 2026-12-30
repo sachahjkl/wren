@@ -4,8 +4,10 @@
 #import "base:target"
 fmt :: #import "std:format"
 #import "std:os"
+time :: #import "std:temporal"
 #import "std:testing"
 #import "wb:e2e"
+#import "wb:remote/api"
 #import "wb:testenv/fixture"
 
 @(private = "file")
@@ -13,6 +15,7 @@ WORKER_GL_PAGE :: `<!doctype html>
 <title>Dedicated worker WebGL</title>
 <script id="worker-source" type="text/plain">
 self.onmessageerror = () => postMessage("Worker could not decode the command");
+let canvas;
 self.onmessage = ({ data }) => {
   if (data === "close") {
     self.close();
@@ -21,7 +24,7 @@ self.onmessage = ({ data }) => {
   try {
     // Disable multisampling so the test reads a single color target.
     const side = 1;
-    const canvas = new OffscreenCanvas(side, side);
+    canvas = new OffscreenCanvas(side, side);
     let creationError = "no creation error event";
     canvas.addEventListener("webglcontextcreationerror", event => creationError = event.statusMessage);
     const gl = canvas.getContext("webgl", { antialias: false });
@@ -70,12 +73,26 @@ try {
 OPAQUE_GREEN_RGBA :: "0,255,0,255"
 
 @(private = "file")
+GPU_IDLE_PREF :: "webgl.gpu_idle_exit_s=1"
+
+@(private = "file")
+GPU_EXIT_DEADLINE :: 10 * time.Second
+
+@(private = "file")
+GPU_EXIT_NORMAL :: 0
+
+@(private = "file")
+WORKER_GL_PREFS :: []string { "webgl.backend=vulkan", "webgl.force_software=true", GPU_IDLE_PREF } #if target.OS == .Linux else
+[]string {"webgl.allow_software=false", GPU_IDLE_PREF}
+
+@(private = "file")
 Worker_GL_Fixture :: struct {
 	path:  string,
 	error: os.Error,
 }
 
-webgl_dedicated_worker_readback :: proc(t: ^testing.T) {
+@(private = "file")
+worker_gl_page :: proc(t: ^testing.T) -> string {
 	job := Worker_GL_Fixture {path = fmt.temp("{}/worker-webgl.html", e2e.temp_folder(t))}
 	fixture.run(proc(data: rawptr) {
 			job      := (^Worker_GL_Fixture)(data)
@@ -83,15 +100,15 @@ webgl_dedicated_worker_readback :: proc(t: ^testing.T) {
 		}, &job)
 	if job.error != .None {
 		testing.expectf(t, false, "cannot write the local worker WebGL page: {}", job.error)
-		return
+		return ""
 	}
-	page := e2e.file_url(job.path)
-	#if target.OS == .Linux {
-		prefs := []string {"webgl.backend=vulkan", "webgl.force_software=true"}
-	} else {
-		prefs := []string {"webgl.allow_software=false"}
-	}
-	session := e2e.start(t, {.prefs})
+	return e2e.file_url(job.path)
+}
+
+webgl_dedicated_worker_readback :: proc(t: ^testing.T) {
+	page := worker_gl_page(t)
+	if page == "" do return
+	session := e2e.start(t, {prefs = WORKER_GL_PREFS})
 	before  := e2e.stats(session)
 	testing.expect_value(t, before.gpu_process_id, 0)
 	e2e.navigate(session, page)
@@ -102,12 +119,72 @@ webgl_dedicated_worker_readback :: proc(t: ^testing.T) {
 
 	after := e2e.stats(session)
 	testing.expect_value(t, after.workers_running, before.workers_running + 1)
-	testing.expectf(t, after.gpu_process_id > 0 && after.gpu_process_id != int(os.pid()),
+	valid_child := after.gpu_process_id > 0 && after.gpu_process_id != int(os.pid())
+	testing.expectf(t, valid_child,
 		"the WebGL readback needs a GPU child: browser PID {}, GPU PID {}", os.pid(), after.gpu_process_id)
 	testing.expect_value(t, after.gpu_process_starts, before.gpu_process_starts + 1)
+	if !valid_child || after.gpu_process_starts != before.gpu_process_starts + 1 do return
 
 	e2e.eval(session, `window.glWorker.postMessage("close"); "closing"`)
-	e2e.wait_until(session, before.workers_running, proc(session: ^e2e.Session, count: int) -> bool {
-			return e2e.stats(session).workers_running == count
-		}, "the dedicated WebGL worker to close")
+	wait := Worker_GL_Exit {
+		pid     = after.gpu_process_id,
+		start   = after.gpu_process_starts,
+		workers = before.workers_running,
+	}
+	e2e.wait_until(session, &wait, proc(session: ^e2e.Session, wait: ^Worker_GL_Exit) -> bool {
+			stats      := e2e.stats(session)
+			wait.status = stats.gpu_idle_exit_status
+			wait.starts = stats.gpu_process_starts
+			return stats.workers_running == wait.workers &&
+			stats.gpu_idle_exit_pid == wait.pid && stats.gpu_idle_exit_start == wait.start
+		}, fmt.temp("the worker to close and idle GPU PID {} (start {}) to be collected", wait.pid, wait.start), GPU_EXIT_DEADLINE)
+	testing.expectf(t, wait.status == GPU_EXIT_NORMAL, "GPU PID {} returned status {:#x}", wait.pid, u32(wait.status))
+	testing.expect_value(t, wait.starts, wait.start)
+}
+
+webgl_idle_exit_over_json :: proc(t: ^testing.T) {
+	page := worker_gl_page(t)
+	if page == "" do return
+	process   := e2e.launch(t, {prefs = WORKER_GL_PREFS})
+	session   := process.s
+	before, _ := api.stats(session)
+	testing.expect_value(t, before.gpu_process_id, 0)
+	testing.expect_value(t, before.gpu_idle_exit_start, 0)
+	testing.expect_value(t, before.gpu_idle_exit_status, api.GPU_IDLE_EXIT_STATUS_UNAVAILABLE)
+
+	_ = api.navigate(session, page)
+	_ = api.wait_js(session, `window.workerReadback !== ""`)
+	readback, _ := api.eval(session, "window.workerReadback")
+	testing.expect_value(t, readback, OPAQUE_GREEN_RGBA)
+	if readback != OPAQUE_GREEN_RGBA do return
+
+	started, _  := api.stats(session)
+	pid, start  := started.gpu_process_id, started.gpu_process_starts
+	valid_child := pid > 0 && pid != process.wren.pid && start == before.gpu_process_starts + 1
+	testing.expectf(t, valid_child, "expected a new GPU child: browser PID {}, GPU PID {}, starts {} -> {}",
+		process.wren.pid, pid, before.gpu_process_starts, start)
+	if !valid_child do return
+
+	_, _ = api.eval(session, `window.glWorker.postMessage("close"); "closing"`)
+	// Report a missing sample as a test failure so the runner still closes the child.
+	session.on_failure = nil
+	wait := Worker_GL_Exit {.pid, .start}
+	collected := api.wait_until(session, &wait, proc(session: ^api.Session, wait: ^Worker_GL_Exit) -> bool {
+			stats, err := api.stats(session)
+			if err != .None || stats.gpu_idle_exit_start != wait.start || stats.gpu_idle_exit_pid != wait.pid do return false
+			wait.status = stats.gpu_idle_exit_status
+			wait.starts = stats.gpu_process_starts
+			return true
+		}, fmt.temp("Wren.stats to report the complete idle exit for GPU PID {} (start {})", pid, start), GPU_EXIT_DEADLINE)
+	testing.expectf(t, collected, "{}", api.last_failure().message)
+	if !collected do return
+	testing.expectf(t, wait.status == GPU_EXIT_NORMAL, "GPU PID {} returned status {:#x}", pid, u32(wait.status))
+	testing.expect_value(t, wait.starts, start)
+	testing.expect_value(t, e2e.quit(process), 0)
+}
+
+@(private = "file")
+Worker_GL_Exit :: struct {
+	pid, start, workers: int,
+	status, starts:      int,
 }

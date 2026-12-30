@@ -1,0 +1,53 @@
+#module browser
+
+#import "base:target"
+#import "std:collections"
+#import "std:testing"
+#import "wb:base"
+#import "wb:fetch"
+#import "wb:host"
+
+@(test)
+local_navigation_uses_the_captured_home :: proc(t: ^testing.T) {
+	app := test_app(t)
+	// Use a synthetic snapshot so the test cannot pass by reading the process environment.
+	#if target.OS == .Windows {
+		set_owned(&app.wchrome.address_home, `C:\Wren Home Fixture`)
+		home_url :: "file:///C:/Wren%20Home%20Fixture/"
+	} else {
+		set_owned(&app.wchrome.address_home, "/Wren Home Fixture")
+		home_url :: "file:///Wren%20Home%20Fixture/"
+	}
+
+	local\  _input :: `"~/page #1.html"`
+	source\ _input :: VIEW_SOURCE + local_input
+	expected :: home_url + "page%20%231.html"
+	typed := address_or_search(app, local_input)
+	testing.expect_value(t, typed, expected)
+	suggested, search := address_target_in(&app.sengines, app.ix.search_engine, local_input, app.wchrome.address_home)
+	testing.expect_value(t, suggested, expected)
+	testing.expect(t, search == nil)
+	testing.expect_value(t, address_or_search(app, source_input), source_input)
+	testing.expect_value(t, normalize_address("view-source:~/page.html", app.wchrome.address_home),
+		VIEW_SOURCE + home_url + "page.html")
+	testing.expect_value(t, normalize_address("view-source:https://example.test/", app.wchrome.address_home),
+		"view-source:https://example.test/")
+
+	fetch.loader_init(&app.loader, &app.loop, nil, nil, &app.profile)
+	tab := tab_new(app)
+	defer {
+		_ = collections.pop(&app.bare.tabs)
+		tab_discard(app, tab)
+		// Cancel the request before its first turn so the test needs no file or network.
+		host.loop_drain(&app.loop)
+		fetch.loader_destroy(&app.loader)
+	}
+	testing.expect(t, !navigate(app, tab, source_input, origin = .Page))
+	testing.expect(t, tab.load == nil)
+	if !testing.expect(t, navigate(app, tab, source_input, origin = .User)) do return
+	if !testing.expect(t, tab.load != nil && tab.load.view_source) do return
+	request := base.pool_get(&app.loader.tasks, tab.load.task)
+	if !testing.expect(t, request != nil) do return
+	testing.expect_value(t, request.target.href, expected)
+	testing.expect_value(t, tab.url, VIEW_SOURCE + expected)
+}

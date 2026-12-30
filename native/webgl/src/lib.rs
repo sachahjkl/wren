@@ -282,6 +282,12 @@ pub extern "C" fn wg_process_starts() -> u64 {
     BROWSER_GPU.starts()
 }
 
+/// A nonblocking sample for browser statistics.
+#[no_mangle]
+pub(crate) extern "C" fn wg_process_idle_exit() -> parent::IdleExit {
+    BROWSER_GPU.idle_exit()
+}
+
 #[cfg(test)]
 mod ipc_tests;
 #[cfg(test)]

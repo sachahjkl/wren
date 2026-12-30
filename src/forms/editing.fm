@@ -350,6 +350,11 @@ edit :: proc(f: ^Forms, h: base.Handle, kind: Edit_Kind, text: string = "") -> b
 	_, _, data := plan_edit(f, h, kind, text) or_return
 	if !fire(f, h, "beforeinput", bubbles = true, cancelable = true, data = data, text = EDIT_INPUT_TYPES[kind]) { return false }
 	// listeners may have changed the field: plan again on what is there now
+	return edit_apply(f, h, kind, text)
+}
+
+@(private = "file")
+edit_apply :: proc(f: ^Forms, h: base.Handle, kind: Edit_Kind, text: string) -> bool {
 	if control_peek(f, h) == nil || element(f, h) == nil || !is_mutable(f, h) { return false }
 	out, pos, data2 := plan_edit(f, h, kind, text) or_return
 	c       := control_of(f, h)
@@ -405,7 +410,25 @@ cut :: proc(f: ^Forms, h: base.Handle) -> string {
 	return t
 }
 
+// A deferred cut asks beforeinput before publishing the selection. The caller must
+// verify that the field has not changed before it calls cut_commit.
+cut_prepare :: proc(f: ^Forms, h: base.Handle) -> bool {
+	if !is_text_field(f, h) || !is_mutable(f, h) || copy_text(f, h) == "" do return false
+	return fire(f, h, "beforeinput", bubbles = true, cancelable = true, text = EDIT_INPUT_TYPES[.Delete_By_Cut])
+}
+
+cut_commit :: proc(f: ^Forms, h: base.Handle) -> bool { return edit_apply(f, h, .Delete_By_Cut, "") }
+
 paste :: proc(f: ^Forms, h: base.Handle, text: string) -> bool { return edit(f, h, .Insert_From_Paste, text) }
+
+// The browser checks that the original field still owns the edit after beforeinput.
+paste_prepare :: proc(f: ^Forms, h: base.Handle, text: string) -> bool {
+	if !is_text_field(f, h) || !is_mutable(f, h) do return false
+	_, _, data := plan_edit(f, h, .Insert_From_Paste, text) or_return
+	return fire(f, h, "beforeinput", bubbles = true, cancelable = true, data = data, text = EDIT_INPUT_TYPES[.Insert_From_Paste])
+}
+
+paste_commit :: proc(f: ^Forms, h: base.Handle, text: string) -> bool { return edit_apply(f, h, .Insert_From_Paste, text) }
 
 ////////////////////////////////
 // Selection API (positions in UTF-16 code units)

@@ -21,13 +21,10 @@
 // request is made of and what its reply holds is here: the frames of src/idb/protocol.odin are written and read here,
 // the keys and the values come back as JavaScript values). A failure of the browser is thrown as `new Failure(code)`
 // (setFailure gives the class):
-//   execGet(tx, store, index, range, keyOnly)       the value, the key or undefined
+//   execGetKey(tx, store, index, range)            the primary key or undefined
 //   execCount(tx, store, index, range)              a number
-//   execGetAll(tx, store, index, range, mode, flags, limit)   an array: keys (mode 1), values (2), key, primary key, value... (3)
 //   execPut(tx, store, flags, key, value, indexKeys)          the key of the record; indexKeys is [index id, key, ...]
 //   execDelete(tx, store, range), execClear(tx, store)
-//   execCursor(tx, store, index, range, direction, key, pk, target, targetPk, count, keyOnly)   null at the end, else
-//                                                   [key, pk, value]
 // where a range is the bytes the model's packRange makes (a flags byte and the bounds).
 //
 // Ported from native/js/runtime/web_idb_native.c: same behaviour. The key encoding is one tagged walk (Idb_Key_Tag) over a
@@ -796,7 +793,7 @@ IDB_OP_EXEC :: i32(9)
 
 // The request kinds of an EXEC frame (src/idb/protocol.odin).
 Idb_Req :: enum u8 {
-	Get = 1, Count = 2, Get_All = 3, Cursor = 4, Put = 5, Gen_Key = 6, Delete = 7, Clear = 8, Index_Put = 9,
+	Get = 1, Count = 2, Put = 5, Delete = 7, Clear = 8,
 	Create_Store = 10, Delete_Store = 11, Rename_Store = 12, Create_Index = 13, Delete_Index = 14, Rename_Index = 15,
 	Peek_Key = 16,
 }
@@ -877,13 +874,6 @@ send_request :: proc "contextless" (ctx: ^wj.Context, req: ^Idb_Buf, base: ^[^]u
 malformed :: proc "contextless" (ctx: ^wj.Context) -> wj.JSValue { return wj.JS_ThrowInternalError(ctx, "IndexedDB: a reply of the browser is malformed") }
 
 @(private = "file")
-value_of :: proc "contextless" (ctx: ^wj.Context, r: ^Idb_Reader) -> wj.JSValue {
-	bytes := idb_rd_bytes(r)
-	if r.bad { return malformed(ctx) }
-	return web_clone_deserialize(ctx, raw_data(bytes), uint(len(bytes)))
-}
-
-@(private = "file")
 key_value_of :: proc "contextless" (ctx: ^wj.Context, r: ^Idb_Reader) -> wj.JSValue {
 	bytes := idb_rd_bytes(r)
 	if r.bad { return malformed(ctx) }
@@ -900,13 +890,12 @@ query_header :: proc "contextless" (ctx: ^wj.Context, b: ^Idb_Buf, argc: i32, ar
 	return put_arg_bytes(ctx, b, wj.arg(argc, argv, 3), false)
 }
 
-// execGet(tx, store, index, range, keyOnly)
+// execGetKey(tx, store, index, range)
 @(private = "file")
-host_exec_get :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv: [^]wj.JSValue) -> wj.JSValue {
+host_exec_get_key :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv: [^]wj.JSValue) -> wj.JSValue {
 	b := Idb_Buf{ ctx = ctx }
-	key_only := wj.JS_ToBool(ctx, wj.arg(argc, argv, 4)) > 0
 	if !query_header(ctx, &b, argc, argv, .Get) { idb_buf_free(&b); return wj.EXCEPTION }
-	idb_buf_u8(&b, key_only ? 1 : 0)
+	idb_buf_u8(&b, 1) // Only the primary key is needed.
 	base: [^]u8
 	r: Idb_Reader
 	sent := send_request(ctx, &b, &base, &r)
@@ -914,14 +903,7 @@ host_exec_get :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, ar
 	if !sent { return wj.EXCEPTION }
 	defer wj.js_free(ctx, base)
 	out := wj.UNDEFINED
-	if idb_rd_u8(&r) != 0 {
-		if key_only {
-			out = key_value_of(ctx, &r)
-		} else {
-			idb_rd_bytes(&r)   // the primary key: the value follows
-			out = r.bad ? malformed(ctx) : value_of(ctx, &r)
-		}
-	}
+	if idb_rd_u8(&r) != 0 { out = key_value_of(ctx, &r) }
 	if r.bad && !wj.is_exception(out) { wj.JS_FreeValue(ctx, out); out = malformed(ctx) }
 	return out
 }
@@ -940,85 +922,6 @@ host_exec_count :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, 
 	bad := r.bad
 	wj.js_free(ctx, base)
 	return bad ? malformed(ctx) : wj.new_int64(ctx, i64(n))
-}
-
-// What execGetAll returns per record.
-@(private = "file")
-Get_All_Mode :: enum u64 { Keys = 1, Values = 2, Records = 3 }
-
-// execGetAll(tx, store, index, range, mode, flags, limit): the browser answers a long list in pieces of about 2 MiB
-// (with where to go on): one piece of bytes is in flight at a time.
-@(private = "file")
-host_exec_get_all :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv: [^]wj.JSValue) -> wj.JSValue {
-	mode_n, ok1 := arg_u64(ctx, wj.arg(argc, argv, 4))
-	flags, ok2 := arg_u64(ctx, wj.arg(argc, argv, 5))
-	limit, ok3 := arg_u64(ctx, wj.arg(argc, argv, 6))
-	if !ok1 || !ok2 || !ok3 { return wj.EXCEPTION }
-	mode := Get_All_Mode(mode_n)
-	per := u32(mode == .Records ? 3 : 1)
-	out := wj.JS_NewArray(ctx)
-	count: u32
-	resume: [^]u8   // key, primary key: two length-prefixed byte strings
-	resume_n: int
-	fail :: proc "contextless" (ctx: ^wj.Context, out: wj.JSValue, resume: [^]u8) -> wj.JSValue {
-		if resume != nil { wj.js_free(ctx, resume) }
-		wj.JS_FreeValue(ctx, out)
-		return wj.EXCEPTION
-	}
-	for {
-		b := Idb_Buf{ ctx = ctx }
-		if !query_header(ctx, &b, argc, argv, .Get_All) { idb_buf_free(&b); return fail(ctx, out, resume) }
-		idb_buf_u8(&b, u8(mode_n))
-		idb_buf_u8(&b, u8(flags | (resume != nil ? 4 : 0)))
-		idb_buf_uv(&b, limit > 0 ? limit - u64(count / per) : 0)
-		if resume != nil { idb_buf_raw(&b, resume[:resume_n]) }
-		base: [^]u8
-		r: Idb_Reader
-		sent := send_request(ctx, &b, &base, &r)
-		idb_buf_free(&b)
-		if !sent { return fail(ctx, out, resume) }
-		if resume != nil { wj.js_free(ctx, resume); resume = nil }
-		n := idb_rd_uv(&r)
-		for i: u64 = 0; i < n && !r.bad; i += 1 {
-			v, v2, v3 := wj.UNDEFINED, wj.UNDEFINED, wj.UNDEFINED
-			#partial switch mode {
-			case .Keys:   v = key_value_of(ctx, &r)
-			case .Values: v = value_of(ctx, &r)
-			case:
-				v = key_value_of(ctx, &r)
-				v2 = wj.is_exception(v) ? wj.UNDEFINED : key_value_of(ctx, &r)
-				v3 = wj.is_exception(v2) ? wj.UNDEFINED : value_of(ctx, &r)
-			}
-			if wj.is_exception(v) || wj.is_exception(v2) || wj.is_exception(v3) {
-				if !wj.is_exception(v) { wj.JS_FreeValue(ctx, v) }
-				if !wj.is_exception(v2) { wj.JS_FreeValue(ctx, v2) }
-				if !wj.is_exception(v3) { wj.JS_FreeValue(ctx, v3) }
-				wj.js_free(ctx, base)
-				return fail(ctx, out, resume)
-			}
-			wj.JS_SetPropertyUint32(ctx, out, count, v)
-			count += 1
-			if mode == .Records {
-				wj.JS_SetPropertyUint32(ctx, out, count, v2)
-				wj.JS_SetPropertyUint32(ctx, out, count + 1, v3)
-				count += 2
-			}
-		}
-		more := idb_rd_u8(&r)
-		items := count / per
-		if r.bad { wj.js_free(ctx, base); malformed(ctx); return fail(ctx, out, resume) }
-		if more == 0 || (limit > 0 && u64(items) >= limit) { wj.js_free(ctx, base); break }
-		start := r.pos
-		idb_rd_bytes(&r)
-		idb_rd_bytes(&r)
-		if r.bad { wj.js_free(ctx, base); malformed(ctx); return fail(ctx, out, resume) }
-		resume_n = r.pos - start
-		resume = ([^]u8)(wj.js_malloc(ctx, uint(max(resume_n, 1))))
-		if resume == nil { wj.js_free(ctx, base); return fail(ctx, out, nil) }
-		wj.memcpy(resume, &r.p[start], uint(resume_n))
-		wj.js_free(ctx, base)
-	}
-	return out
 }
 
 // execPut(tx, store, flags, key, value, indexKeys)
@@ -1085,58 +988,6 @@ host_exec_clear :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, 
 	return wj.UNDEFINED
 }
 
-// execCursor(tx, store, index, range, direction, key, pk, target, targetPk, count, keyOnly)
-@(private = "file")
-host_exec_cursor :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv: [^]wj.JSValue) -> wj.JSValue {
-	b := Idb_Buf{ ctx = ctx }
-	defer idb_buf_free(&b)
-	if !query_header(ctx, &b, argc, argv, .Cursor) { return wj.EXCEPTION }
-	direction, ok1 := arg_u64(ctx, wj.arg(argc, argv, 4))
-	if !ok1 { return wj.EXCEPTION }
-	count, ok2 := arg_u64(ctx, wj.arg(argc, argv, 9))
-	if !ok2 { return wj.EXCEPTION }
-	key_only := wj.JS_ToBool(ctx, wj.arg(argc, argv, 10)) > 0
-	idb_buf_u8(&b, u8(direction))
-	if wj.is_null(wj.arg(argc, argv, 5)) {
-		idb_buf_u8(&b, 0); idb_buf_uv(&b, 0); idb_buf_uv(&b, 0)
-	} else {
-		idb_buf_u8(&b, 1)
-		if !put_arg_bytes(ctx, &b, wj.arg(argc, argv, 5), true) || !put_arg_bytes(ctx, &b, wj.arg(argc, argv, 6), true) { return wj.EXCEPTION }
-	}
-	for i in i32(7) ..= 8 {
-		if wj.is_null(wj.arg(argc, argv, i)) {
-			idb_buf_u8(&b, 0); idb_buf_uv(&b, 0)
-		} else {
-			idb_buf_u8(&b, 1)
-			if !put_arg_bytes(ctx, &b, wj.arg(argc, argv, i), true) { return wj.EXCEPTION }
-		}
-	}
-	idb_buf_uv(&b, count)
-	idb_buf_u8(&b, key_only ? 1 : 0)
-	base: [^]u8
-	r: Idb_Reader
-	if !send_request(ctx, &b, &base, &r) { return wj.EXCEPTION }
-	defer wj.js_free(ctx, base)
-	if idb_rd_u8(&r) == 0 { return r.bad ? malformed(ctx) : wj.NULL }
-	k := idb_rd_bytes(&r)
-	pk := idb_rd_bytes(&r)
-	if r.bad { return malformed(ctx) }
-	kv := idb_u8(ctx, k)
-	pv := idb_u8(ctx, pk)
-	val := key_only ? wj.UNDEFINED : value_of(ctx, &r)
-	if wj.is_exception(kv) || wj.is_exception(pv) || wj.is_exception(val) {
-		if !wj.is_exception(kv) { wj.JS_FreeValue(ctx, kv) }
-		if !wj.is_exception(pv) { wj.JS_FreeValue(ctx, pv) }
-		if !wj.is_exception(val) { wj.JS_FreeValue(ctx, val) }
-		return wj.EXCEPTION
-	}
-	out := wj.JS_NewArray(ctx)
-	wj.JS_SetPropertyUint32(ctx, out, 0, kv)
-	wj.JS_SetPropertyUint32(ctx, out, 1, pv)
-	wj.JS_SetPropertyUint32(ctx, out, 2, val)
-	return out
-}
-
 // navigator.storage.getDirectory() and StorageBucket.getDirectory() (web_fs.odin; the bucket's name, "" for the
 // default one)
 @(private = "file")
@@ -1150,9 +1001,8 @@ idb_native_install :: proc "contextless" (ctx: ^wj.Context, host: wj.JSValue) {
 		{"utf8", host_utf8, 1}, {"utf8d", host_utf8d, 1}, {"key", host_key, 1}, {"keyValue", host_key_value, 1}, {"cmp", host_cmp, 2},
 		{"validPath", host_valid_path, 1}, {"pathKey", host_path_key, 2}, {"indexKeys", host_index_keys, 3},
 		{"canInject", host_can_inject, 2}, {"inject", host_inject, 3},
-		{"setFailure", host_set_failure, 1}, {"execGet", host_exec_get, 5}, {"execCount", host_exec_count, 4},
-		{"execGetAll", host_exec_get_all, 7}, {"execPut", host_exec_put, 6}, {"execDelete", host_exec_delete, 3},
-		{"execClear", host_exec_clear, 2}, {"execCursor", host_exec_cursor, 11},
+		{"setFailure", host_set_failure, 1}, {"execGetKey", host_exec_get_key, 4}, {"execCount", host_exec_count, 4},
+		{"execPut", host_exec_put, 6}, {"execDelete", host_exec_delete, 3}, {"execClear", host_exec_clear, 2},
 		{"getDirectory", host_get_directory, 1},
 	}
 	for f in fns { idb_host_fn(ctx, host, f.name, f.fn, f.length) }

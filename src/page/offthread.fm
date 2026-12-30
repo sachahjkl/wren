@@ -92,6 +92,7 @@ Bg_Job :: struct {
 Offthread_State :: struct {
 	jobs:        collections.Array(^Bg_Job),
 	next_serial: u64,
+	document:    u64,
 }
 
 @(private)
@@ -143,16 +144,20 @@ Html_Job :: struct {
 	charset:   string, // owned
 	default_encoding: string, // owned
 	max_nodes:        int,
-	tag:       u32, // of the page: its document keeps the handles of the one it replaces naming the same page
-	style_min: int,
-	css_opt:   css.Parse_Options,
-	max_sheet: int,
-	scripting: bool, // parsed with the scripting flag: <noscript> holds text (js_load_write.odin)
-	xml:       dom.Xml_Kind, // an XML type (xml_document_kind): parsed as XML (js_xml_parse.odin); None: HTML
-	location:  string, // owned: the document's URL (what an XML parse error says)
-	out:       Parsed_Document,
-	done:      Document_Parsed,
-	user:      rawptr,
+	tag:        u32, // of the page: its document keeps the handles of the one it replaces naming the same page
+	style_min:  int,
+	css_opt:    css.Parse_Options,
+	max_sheet:  int,
+	scripting:  bool, // parsed with the scripting flag: <noscript> holds text (js_load_write.odin)
+	xml:        dom.Xml_Kind, // an XML type (xml_document_kind): parsed as XML (js_xml_parse.odin); None: HTML
+	location:   string, // owned: the document's URL (what an XML parse error says)
+	out:        Parsed_Document,
+	done:       Document_Parsed,
+	user:       rawptr,
+	document:   u64,
+	navigable:  u64,
+	navigation: u64,
+	storage_waiter: Storage_Waiter,
 }
 
 @(private)
@@ -185,6 +190,37 @@ default_encoding_of :: proc(p: ^Page) -> string {
 		}
 	}
 	return p.settings.html.default_encoding
+}
+
+// For generated HTML with inline style sheets, no external resources and no document policies.
+// Capture settings on the page owner before the worker generates the bytes.
+Prepared_HTML :: struct {
+	@(private) job: ^Html_Job,
+}
+
+prepare_html :: proc(p: ^Page) -> Prepared_HTML {
+	job     := html_job_make(p, nil, false, "")
+	job.page = nil
+	job.style_min = 0
+	return {.job}
+}
+
+prepare_html_work :: proc(prepared: Prepared_HTML, data: []byte) -> bool {
+	job := prepared.job
+	if job == nil do return false
+	job.data = data
+	html_work(job)
+	job.data = nil
+	return job.out.doc != nil && job.out.result.ok
+}
+
+prepare_html_adopt :: proc(p: ^Page, prepared: Prepared_HTML) {
+	_ = adopt_document(p, &prepared.job.out, generated = true)
+}
+
+prepare_html_destroy :: proc(prepared: ^Prepared_HTML) {
+	if prepared.job != nil { html_job_free(prepared.job) }
+	prepared.job = nil
 }
 
 // Any thread: decoding, the tree, the larger style sheets. Reads nothing but the job.
@@ -256,20 +292,57 @@ parsed_document_destroy :: proc(d: ^Parsed_Document) {
 @(private)
 html_done :: proc(data: rawptr) {
 	j := (^Html_Job)(data)
-	if p := j.page; p != nil {
-		job_forget(&j.job)
-		j.done(p, j.user, &j.out)
+	html_publish(j.page, j)
+}
+
+// Call after the pool ends, before the loop drops its queue.
+discard_document_jobs :: proc(loop: ^host.Loop) {
+	host.discard_posted(loop, html_done, proc(data: rawptr) {
+			j := (^Html_Job)(data)
+			job_forget(&j.job)
+			html_job_free(j)
+		})
+	host.discard_posted(loop, storage_load_done, storage_load_discard_posted)
+}
+
+@(private)
+html_publish :: proc(p: ^Page, data: rawptr) {
+	j := (^Html_Job)(data)
+	if p != nil && !p.closed && !p.close_pending && p.tag == j.tag && p.offthread.document == j.document {
+		current := true
+		if j.navigable != 0 {
+			n      := navigable_by_id(j.navigable)
+			current = n != nil && n.page == p && n.navigations == j.navigation
+		}
+		if current {
+			if storage_wait(p, &j.storage_waiter, html_publish, j) do return
+			job_forget(&j.job)
+			j.done(p, j.user, &j.out)
+			html_job_free(j)
+			return
+		}
 	}
+	job_forget(&j.job)
 	html_job_free(j)
+}
+
+// Invalidates a parse while a headless window still shows its previous page.
+cancel_document_parse :: proc(p: ^Page) {
+	if p != nil { p.offthread.document += 1 }
 }
 
 // Decodes (BOM, `header_charset`, <meta> prescan, then html.default_encoding) and parses `data` into a new document,
 // on the blocking pool when preferences allow, then calls `done` on the UI thread with the result, which `done` gives to
-// `adopt_document` (or drops). Called synchronously, before returning, on the fallback path. Not called at all if the
-// page closes first. `mime`: the response's type; an XML type (xml_document_kind) is parsed as XML.
-parse_document :: proc(p: ^Page, data: []byte, header_charset: string, done: Document_Parsed, user: rawptr, mime: string = "") {
-	j := html_job_make(p, data, true, header_charset)
-	j.done, j.user = done, user
+// `adopt_document` (or drops). A pending storage read can defer completion even when parsing runs here.
+// The callback is cancelled with the document. An XML MIME type selects the XML parser.
+parse_document :: proc(p: ^Page, data: []byte, header_charset: string, done: Document_Parsed, user: rawptr, mime: string = "", decoded_utf8: bool = false) {
+	j := html_job_make(p, data, !decoded_utf8, header_charset)
+	j.done, j.user        = done, user
+	p.offthread.document += 1
+	j.document = p.offthread.document
+	if p.frames != nil && p.frames.nav != nil {
+		j.navigable, j.navigation = p.frames.nav.id, p.frames.nav.navigations
+	}
 	if kind := xml_document_kind(mime); kind != .None {
 		// XML's default encoding is UTF-8, not the preference's
 		j.xml = kind
@@ -279,21 +352,24 @@ parse_document :: proc(p: ^Page, data: []byte, header_charset: string, done: Doc
 	}
 	ts := &p.settings.threads
 	if pool := blocking_pool(p); pool != nil && ts.parse_html && len(data) >= ts.parse_html_min_bytes {
-		j.out.offthread = true
 		_ = collections.array_append(&p.offthread.jobs, &j.job)
-		host.run_blocking(pool, html_work, html_done, j)
+		j.out.offthread = true
+		host.run_blocking(pool, html_work, html_done, j, proc(data: rawptr) {
+				j := (^Html_Job)(data)
+				job_forget(&j.job)
+				html_job_free(j)
+			})
 		return
 	}
-	j.page = nil // not listed: finished right here
+	if storage_loading(p) { _ = collections.array_append(&p.offthread.jobs, &j.job) }
 	html_work(j)
-	done(p, user, &j.out)
-	html_job_free(j)
+	html_done(j)
 }
 
 // Replaces the page's document by a parsed one (which must not belong to anything yet): the old tree, its listeners
 // and the stylesheets that came from it go; <meta> policies of the new one apply; the sheets parsed with it are
 // registered. Takes `d.doc` and `d.sheets`. Returns the parse result.
-adopt_document :: proc(p: ^Page, d: ^Parsed_Document) -> html.Parse_Result {
+adopt_document :: proc(p: ^Page, d: ^Parsed_Document, generated: bool = false) -> html.Parse_Result {
 	if d.doc == nil do return d.result
 	old := p.doc
 	// the new document takes the old one's place among the page's cleanups: freed after what was made since (the
@@ -333,10 +409,10 @@ adopt_document :: proc(p: ^Page, d: ^Parsed_Document) -> html.Parse_Result {
 		s.sheet = nil
 	}
 
-	apply_meta(p)
+	if !generated { apply_meta(p) }
 	if the_pages.embedder.adopted != nil && p.worker == nil { the_pages.embedder.adopted(the_pages.embedder.user, p) } // (embedder.odin)
-	media_document_adopted(p) // (media_element.odin: the new tree's <video> / <audio>)
-	render_begin(p) // its stylesheets start loading now; the first paint waits for them (render_blocking.odin)
+	media_document_adopted(p, discover = !generated)
+	render_begin(p, discover = !generated)
 	ext_doc_adopted(p) // extensions' CSS and document_start scripts, before any script of the page (ext_inject.odin)
 	return d.result
 }

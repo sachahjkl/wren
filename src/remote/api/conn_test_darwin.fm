@@ -44,7 +44,7 @@ darwin_calls_round_trip_and_flush_before_close :: proc(t: ^testing.T) {
 			remote.close_client(identifier)
 		}
 	}
-	testing.expect_value(t, remote.darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, handler, nil, nil), "")
+	testing.expect_value(t, remote.start_in_directory(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, handler, nil, nil), "")
 	defer { remote.stop(); host.loop_drain(&loop) }
 	exchange := Exchange {.directory}
 	worker := host.thread_start(proc(data: rawptr) {

@@ -30,6 +30,12 @@ Task :: struct {
 	work: base.Work, // who it works for
 }
 
+// The request owns its link through the next callback, even when it has been canceled.
+Continuation :: struct {
+	task: Task,
+	next: ^Continuation,
+}
+
 Timer :: struct {
 	fn:       Task_Proc,
 	data:     rawptr,
@@ -63,13 +69,14 @@ Loop :: struct {
 	origin: time.Monotonic_Instant,
 	// A mutex on purpose: lock-free queues were measured against it (docs/performance.md, round 3) and moved fewer posts a
 	// second through a running loop from one thread, about as many from four, at the same latency.
-	mu:        sync.Mutex,
-	posted:    collections.Array(Task),
-	scratch:   collections.Array(Task),
-	pending:   Atomic(bool), // atomic: a wake has been issued and no run_ready has started since
-	wake:      proc(user: rawptr),
-	wake_user: rawptr,
-	sema:      sync.Sema,
+	mu:      sync.Mutex,
+	posted:  collections.Array(Task),
+	scratch: collections.Array(Task),
+	first, last: ^Continuation,
+	pending:     Atomic(bool), // atomic: a wake has been issued and no run_ready has started since
+	wake:        proc(user: rawptr),
+	wake_user:   rawptr,
+	sema:        sync.Sema,
 
 	timers:    base.Pool(Timer),
 	queue:     collections.Array(Timer_Entry),
@@ -310,6 +317,16 @@ discard_posted :: proc(l: ^Loop, fn: Task_Proc, discard: proc(data: rawptr)) {
 	for d in collections.to_slice(&taken) { discard(d) }
 }
 
+// Loop thread only. No wake is necessary: the owner checks next_timeout_ms before it waits.
+@(nonblocking)
+next_turn :: proc(l: ^Loop, slot: ^Continuation, fn: Task_Proc, data: rawptr, by := #caller_location) {
+	loop_owned(l, "host.next_turn off the loop's thread")
+	assert(slot.task.fn == nil && fn != nil, "a continuation needs one pending callback")
+	slot.task = {fn, data, by, l.work}
+	if l.last != nil { l.last.next = slot } else { l.first = slot }
+	l.last = slot
+}
+
 // Any thread. The task works for whoever posts it (work_now).
 post :: proc(l: ^Loop, fn: Task_Proc, data: rawptr, class: base.Work_Class = base.Work_Class.Background, by := #caller_location) {
 	post_work(l, fn, data, work_now(l, class), by)
@@ -430,7 +447,7 @@ compact_timers :: proc(l: ^Loop) {
 
 // Milliseconds until the next timer, 0 if a wake is already pending or a timer is due, -1 for "no timer".
 next_timeout_ms :: proc(l: ^Loop) -> int {
-	if l.pending.load(.Acquire) do return 0
+	if l.first != nil || l.pending.load(.Acquire) do return 0
 	deadline, ok := next_deadline(l)
 	if !ok do return -1
 	d := deadline - now_ns(l)
@@ -478,6 +495,32 @@ run_one :: proc(l: ^Loop, fn: Task_Proc, data: rawptr, by: Source_Place, work: b
 	if l.quiet == quiet { l.last_ran = by; ran_note(l, work.page) } else { l.last_quiet = by }
 }
 
+@(private = "file")
+run_posts :: proc(l: ^Loop, draining: bool) -> (ran: int) {
+	// A continuation registered by a completion belongs to the next turn.
+	first := l.first
+	l.first, l.last = nil, nil
+
+	for task in collections.to_slice(&l.scratch) {
+		if draining { task.fn(task.data) } else { run_one(l, task.fn, task.data, task.by, task.work) }
+		ran += 1
+	}
+
+	collections.clear(&l.scratch)
+
+	for first != nil {
+		slot := first
+		first = slot.next
+		task := slot.task
+		// The callback can free its owner or schedule its next slice.
+		slot^ = {}
+		if draining { task.fn(task.data) } else { run_one(l, task.fn, task.data, task.by, task.work) }
+		ran += 1
+	}
+
+	return
+}
+
 // Loop thread. Runs the posted tasks, then the timers due at this instant. Returns how many callbacks ran.
 run_ready :: proc(l: ^Loop) -> int {
 	loop_owned(l, "host.run_ready off the loop's thread")
@@ -490,13 +533,14 @@ run_ready :: proc(l: ^Loop) -> int {
 	// what that task posted (HTML: a task queued before the timer's)
 	last_seq := l.timer_seq
 
-	sync.mutex_lock(&l.mu)
+	// Keep the turn ready and keep due timers behind a post that is still being published.
+	if !sync.mutex_try_lock(&l.mu) {
+		l.pending.store(true, .Release)
+		return 0
+	}
 	l.posted, l.scratch = l.scratch, l.posted
 	sync.mutex_unlock(&l.mu)
-
-	for task in collections.to_slice(&l.scratch) { run_one(l, task.fn, task.data, task.by, task.work); ran += 1 }
-
-	collections.clear(&l.scratch)
+	ran += run_posts(l, false)
 
 	cutoff     := now_ns(l)
 	timers_ran := 0
@@ -533,14 +577,12 @@ run_ready :: proc(l: ^Loop) -> int {
 loop_drain :: proc(l: ^Loop, max_turns: int = 1000) -> (ran: int) {
 	for _ in 0..<max_turns {
 		sync.mutex_lock(&l.mu)
-		empty := l.posted.count == 0
+		empty := l.posted.count == 0 && l.first == nil
 		l.posted, l.scratch = l.scratch, l.posted
 		sync.mutex_unlock(&l.mu)
 		if empty do break
 
-		for task in collections.to_slice(&l.scratch) { task.fn(task.data); ran += 1 }
-
-		collections.clear(&l.scratch)
+		ran += run_posts(l, true)
 	}
 
 	return

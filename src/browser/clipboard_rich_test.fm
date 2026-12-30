@@ -1,0 +1,247 @@
+#+build linux, windows, darwin
+#module browser
+
+#import "std:memory"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:platform"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:host"
+#import "wb:images"
+#import "wb:page"
+
+@(private = "file") RICH_TEST_SOURCE :: "https://clipboard.invalid/rich"
+@(private = "file") RICH_TEST_PRIOR :: "previous clipboard text"
+// Allow the browser and native workers to finish on a loaded test host.
+@(private = "file") RICH_TEST_LIMIT :: 5 * time.Second
+// Recheck native events even when the browser's blocking pool has no completion to post.
+@(private = "file") RICH_TEST_TURN_MS :: 10
+
+@(private = "file")
+Clipboard_Rich_Test :: struct {
+	app:    ^App,
+	window: ^Browser_Window,
+	view:   ^View_Window,
+	tab:    ^Tab,
+	trace:  ^Detached_View_Trace,
+}
+
+@(private = "file")
+clipboard_rich_fixture :: proc(t: ^testing.T, run: proc(t: ^testing.T, fixture: Clipboard_Rich_Test)) {
+	host.main_stack_ensure()
+	trace := Detached_View_Trace {observe_commit = true}
+	app, window, view := detached_view_fixture(t, &trace)
+	if !testing.expect(t, view != nil && platform.is_offscreen(window.win) && platform.is_offscreen(view.win)) do return
+	_ = ui.chores()
+	defer testing.expect(t, ui.chores_stop(RICH_TEST_LIMIT))
+	defer ui.line_edit_destroy(&trace.field)
+	WORKER_COUNT :: 1 // Only one browser worker is needed. The test drives its owner-loop completions.
+	host.blocking_init(&app.blocking, &app.loop, WORKER_COUNT)
+	defer { clipboard_workers_shutdown(app); host.blocking_destroy(&app.blocking) }
+	if !testing.expect(t, page.register_imports()) do return
+	defer page.process_shutdown()
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("private rich clipboard")
+	defer base.scope_close(scope)
+	app.loader.loop = &app.loop
+	tab := tab_new_bare(app, window, RICH_TEST_SOURCE)
+	defer tab_bare_free(app, tab)
+	tab.kind  = .Web
+	document := page.page_create(&app.loop, &app.loader, &settings, scope, RICH_TEST_SOURCE)
+	tab.page  = document
+	defer { tab.page = nil; page.page_close(document); host.loop_drain(&app.loop) }
+	// Hidden text produces markup without rendered text. The visible span exercises normal paste.
+	MARKUP :: `<body><span id="hidden" style="visibility:hidden"><b>hidden</b></span><b id="visible">from page</b></body>`
+	page.load_html(document, transmute([]u8) string(MARKUP))
+	_ = page.styles(document, f32(window.win.size.x), f32(window.win.size.y), f64(window.win.dpi_scale))
+	platform.set_clipboard(window.win, RICH_TEST_PRIOR)
+	defer platform.set_clipboard(window.win, "")
+	run(t, {.app, .window, .view, .tab, trace = &trace})
+}
+
+@(private = "file")
+clipboard_rich_test_select :: proc(t: ^testing.T, fixture: Clipboard_Rich_Test, element: string) -> bool {
+	document := fixture.tab.page
+	node     := dom.find_by_id(document.doc, element)
+	return testing.expect(t, page.selection_select_contents(document, node)) &&
+	testing.expect(t, copy_selection(fixture.app, fixture.tab))
+}
+
+@(private = "file")
+clipboard_rich_test_admit :: proc(t: ^testing.T, fixture: Clipboard_Rich_Test) -> u64 {
+	app, window := fixture.app, fixture.window
+
+	for start := time.monotonic_now(); window.clipboard.awaiting == 0 && time.monotonic_since(start) < RICH_TEST_LIMIT; {
+		_ = host.loop_wait(&app.loop, RICH_TEST_TURN_MS)
+	}
+
+	if !testing.expect_value(t, window.clipboard.awaiting, 1) do return 0
+
+	for &job in app.clipboard_workers.jobs {
+		if job.phase == .Awaiting && job.window == window.id do return job.id
+	}
+
+	testing.expect(t, false, "Find the admitted native write")
+	return 0
+}
+
+@(private = "file")
+clipboard_rich_test_reply :: proc(t: ^testing.T, fixture: Clipboard_Rich_Test, id: u64) -> (platform.Clipboard_Reply, bool) {
+	app, window := fixture.app, fixture.window
+
+	for start := time.monotonic_now(); time.monotonic_since(start) < RICH_TEST_LIMIT; {
+		for event in clipboard_poll(app, window) {
+			if event.kind == .Clipboard_Data && event.clipboard.id == id {
+				reply := event.clipboard
+				return reply, testing.expect(t, reply.event_owner == window.win, "Match the origin window")
+			}
+		}
+
+		_ = host.loop_wait(&app.loop, RICH_TEST_TURN_MS)
+	}
+
+	return {}, testing.expect(t, false, "Receive the clipboard reply before the deadline")
+}
+
+@(private = "file")
+clipboard_rich_test_confirm :: proc(t: ^testing.T, fixture: Clipboard_Rich_Test, id: u64) -> bool {
+	reply := clipboard_rich_test_reply(t, fixture, id) or_return
+	if !testing.expect(t, reply.write && reply.ok, "Confirm publication") do return false
+	clipboard_events(fixture.app, fixture.window, {{kind = .Clipboard_Data, clipboard = reply}})
+	return testing.expect_value(t, fixture.window.clipboard.awaiting, 0)
+}
+
+@(test)
+clipboard_rich_private_html_with_explicit_empty_text :: proc(t: ^testing.T) {
+	clipboard_rich_fixture(t, proc(t: ^testing.T, fixture: Clipboard_Rich_Test) {
+			if !clipboard_rich_test_select(t, fixture, "hidden") do return
+			id := clipboard_rich_test_admit(t, fixture)
+			if !testing.expect(t, id != 0) do return
+			window := fixture.window
+			// Even a successful reply with the expected ID cannot come from the detached editor.
+			clipboard_events(fixture.app, window, {{kind = .Clipboard_Data, clipboard = {
+							.id, write = true, ok = true, event_owner = fixture.view.win,
+						}}})
+			// The next ID is different from the one native admission returned.
+			clipboard_events(fixture.app, window, {{kind = .Clipboard_Data, clipboard = {
+							id = id + 1, write = true, ok = true, event_owner = window.win,
+						}}})
+			if !testing.expect_value(t, window.clipboard.awaiting, 1) || !clipboard_rich_test_confirm(t, fixture, id) do return
+			html, source, ok := platform.clipboard_get_html(window.win, context.temp_allocator)
+			testing.expect(t, ok && strings.contains(html, "<b>hidden</b>"))
+			testing.expect_value(t, source, RICH_TEST_SOURCE)
+
+			// The driver always passes an offscreen window. On Windows this reads only the private store.
+			text_id := platform.clipboard_request(window.win, .Text)
+			if !testing.expect(t, text_id != 0) do return
+			reply := clipboard_rich_test_reply(t, fixture, text_id) or { return }
+			testing.expect(t, reply.ok && !reply.write && reply.format == .Text)
+			testing.expect_value(t, reply.text, "")
+		})
+}
+
+@(test)
+clipboard_rich_private_image_retains_pixels_and_omits_text :: proc(t: ^testing.T) {
+	clipboard_rich_fixture(t, proc(t: ^testing.T, fixture: Clipboard_Rich_Test) {
+			// Two RGBA8 rows with one pixel of padding expose a stride error in the second row.
+			WIDTH :: 1
+			HEIGHT :: 2
+			PIXEL_BYTES :: 4
+			STRIDE :: WIDTH * PIXEL_BYTES + PIXEL_BYTES
+			// Use different opaque colors to detect a swapped channel or row.
+			RGBA :: [u8(25), 50, 100, 255, 100, 50, 25, 255]
+			FRAME_COUNT :: 1 // A static image needs only one frame.
+			allocator := base.process_allocator()
+			image     := memory.new(images.Image, allocator) or { testing.fail_now(t, "allocate image"); return }
+			image.allocator = allocator
+			image.frames = memory.make_slice(images.Frame, FRAME_COUNT, allocator) or {
+				images.image_destroy(image)
+				testing.fail_now(t, "allocate the one image frame")
+				return
+			}
+			pixels := memory.make_slice(u8, HEIGHT * STRIDE, allocator) or {
+				images.image_destroy(image)
+				testing.fail_now(t, "allocate padded pixels")
+				return
+			}
+			image.frames[0].pixels = pixels
+			copy(pixels, RGBA[:PIXEL_BYTES])
+			copy(pixels[STRIDE:], RGBA[PIXEL_BYTES:])
+			started := clipboard_set_image(fixture.app, fixture.tab.page, {.pixels, owner = image, width = WIDTH, height = HEIGHT, stride = STRIDE})
+			images.image_destroy(image)
+			if !testing.expect(t, started) do return
+			id := clipboard_rich_test_admit(t, fixture)
+			if !testing.expect(t, id != 0) || !clipboard_rich_test_confirm(t, fixture, id) do return
+			native     := fixture.window.win
+			copied, ok := platform.clipboard_get_image(native, context.temp_allocator)
+			if !testing.expect(t, ok && copied.size == { WIDTH, HEIGHT }) do return
+			testing.expect_value(t, len(copied.rgba), len(RGBA))
+
+			for expected, index in RGBA {
+				if index < len(copied.rgba) { testing.expect_value(t, copied.rgba[index], expected) }
+			}
+
+			text_id := platform.clipboard_request(native, .Text)
+			if !testing.expect(t, text_id != 0) do return
+			reply := clipboard_rich_test_reply(t, fixture, text_id) or { return }
+			testing.expect(t, !reply.ok && !reply.write && reply.format == .Text, "An image-only copy has no text format")
+		})
+}
+
+@(test)
+clipboard_rich_private_cancelled_copy_preserves_clipboard :: proc(t: ^testing.T) {
+	clipboard_rich_fixture(t, proc(t: ^testing.T, fixture: Clipboard_Rich_Test) {
+			app, window := fixture.app, fixture.window
+			// Wait for preparation behind an older ticket so the selection can change before admission.
+			ticket := clipboard_order_reserve(app, window.win, editor = true)
+			if !testing.expect(t, ticket != 0) || !clipboard_rich_test_select(t, fixture, "visible") do return
+
+			for start := time.monotonic_now(); app.clipboard_workers.preparing > 0 && time.monotonic_since(start) < RICH_TEST_LIMIT; {
+				_ = host.loop_wait(&app.loop, RICH_TEST_TURN_MS)
+			}
+
+			if !testing.expect_value(t, app.clipboard_workers.preparing, 0) do return
+			hidden := dom.find_by_id(fixture.tab.page.doc, "hidden")
+			if !testing.expect(t, page.selection_select_contents(fixture.tab.page, hidden)) do return
+			clipboard_order_release(app, ticket)
+			clipboard_advance(app)
+			clipboard_events(app, window, clipboard_poll(app, window))
+			testing.expect_value(t, window.clipboard.awaiting, 0)
+			testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), RICH_TEST_PRIOR)
+		})
+}
+
+@(test)
+clipboard_rich_private_delays_detached_paste_until_confirmation :: proc(t: ^testing.T) {
+	clipboard_rich_fixture(t, proc(t: ^testing.T, fixture: Clipboard_Rich_Test) {
+			app, window, view := fixture.app, fixture.window, fixture.view
+			view_windows_after(app, window, true)
+			if !clipboard_rich_test_select(t, fixture, "visible") do return
+			// No owner turn has run the capture. The detached field reserves while the copy is still preparing.
+			platform.inject_event(view.win, {kind = .Key_Press, key = .V, mods = {.Ctrl}})
+			view_windows_after(app, window, false)
+			testing.expect_value(t, ui.line_edit_string(&fixture.trace.field), "")
+			id := clipboard_rich_test_admit(t, fixture)
+			if !testing.expect(t, id != 0) do return
+			// Take the event without routing it. The native store has changed but Wren still owns the turn.
+			reply := clipboard_rich_test_reply(t, fixture, id) or { return }
+			if !testing.expect(t, reply.write && reply.ok) do return
+			view_windows_after(app, window, true)
+			testing.expect(t, ui.clipboard_tick(&view.state) > 0, "The field still waits behind the unconfirmed turn")
+			testing.expect_value(t, ui.line_edit_string(&fixture.trace.field), "")
+			clipboard_events(app, window, {{kind = .Clipboard_Data, clipboard = reply}})
+
+			for start := time.monotonic_now(); ui.line_edit_string(&fixture.trace.field) == "" &&
+			time.monotonic_since(start) < RICH_TEST_LIMIT; {
+				_ = host.loop_wait(&app.loop, RICH_TEST_TURN_MS)
+				view_windows_after(app, window, true)
+			}
+
+			testing.expect_value(t, ui.line_edit_string(&fixture.trace.field), "from page")
+		})
+}

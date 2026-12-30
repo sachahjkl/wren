@@ -11,6 +11,9 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "std:testing"
 #import "wb:e2e"
+#import "wb:host"
+#import "wb:testenv/fixture"
+#import "wb:wasm"
 
 @(private = "file") SW_SIZE :: [1000, 700]
 @(private = "file") SITE_PAGE :: "/site/sw/index.html"
@@ -21,6 +24,48 @@ fmt :: #import "std:format"
 @(private = "file") USUAL_IDLE_MS :: "30000"
 @(private = "file") CONTROLLED :: "!!navigator.serviceWorker.controller"
 @(private = "file") UNREGISTER_SW_SCOPES :: `navigator.serviceWorker.getRegistrations().then((rs) => Promise.all(rs.filter((r) => new URL(r.scope).pathname.startsWith("/sw/")).map((r) => r.unregister())))`
+
+@(test)
+service_worker_intercepts_first_navigation_after_profile_load :: proc(t: ^testing.T) {
+	// No server is needed: the saved image supplies the entire first document.
+	ORIGIN :: "http://127.0.0.1:65535"
+	DOCUMENT :: ORIGIN + "/first"
+	SCRIPT :: ORIGIN + "/worker.js"
+	TITLE :: "served by the saved worker"
+	IMAGE :: `self.addEventListener("fetch", (event) => {
+		event.respondWith(new Response("<title>` + TITLE + `</title>", {headers: {"Content-Type": "text/html"}}));
+	});`
+	// A future check time suppresses the navigation update. The test only needs the saved image.
+	CHECK_TIME :: i64(1) << 40
+	REGISTRATION :: 1
+	VERSION :: 2
+	REGISTRATION_FORMAT :: 2
+	SESSION_HEADER :: "wren-session 2"
+	FIRST_TAB :: 0
+	profile := e2e.temp_profile(t)
+	Seed :: struct { profile: string, written: bool }
+	seed := Seed {.profile}
+	fixture.run(proc(data: rawptr) {
+			seed        := (^Seed)(data)
+			row         := fmt.temp("{}\t{}\t{}\t{}/\t{}\timports\t{}\t0\ttrue\t{}\t0\n", REGISTRATION_FORMAT, REGISTRATION, ORIGIN, ORIGIN, SCRIPT, CHECK_TIME, VERSION)
+			session     := fmt.temp("{}\ncurrent {}\ntab {}\n", SESSION_HEADER, FIRST_TAB, DOCUMENT)
+			seed.written = host.file_put(nil, fmt.temp("{}/service_workers.txt", seed.profile), transmute([]byte) row) &&
+			host.file_put(nil, fmt.temp("{}/service_workers/{}.js", seed.profile, VERSION), transmute([]byte) string(IMAGE)) &&
+			host.file_put(nil, fmt.temp("{}/session.txt", seed.profile), transmute([]byte) session)
+		}, &seed)
+	if !testing.expect(t, seed.written, "write the saved registration and session") do return
+	options := e2e.Options {.profile, no_address = true, prefs = {"browser.session.restore=true"}}
+	session := e2e.start(t, options)
+
+	for startup in ([]string { "cold start", "restart" }) {
+		if startup == "restart" { session = e2e.restart(session, options) }
+		e2e.wait_load(session)
+		if !e2e.expect_eval(session, "document.title", TITLE, fmt.temp("{}: the saved worker answers the first restored navigation", startup)) do return
+		stats := wasm.cache_stats()
+		if !testing.expectf(t, stats.shipped_hits > 0 && stats.compiles == 0 && stats.shipped_refused == 0,
+			"{}: shipped JavaScript code: {} hits, {} compiles, {} refusals", startup, stats.shipped_hits, stats.compiles, stats.shipped_refused) do return
+	}
+}
 
 @(test)
 service_worker_of_a_page :: proc(t: ^testing.T) {

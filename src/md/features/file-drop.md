@@ -52,6 +52,14 @@ Before applying the result, check the window, tab, document, drag session and co
 A newer drag or cancellation ends the pending default. An empty result has no effect. Equal selections fire
 cancel; different selections fire input and change. Synthetic data transfers and picker results remain synchronous.
 
+## Offscreen file-drop tests
+
+Enable the offscreen target through the browser's drop setup before injecting events. Trame refuses injection
+into a disabled offscreen target. Match enter and release by their offer in the same poll.
+To test a target that goes inactive, queue the release first. Then disable the target or mark its browser window
+as closing before dispatch. The browser must consume that release without starting a file job.
+Create and remove fixture files on a worker between frames.
+
 ## Finder document opens
 
 AppKit sends ordered batches of absolute file-system paths to registered browser windows. Register a window

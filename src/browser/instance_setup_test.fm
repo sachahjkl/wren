@@ -1,0 +1,89 @@
+#+build darwin, linux, windows
+#module browser
+
+#import "std:memory"
+#import "std:os"
+#import "std:testing"
+#import "trame:instance"
+process :: #import "trame:process"
+
+@(private = "file")
+Setup_Query_Probe :: struct {
+	accept_quit: bool,
+	quit_count:  Atomic(int),
+}
+
+@(private = "file")
+setup_query_server :: proc(t: ^testing.T, folder: string, probe: ^Setup_Query_Probe) -> ^instance.Server {
+	name     := instance_name(folder)
+	identity := process.executable_path()
+	if !testing.expect(t, name != "" && identity != "") do return nil
+	outcome, owner := instance.acquire({.name, .identity, wait_ms = INSTANCE_LAUNCH_ONCE}, nil)
+	if !testing.expect_value(t, outcome, instance.Outcome.First) do return nil
+	server := instance.serve_start_checked(owner, proc(user: rawptr, message: []byte) -> bool {
+			probe := (^Setup_Query_Probe)(user)
+			switch string(message) {
+			case instance.MESSAGE_PING: return true
+			case instance.MESSAGE_QUIT:
+				_ = probe.quit_count.add(1)
+				return probe.accept_quit
+			}
+			return false
+		}, probe)
+	testing.expect(t, server != nil, "Cannot start the private profile listener.")
+	return server
+}
+
+@(private = "file")
+setup_query_server_stop :: proc(server: ^instance.Server) {
+	stop: instance.Stop
+	instance.serve_stop_begin(server, &stop)
+	// Trame borrows the stop flag and the listener's fixture until completion.
+	stopped := instance_test_wait(proc(data: rawptr) -> bool { return instance.serve_stop_done((^instance.Stop)(data)) }, &stop)
+	assert(stopped, "The Setup listener did not release its stop flag.")
+}
+
+@(test)
+setup_instance_queries_follow_their_profile :: proc(t: ^testing.T) {
+	first_folder, first_error := os.make_directory_temp("", "wren-setup-profile-*", context.temp_allocator)
+	if !testing.expect_value(t, first_error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(first_folder), os.Error.None)
+	second_folder, second_error := os.make_directory_temp("", "wren-setup-profile-*", context.temp_allocator)
+	if !testing.expect_value(t, second_error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(second_folder), os.Error.None)
+
+	first_app := memory.new(App, context.allocator) or { testing.expect(t, false, "Cannot allocate the first app."); return }
+	defer memory.free(first_app, context.allocator)
+	second_app := memory.new(App, context.allocator) or { testing.expect(t, false, "Cannot allocate the second app."); return }
+	defer memory.free(second_app, context.allocator)
+	first, second := setup_config(first_app), setup_config(second_app)
+	testing.expect_value(t, instance_name(""), "")
+	testing.expect(t, !first.running(nil))
+	testing.expect(t, !first.quit(nil))
+	testing.expect(t, !first.running(first.user))
+	testing.expect(t, !first.quit(first.user))
+
+	first_app.profile_dir  = first_folder
+	second_app.profile_dir = second_folder
+	accepting    := Setup_Query_Probe {accept_quit = true}
+	refusing     := Setup_Query_Probe {}
+	first_server := setup_query_server(t, first_folder, &accepting)
+	if first_server == nil do return
+	defer setup_query_server_stop(first_server)
+
+	// A resolved profile without an owner must never query the other profile's server.
+	testing.expect(t, first.running(first.user))
+	testing.expect(t, !second.running(second.user))
+	testing.expect(t, !second.quit(second.user))
+	second_server := setup_query_server(t, second_folder, &refusing)
+	if second_server == nil do return
+	defer setup_query_server_stop(second_server)
+
+	testing.expect(t, second.running(second.user))
+	testing.expect(t, first.running(first.user))
+	testing.expect(t, !second.quit(second.user))
+	testing.expect(t, first.quit(first.user))
+	testing.expect(t, !second.quit(second.user))
+	testing.expect_value(t, accepting.quit_count.load(), 1)
+	testing.expect_value(t, refusing.quit_count.load(), 2)
+}

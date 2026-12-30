@@ -21,6 +21,8 @@
 Clipboard_Embedder :: struct {
 	read:  proc() -> (text: string, ok: bool), // the text, valid until the call returns (copied here)
 	write: proc(text: string) -> bool,
+	// Accepted requests complete later on the document's loop.
+	request: proc(document: ^Page, promise: u64, write: bool, text: string) -> bool,
 }
 
 @(private = "file")
@@ -85,6 +87,24 @@ clipboard_shutdown :: proc() {
 // The text the headless tools' clipboard holds (tests).
 clipboard_fake_text :: proc() -> string { return fake_clipboard }
 
+@(private = "file")
+clipboard_unavailable :: proc(write: bool) -> string {
+	return write ?"NotAllowedError: Failed to execute 'writeText' on 'Clipboard': the system clipboard is not available.":
+	"NotAllowedError: Failed to execute 'readText' on 'Clipboard': the system clipboard is not available."
+}
+
+// The embedder calls this from a later task on the requesting document's loop.
+clipboard_complete :: proc(p: ^Page, promise: u64, write, ok: bool, text: string = "") {
+	if p == nil || p.closed do return
+	pending := promise_get(p, promise)
+	if pending == nil || pending.state != .Pending do return
+	if ok {
+		promise_resolve(p, promise, 0, write ?"": text)
+	} else {
+		promise_reject(p, promise, i64(Api_Error.Not_Allowed), clipboard_unavailable(write))
+	}
+}
+
 api_host_clipboard_write_text :: proc(c: ^Call, data: string) -> u64 {
 	p  := c.page
 	pr := promise_create(p, c.owner)
@@ -92,8 +112,12 @@ api_host_clipboard_write_text :: proc(c: ^Call, data: string) -> u64 {
 		reject_later(p, pr, i64(Api_Error.Not_Allowed), clipboard_denied("writeText", v))
 		return pr
 	}
+	if submit := the_pages.clipboard_embedder.request; submit != nil {
+		if !submit(p, pr, true, data) { reject_later(p, pr, i64(Api_Error.Not_Allowed), clipboard_unavailable(true)) }
+		return pr
+	}
 	if !clipboard_put(data) {
-		reject_later(p, pr, i64(Api_Error.Not_Allowed), "NotAllowedError: Failed to execute 'writeText' on 'Clipboard': the system clipboard is not available.")
+		reject_later(p, pr, i64(Api_Error.Not_Allowed), clipboard_unavailable(true))
 		return pr
 	}
 	resolve_later(p, pr, 0)
@@ -107,9 +131,13 @@ api_host_clipboard_read_text :: proc(c: ^Call) -> u64 {
 		reject_later(p, pr, i64(Api_Error.Not_Allowed), clipboard_denied("readText", v))
 		return pr
 	}
+	if submit := the_pages.clipboard_embedder.request; submit != nil {
+		if !submit(p, pr, false, "") { reject_later(p, pr, i64(Api_Error.Not_Allowed), clipboard_unavailable(false)) }
+		return pr
+	}
 	text, ok := clipboard_get()
 	if !ok {
-		reject_later(p, pr, i64(Api_Error.Not_Allowed), "NotAllowedError: Failed to execute 'readText' on 'Clipboard': the system clipboard is not available.")
+		reject_later(p, pr, i64(Api_Error.Not_Allowed), clipboard_unavailable(false))
 		return pr
 	}
 	resolve_later(p, pr, 0, text)

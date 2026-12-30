@@ -135,14 +135,16 @@ detach_wanted :: proc(bar: draw.Rect, pos: draw.Vec2, vertical_bar: bool, distan
 }
 
 Tab_Drag :: struct {
-	active:  bool,
-	tab:     u64,
-	window:  int, // the window that is carried (Browser_Window.id)
-	source:  int, // the window the press began in: its events carry the drag
-	grab:    [2]int, // where the pointer holds the carried window (window pixels from its top left)
-	system:  bool, // nested frames must not interpret the source's mouse events
-	moved:   bool, // a local drop has already transferred the tab
-	painted: int, // last window with a visible insertion gap
+	active: bool,
+	tab:    u64,
+	window: int, // the window that is carried (Browser_Window.id)
+	source: int, // the window the press began in: its events carry the drag
+	grab:   [2]int, // Offset from the carried window's top left, in screen units.
+	parked_origin: Maybe([2]int), // Placement to restore when the carried window leaves the gap.
+	follow_source_devtools: bool, // A separate tool window can take the press if it reopens during the carry.
+	system:        bool, // nested frames must not interpret the source's mouse events
+	moved:         bool, // a local drop has already transferred the tab
+	painted:       int, // last window with a visible insertion gap
 	preview_drawn: bool, // Wayland hides the floating card while the target draws its own preview.
 }
 
@@ -166,7 +168,7 @@ tab_press_fraction :: proc(rect: draw.Rect, local: draw.Vec2) -> draw.Vec2 {
 	return {clamp(local.x / size.x, 0, 1), clamp(local.y / size.y, 0, 1)}
 }
 
-tab_drag_detach :: proc(app: ^App, src: ^Browser_Window, t: ^Tab, at: Maybe([2]int) = nil) -> ^Browser_Window {
+tab_drag_detach :: proc(app: ^App, src: ^Browser_Window, t: ^Tab, at: Maybe([2]int) = nil, devtools_follow: bool = true) -> ^Browser_Window {
 	_, index := window_of_tab(app, t)
 	origin   := Drop_Slot {.index, group = t.group, pinned = t.pinned}
 	if src.zone.vertical {
@@ -174,7 +176,7 @@ tab_drag_detach :: proc(app: ^App, src: ^Browser_Window, t: ^Tab, at: Maybe([2]i
 			if it.kind == .Tab && it.index == index { origin.mark = it.y; break }
 		}
 	}
-	made := tab_detach(app, t, at, focus = false)
+	made := tab_detach(app, t, at, focus = false, devtools_follow = devtools_follow)
 	if made != nil { src.drag_origin = origin }
 	return made
 }
@@ -218,10 +220,12 @@ tab_carry_mode :: proc(carry_supported: bool, tab_count: int) -> Tab_Carry_Mode 
 	return tab_count > 1 ? .Detach: .Self
 }
 
-// Where the pointer holds a carried window (window pixels from its top left).
+// Use the same logical grab offset for the system drag and the manual carry.
 tab_drag_grab :: proc(dpi_scale: f32) -> [2]int {
+	GRAB_X :: 60
+	GRAB_Y :: 16
 	scale := max(dpi_scale, 0.5)
-	return {int(60 * scale), int(16 * scale)}
+	return {int(GRAB_X * scale), int(GRAB_Y * scale)}
 }
 
 // The private type of a tab's drag of the system: other applications do not know it, so they refuse the drop, and a
@@ -270,10 +274,46 @@ client_origin :: proc(w: ^Browser_Window) -> draw.Vec2 {
 	return {f32(o[0]), f32(o[1])}
 }
 
-// pointer_screen (where the pointer is on the screen, from the system), keep_on_screen (a window position that keeps part
-// of the window on some monitor) and windows_by_z (the browser windows topmost first, the system's z-order) are the
-// window-manager queries of tab tear-off; they are in tab_drag_windows.odin / tab_drag_other.odin. They serve the Carry
-// path only: Windows, X11 and the offscreen windows of tests and the remote control (Wayland takes the System path).
+// Convert only the displacement from the client origin. Each window has its own backing scale.
+Tab_Drag_Coordinates :: struct {
+	origin: [2]f64,
+	scale:  f32,
+}
+
+tab_drag_to_screen :: proc(space: Tab_Drag_Coordinates, pixels: draw.Vec2) -> [2]f64 {
+	return space.origin + [2]f64 {f64(pixels.x), f64(pixels.y)} / f64(space.scale)
+}
+
+tab_drag_to_client :: proc(space: Tab_Drag_Coordinates, screen: [2]f64) -> draw.Vec2 {
+	pixels := (screen - space.origin) * f64(space.scale)
+	return {f32(pixels.x), f32(pixels.y)}
+}
+
+tab_drag_screen :: proc(src: ^Browser_Window, pos: draw.Vec2) -> [2]f64 {
+	#if target.OS == .Darwin {
+		if tab_drag_native_darwin(src.win) do return tab_drag_screen_darwin(src.win, pos)
+	}
+	screen := client_origin(src) + pos
+	return {f64(screen.x), f64(screen.y)}
+}
+
+@(private)
+tab_drag_event_screen :: proc(src: ^Browser_Window, event: platform.Event) -> [2]f64 {
+	#if target.OS == .Darwin {
+		if point, known := event.screen_point.?; known do return point
+	} else #if target.OS == .Windows {
+		if !event.injected {
+			point := pointer_screen(client_origin(src) + event.pos)
+			return {f64(point.x), f64(point.y)}
+		}
+	}
+	return tab_drag_screen(src, event.pos)
+}
+
+@(private)
+tab_drag_window_open :: proc(w: ^Browser_Window) -> bool {
+	return w != nil && !w.closing && w.win != nil && !platform.is_closed(w.win)
+}
 
 // The tab `t` of the active window is dragged out of its bar with the pointer at `pos` (client pixels of the active window). Asked by the
 // build of the bar (the list of tabs changes: shell_after_build).
@@ -281,14 +321,23 @@ tab_drag_begin :: proc(app: ^App, t: ^Tab, pos: draw.Vec2) {
 	src := app.active
 	if src == nil || app.tab_drag.active do return
 	if tab_drag_path(platform.positions_known(src.win)) == .System { tab_drag_system(app, src, t); return }
-	grab    := tab_drag_grab(src.win.dpi_scale)
-	screen  := client_origin(src) + pos
+	scale := src.win.dpi_scale
+	defer_devtools := false
+	#if target.OS == .Darwin {
+		if tab_drag_native_darwin(src.win) {
+			scale = 1
+			defer_devtools = window_current_tab(app, src) == t
+		}
+	}
+	grab    := tab_drag_grab(scale)
+	screen  := tab_drag_screen(src, pos)
 	carried := src
 	if active_window(app).tabs.count > 1 {
-		carried = tab_drag_detach(app, src, t, [2]int {int(screen.x) - grab.x, int(screen.y) - grab.y})
+		carried = tab_drag_detach(app, src, t, [2]int {int(screen.x) - grab.x, int(screen.y) - grab.y}, devtools_follow = !defer_devtools)
 		if carried == nil do return
 	}
-	app.tab_drag = {active = true, tab = t.id, window = carried.id, source = src.id, .grab}
+	app.tab_drag = {active = true, tab = t.id, window = carried.id, source = src.id, .grab,
+		follow_source_devtools = defer_devtools && carried != src}
 	window_request(app, src, 2)
 }
 
@@ -301,6 +350,10 @@ tab_drag_events :: proc(app: ^App, events: []platform.Event) {
 	carried := window_by_id(app, app.tab_drag.window)
 	t       := tab_by_id(app, app.tab_drag.tab)
 	if carried == nil || t == nil { tab_drag_end(app); return }
+	#if target.OS == .Darwin {
+		// A close can also report capture loss. Let window_close decide after close admission.
+		if !tab_drag_window_open(app.active) || !tab_drag_window_open(carried) do return
+	}
 
 	for ev in events {
 		#partial switch ev.kind {
@@ -326,17 +379,26 @@ tab_drag_events :: proc(app: ^App, events: []platform.Event) {
 				tab_drag_end(app, cancelled = true)
 				return
 			}
-			// (the system's cursor, but for input a test or a remote control injected: the real pointer is elsewhere)
-			at_event   := client_origin(app.active) + ev.pos
-			screen     := ev.injected ?at_event: pointer_screen(at_event)
+			screen     := tab_drag_event_screen(app.active, ev)
 			dest, slot := tab_drop_target(app, carried, t, screen)
 			if carried.win != nil {
-				// over another window's tabs the carried window steps aside: it would hide the place the tab takes there
-				if dest != nil {
-					platform.move_window(carried.win, -32000, -32000)
-				} else {
+				if dest == nil {
 					x, y := keep_on_screen(int(screen.x) - app.tab_drag.grab.x, int(screen.y) - app.tab_drag.grab.y, carried)
 					platform.move_window(carried.win, x, y)
+					app.tab_drag.parked_origin = nil
+				} else {
+					// Keep the carried window from covering the gap. AppKit only needs to park it once.
+					CARRY_PARK :: -32000
+					#if target.OS == .Darwin {
+						if ev.kind == .Mouse_Move && app.tab_drag.parked_origin == nil {
+							if origin, known := platform.outer_origin_cached(carried.win).?; known {
+								app.tab_drag.parked_origin = origin
+								platform.move_window(carried.win, CARRY_PARK, CARRY_PARK)
+							}
+						}
+					} else {
+						platform.move_window(carried.win, CARRY_PARK, CARRY_PARK)
+					}
 				}
 			}
 
@@ -350,7 +412,19 @@ tab_drag_events :: proc(app: ^App, events: []platform.Event) {
 				dest.drop, dest.dropping = slot, true
 			}
 			if ev.kind == .Mouse_Release {
-				if dest != nil { tab_move(app, t, dest, slot.index, slot = slot); window_focus(app, dest, true) }
+				if dest != nil && !tab_move(app, t, dest, slot.index, slot = slot) {
+					tab_drag_end(app, cancelled = true)
+					return
+				}
+				if app.tab_drag.follow_source_devtools {
+					devtools_follow_tab(app, app.active, dest == nil ?carried: dest)
+				}
+				if tab_drag_window_open(dest) { window_focus(app, dest, true) }
+				#if target.OS == .Darwin {
+					if dest == nil && carried != app.active && tab_drag_window_open(carried) && tab_drag_native_darwin(carried.win) {
+						window_focus(app, carried, true)
+					}
+				}
 				tab_drag_end(app)
 				return
 			}
@@ -361,7 +435,11 @@ tab_drag_events :: proc(app: ^App, events: []platform.Event) {
 // The window whose tabs are under the pointer: the topmost window under it (the carried one aside: it is under the pointer),
 // if the pointer is on its tabs. A window covered there by another one is not: what the user sees is the other one.
 @(private = "file")
-tab_drop_target :: proc(app: ^App, carried: ^Browser_Window, t: ^Tab, screen: draw.Vec2) -> (dest: ^Browser_Window, slot: Drop_Slot) {
+tab_drop_target :: proc(app: ^App, carried: ^Browser_Window, t: ^Tab, point: [2]f64) -> (dest: ^Browser_Window, slot: Drop_Slot) {
+	#if target.OS == .Darwin {
+		if tab_drag_native_darwin(carried.win) do return tab_drop_target_darwin(app, carried, t, point)
+	}
+	screen  := draw.Vec2 {f32(point.x), f32(point.y)}
 	order   := windows_by_z(app)
 	origins := (memory.make_slice(draw.Vec2, len(order), context.temp_allocator) or_else nil)
 	zones   := (memory.make_slice(Drop_Zone, len(order), context.temp_allocator) or_else nil)
@@ -370,6 +448,7 @@ tab_drop_target :: proc(app: ^App, carried: ^Browser_Window, t: ^Tab, screen: dr
 
 	for w, i in order {
 		origins[i], zones[i] = client_origin(w), w.zone
+		if !tab_drag_window_open(w) { zones[i].valid = false }
 		r        := platform.outer_rect(w.win)
 		covers[i] = {{f32(r[0]), f32(r[1])}, {f32(r[0] + r[2]), f32(r[1] + r[3])}}
 		if w == carried { skip = i }
@@ -650,20 +729,20 @@ tab_drop_sync :: proc(user: rawptr, win: ^platform.Window, ev: platform.Event) -
 	return nil
 }
 
-// A Drop_* event of the active window: true when it came during the last tab's drag of the system (its stamp is in
-// App.tab_drop_span), and then it is that drag's: its Drop puts the tab on the window's tabs, or elsewhere in a new
-// window. The others of it (enter, over, leave) are no page's: they go nowhere. (dnd_shell.odin's dnd_events asks.)
+// The time span limits which offers can belong to the last system tab drag.
+// Only its tab payload distinguishes it from other drops in the same batch.
 tab_drop_queued :: proc(app: ^App, ev: platform.Event) -> bool {
 	if ev.drop_offer == 0 || !tab_drop_in_span(app.tab_drop_span, ev.stamp) do return false
 	w := active_window(app)
-	#if target.OS == .Darwin {
-		if platform.drop_has_files(w.win, ev.drop_offer) do return false
-	}
-	if ev.kind == .Drop_Leave { platform.drop_data_release(w.win, ev.drop_offer) }
-	if ev.kind != .Drop do return true
-	id, ok := tab_drag_id_of(platform.drop_data(w.win, ev.drop_offer))
-	platform.drop_data_release(w.win, ev.drop_offer)
-	t := ok ?tab_by_id(app, id): nil
+	if platform.drop_has_files(w.win, ev.drop_offer) do return false
+	id := tab_drag_id_of(platform.drop_data(w.win, ev.drop_offer)) or_return
+	if ev.kind != .Drop && ev.kind != .Drop_Leave do return true
+
+	batch := platform.drop_data_take(w.win, ev.drop_offer, include_leave = true)
+	defer platform.drop_batch_destroy(&batch)
+	if batch.data.offer == 0 || ev.kind == .Drop_Leave || !(.Move in ev.drop_allowed) do return true
+
+	t := tab_by_id(app, id)
 	if t == nil do return true
 	if slot, on_bar := tab_drop_at(w, ev.pos, t); on_bar {
 		tab_drop_into(app, t, w, slot)
@@ -683,12 +762,40 @@ tab_drop_in_span :: proc(span: [2]time.Monotonic_Instant, stamp: time.Monotonic_
 	return time.monotonic_diff(span[0], stamp) >= 0 && time.monotonic_diff(stamp, span[1]) >= 0
 }
 
+@(private)
+tab_drag_restore_parked :: proc(app: ^App, refusing: ^Browser_Window = nil) {
+	d := &app.tab_drag
+	if refusing != nil && (!d.active || (refusing.id != d.source && refusing.id != d.window)) do return
+	point, parked := d.parked_origin.?
+	if !parked do return
+	d.parked_origin = nil
+	if carried := window_by_id(app, d.window); carried != nil {
+		platform.move_window(carried.win, point.x, point.y)
+	}
+}
+
+@(private)
+tab_drag_window_closing :: proc(app: ^App, w: ^Browser_Window) {
+	d := app.tab_drag
+	if !d.active || (w.id != d.source && w.id != d.window) do return
+	if w.id == d.source && d.follow_source_devtools {
+		carried := window_by_id(app, d.window)
+		tab     := tab_by_id(app, d.tab)
+		if tab != nil && tab_drag_window_open(carried) && window_current_tab(app, carried) == tab {
+			devtools_follow_tab(app, w, carried)
+		}
+	}
+	tab_drag_end(app)
+}
+
 tab_drag_end :: proc(app: ^App, cancelled := false) {
 	d := app.tab_drag
+	// Even an empty window can stay open if its close is refused after a drop.
+	tab_drag_restore_parked(app)
 	if cancelled {
 		src := window_by_id(app, d.source)
 		t   := tab_by_id(app, d.tab)
-		if src != nil && !src.closing && t != nil {
+		if tab_drag_window_open(src) && t != nil {
 			if origin, ok := src.drag_origin.?; ok { tab_move(app, t, src, origin.index, slot = origin) }
 		}
 	}

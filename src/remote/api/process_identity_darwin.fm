@@ -82,7 +82,7 @@ process_start_time :: proc(pid: i32) -> (created: u64, err: os.Error) {
 
 @(private = "file")
 tracked_pid :: proc(p: ^Process) -> i32 {
-	if p.child.pid > 0 && !p.child.exited do return p.child.pid
+	if p.child.pid > 0 && !p.child.exited && !p.child.closed do return p.child.pid
 	if !p.watched_exited do return p.watched_pid
 	return 0
 }

@@ -47,8 +47,8 @@ Shared building blocks, use them rather than a new copy:
 | Path separator in built paths | `filepath.SEPARATOR_STRING` |
 | Native libraries | `build/<lib>-<os>/...`: `./build.sh deps` (`wrentool fetch wasmtime`, `wrentool build lexbor`, `wrentool build native`) |
 | A file: path from a URL, its separator, the tree check | `fetch.file_path_from_url`, `fetch.FILE_SEP_STR`, `fetch.path_within` (POSIX paths off Windows) |
-| A Unix socket of this user's only | `remote.socket_dir`, `remote.unix_connect` |
-| Starting, telling again and ending a child process | `remote/client`: `process_start`, `identity_of`, `same_process`, `process_wait`, `process_kill` |
+| Local control socket for the current user | Linux: `remote.socket_dir`, `remote.connect_local_socket`. macOS: `remote.runtime_directory`, `remote.socket_path_for_name`, `remote.socket_is_owner`. |
+| Start, identify and stop a child process | `remote/api`: `process_start`, `identity_of`, `same_process`, `process_wait`, `process_kill` |
 | Crash reports | `src/crashtrace` (`crashtrace_linux.odin`: signals, backtrace, build id; `wrentool crash-symbolize`) |
 
 The Wasmtime archive for Linux is sealed by `wrentool fetch wasmtime` (one relocatable object, only the C API's symbols

@@ -41,18 +41,21 @@ IDB_DELIVERY_MAX_EVENTS :: 24
 IDB_DELIVERY_MAX_US :: 1500
 
 Idb_Host :: struct {
-	m:     idb.Manager,
-	sm:    ^Storage_Manager,
-	timer: base.Handle,
+	m:    idb.Manager,
+	sm:   ^Storage_Manager,
+	pool: ^host.Blocking_Pool,
+	settings_ready: bool,
+	timer:      base.Handle,
 	arm_posted: b32, // atomic: a task to arm the idle timer is on the UI loop
 }
 
 Idb_Page :: struct {
-	client:  ^idb.Client, // the origin's own (default bucket)
-	key:     string, // its storage key (heap)
-	buckets: collections.Map(string, ^idb.Client), // the clients of the storage buckets the realm opened
-	event:   []byte, // the event being delivered (temporary)
-	last:    collections.Array(byte), // the reply of the last call: a reply that did not fit the caller's buffer is asked for again (IDB_OP_AGAIN)
+	client:      ^idb.Client, // the origin's own (default bucket)
+	key:         string, // its storage key (heap)
+	buckets:     collections.Map(string, ^idb.Client), // the clients of the storage buckets the realm opened
+	event:       []byte, // the event being delivered (temporary)
+	last:        collections.Array(byte), // the reply of the last call: a reply that did not fit the caller's buffer is asked for again (IDB_OP_AGAIN)
+	read_status: [1]u8, // READ acknowledges admission without allocating a reply.
 	cleanup_needed: bool, // the realm wants wj_idb_cleanup after the current microtask checkpoint
 	deliver_posted: bool,
 	page_id:        u64, // a document's id (live_pages); 0 in a worker
@@ -77,17 +80,13 @@ IDB_OP_PRELUDE :: 14 // retired: the object model is native (native/js/odin/web_
 IDB_OP_ESTIMATE :: 15 // bucket -> usage, quota
 IDB_OP_PERSIST :: 16 // bucket, request -> persisted
 IDB_OP_BUCKETS :: 17 // 0 open (name, persisted, durability, expires), 1 names, 2 delete (name), 3 set expires (name, ms)
+IDB_OP_READ :: 18 // tx and one read frame -> status; the reply comes in Read_Result
 IDB_OP_AGAIN :: 0x4000 // or-ed into any operation: do not run it, repeat the last reply
 
 @(private)
-idb_submit :: proc(user: rawptr, work, done: proc(data: rawptr), data: rawptr) {
+idb_submit :: proc(user: rawptr, work, done, discard: host.Task_Proc, data: rawptr) {
 	h := (^Idb_Host)(user)
-	if h.sm.blocking != nil {
-		host.run_blocking(h.sm.blocking, work, done, data)
-	} else {
-		work(data)
-		done(data)
-	}
+	host.run_blocking(h.pool, work, done, data, discard)
 }
 
 // Runs n on the UI loop (any thread may ask).
@@ -100,29 +99,57 @@ idb_post :: proc(user: rawptr, fn: proc(data: rawptr), data: rawptr) {
 @(private)
 idb_now_ms :: proc() -> f64 { return f64(i64(time.monotonic_now())) / 1e6 }
 
-// The manager of the profile, made on first use (by whichever thread needs it first).
+// The first page or clear request creates the profile manager.
 @(private)
-idb_host_of :: proc(p: ^Page) -> ^Idb_Host {
-	sm := p.web.embedder.storage
+idb_host_get :: proc(sm: ^Storage_Manager, settings: Maybe(idb.Settings) = nil) -> ^Idb_Host {
 	if sm == nil || !sm.ready do return nil
 	sync.mutex_lock(&sm.idb_mu)
 	defer sync.mutex_unlock(&sm.idb_mu)
 	if sm.idb == nil {
-		h   := (memory.new(Idb_Host, base.process_allocator()) or_else nil)
+		h   := memory.new(Idb_Host, base.process_allocator()) or { return nil }
 		h.sm = sm
-		idb.manager_init(&h.m, p.settings.idb, sm.dir, idb_submit, h, idb_now_ms, base.process_allocator())
-		idb.manager_set_post(&h.m, idb_post, h)
+		if sm.loop != nil { h.pool = sm.blocking }
+		if h.pool == nil && sm.idb_pool.loop != nil { h.pool = &sm.idb_pool }
+		submit := idb_submit if h.pool != nil else nil
+		initial, provided := settings.?
+		if !provided { initial = idb.settings_default() }
+		idb.manager_init(&h.m, initial, sm.dir, submit, h, idb_now_ms, base.process_allocator())
+		h.settings_ready = provided
+		if sm.loop != nil { idb.manager_set_post(&h.m, idb_post, h) }
 		sm.idb = h
+	}
+	if provided, has_settings := settings.?; !sm.idb.settings_ready && has_settings {
+		idb.manager_set_settings(&sm.idb.m, provided)
+		sm.idb.settings_ready = true
 	}
 	return sm.idb
 }
 
+@(private)
+idb_host_of :: proc(p: ^Page) -> ^Idb_Host {
+	return idb_host_get(p.web.embedder.storage, p.settings.idb)
+}
+
 // Called when the storage manager goes: the pages are closed already (their clients are gone).
-idb_host_destroy :: proc(sm: ^Storage_Manager) {
+idb_host_destroy :: proc(sm: ^Storage_Manager, settle: host.Task_Proc, user: rawptr) {
 	h := sm.idb
 	if h == nil do return
+	if h.timer != base.NIL_HANDLE { host.clear_timer(sm.loop, h.timer); h.timer = base.NIL_HANDLE }
+	if h.pool != nil {
+		// A completion can publish another batch. Keep the loop and the journal handles alive through the last one.
+		for idb.manager_shutdown_pending(&h.m) {
+			if settle != nil { settle(user) } else { host.blocking_settle(h.pool) }
+		}
+	}
+	if sm.loop != nil { host.loop_drain(sm.loop) }
 	if h.timer != base.NIL_HANDLE { host.clear_timer(sm.loop, h.timer) }
-	idb.manager_destroy(&h.m)
+	if h.pool != nil {
+		destroy :: proc(data: rawptr) { idb.manager_destroy((^idb.Manager)(data)) }
+		host.run_blocking(h.pool, destroy, nil, &h.m, destroy)
+		if settle != nil { settle(user) } else { host.blocking_flush(h.pool) }
+	} else {
+		idb.manager_destroy(&h.m)
+	}
 	memory.free_ptr(h, base.process_allocator())
 	sm.idb = nil
 }
@@ -146,7 +173,7 @@ idb_arm :: proc(h: ^Idb_Host) {
 @(private)
 idb_arm_timer :: proc(h: ^Idb_Host) {
 	if h.timer != base.NIL_HANDLE do return
-	interval := clamp(h.m.settings.idle_unload_ms / 2, IDB_SWEEP_MIN_MS, IDB_SWEEP_MAX_MS)
+	interval := clamp(idb.manager_idle_unload_ms(&h.m) / 2, IDB_SWEEP_MIN_MS, IDB_SWEEP_MAX_MS)
 	h.timer = host.set_timer(h.sm.loop, interval, 0, proc(data: rawptr) {
 			h      := (^Idb_Host)(data)
 			h.timer = base.NIL_HANDLE
@@ -252,18 +279,30 @@ idb_deliver :: proc(p: ^Page, _: rawptr) {
 		ev: idb.Event
 		ok := false
 
-		for c in idb_clients(p.web.idb) { if idb.client_has_events(c) { ev, ok = idb.client_pop(c); var_c = c; break } }
+		for c in idb_clients(p.web.idb) {
+			ev, ok = idb.client_pop(c)
+			if ok { var_c = c; break }
+		}
 
 		if !ok do return
-		w := idb.Writer {data = collections.array_make(byte, 0, context.temp_allocator)}
-		idb.w_u8(&w, u8(ev.kind))
-		idb.w_uv(&w, ev.req); idb.w_uv(&w, ev.conn); idb.w_uv(&w, ev.tx)
-		idb.w_uv(&w, ev.v1); idb.w_uv(&w, ev.v2); idb.w_uv(&w, ev.a)
-		idb.w_u8(&w, u8(ev.err))
-		idb.w_bytes(&w, ev.data)
+		// Seven u64 varints and three fixed bytes bound the envelope.
+		MAX_ENVELOPE_BYTES :: 7 * 10 + 3
+		capacity := len(ev.data) + MAX_ENVELOPE_BYTES
+		w        := idb.Writer {data = collections.array_make(byte, capacity, context.temp_allocator)}
+		if w.data.capacity >= capacity {
+			idb.w_u8(&w, 0) // Call status.
+			idb.w_u8(&w, u8(ev.kind))
+			idb.w_uv(&w, ev.req); idb.w_uv(&w, ev.conn); idb.w_uv(&w, ev.tx)
+			idb.w_uv(&w, ev.v1); idb.w_uv(&w, ev.v2); idb.w_uv(&w, ev.a)
+			idb.w_u8(&w, u8(ev.err))
+			idb.w_bytes(&w, ev.data)
+		}
 		idb.event_free(var_c, &ev)
 		ip.event = collections.array_to_slice(&w.data)
-		if r := js_realm(p); r != nil { js_call(p, r.inst, "wj_idb_event", nil) }
+		if r := js_realm(p); r != nil {
+			read_tx := ev.tx if ev.kind == .Read_Result else 0
+			js_call(p, r.inst, "wj_idb_event", {u32(read_tx), u32(read_tx >> 32)})
+		}
 		ip.event = nil
 		if time.duration_microseconds(time.monotonic_since(start)) > IDB_DELIVERY_MAX_US { break }
 	}
@@ -296,22 +335,15 @@ idb_page_closed :: proc(p: ^Page) {
 }
 
 // Site data: everything IndexedDB keeps for an origin (serialized origin, as storage_origin_key makes it) is removed.
-idb_clear_origin :: proc(sm: ^Storage_Manager, origin: string) {
-	if sm == nil || !sm.ready do return
-	sync.mutex_lock(&sm.idb_mu)
-	if h := sm.idb; h != nil {
-		sync.mutex_unlock(&sm.idb_mu)
-		idb.manager_clear_origin(&h.m, origin)
+// The manager holds its lock during the callback. A refusal can complete on the submitting thread.
+idb_clear_origin :: proc(sm: ^Storage_Manager, origin: string, done: proc(user: rawptr, ok: bool) = nil, user: rawptr = nil) {
+	h := idb_host_get(sm)
+	if h == nil {
+		if done != nil { done(user, sm == nil || !sm.ready) }
 		return
 	}
-	defer sync.mutex_unlock(&sm.idb_mu)
-	if sm.dir != "" {
-		// not in use: only the file goes
-		m: idb.Manager
-		idb.manager_init(&m, idb.settings_default(), sm.dir, nil, nil, nil, base.process_allocator())
-		idb.manager_clear_origin(&m, origin)
-		idb.manager_destroy(&m)
-	}
+	idb.manager_clear_origin(&h.m, origin, done, user)
+	idb_arm(h)
 }
 
 // IndexedDB's object model is native now (native/js/odin/web_idb_native.odin, built by the realm on first use). The browser no
@@ -325,8 +357,25 @@ api_host_idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 	ip, err := idb_page_of(p)
 	if ip == nil do return nil, err
 	cl := ip.client
+	if op == IDB_OP_EVENT || op == (IDB_OP_EVENT | IDB_OP_AGAIN) do return ip.event
+	if op == (IDB_OP_READ | IDB_OP_AGAIN) do return ip.read_status[:]
 	if op & IDB_OP_AGAIN != 0 { return collections.array_to_slice(&ip.last) }
-	r      := idb.Reader {data = args}
+	r := idb.Reader {data = args}
+	if op == IDB_OP_READ {
+		id := idb.r_uv(&r)
+		if r.bad do return nil, Api_Error(WEB_ERR_TYPE)
+		client := idb.tx_client(cl.m, id)
+		status := idb.Error.Invalid_State
+
+		for owned in idb_clients(ip) {
+			if owned != client do continue
+			status = idb.tx_read(client, id, args[r.pos:])
+			break
+		}
+
+		ip.read_status[0] = u8(status)
+		return ip.read_status[:]
+	}
 	out    := idb.Writer {data = collections.array_make(byte, 0, context.temp_allocator)}
 	status := idb.Error.None
 	idb.w_u8(&out, 0)
@@ -382,8 +431,6 @@ api_host_idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 		if status == .None { _ = collections.append_slice(&out.data, collections.array_to_slice(&payload.data)) }
 	case IDB_OP_TASK:
 		idb.client_post_task(cl, idb.r_uv(&r))
-	case IDB_OP_EVENT:
-		_ = collections.append_slice(&out.data, ip.event)
 	case IDB_OP_CLEANUP:
 		ip.cleanup_needed = true
 	case IDB_OP_ESTIMATE:
@@ -426,12 +473,11 @@ api_host_idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 			for n in names { idb.w_str(&out, n) }
 		case 2:
 			name := idb.r_str(&r)
-			if client, ok := collections.map_get(&ip.buckets, name); ok {
-				idb.client_destroy(client)
-				deleted, _, _ := collections.remove_kv(&ip.buckets, name)
-				memory.free_string(deleted, base.process_allocator())
-			}
+			// The realm still needs this client's abort and close events.
 			bucket_delete(sm, ip.key, name)
+			request, clear_error := idb.client_clear_bucket(ip.client, bucket_key(ip.key, name))
+			status = clear_error
+			idb.w_uv(&out, request)
 		case 3:
 			name := idb.r_str(&r)
 			bucket_set_expires(sm, ip.key, name, idb.r_f64(&r))

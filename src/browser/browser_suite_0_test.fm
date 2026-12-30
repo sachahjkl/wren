@@ -12,6 +12,7 @@
 #import "trame:platform"
 #import "trame:render"
 #import "trame:ui"
+#import "wb:base"
 #import "wb:dom"
 #import "wb:html"
 #import "wb:remote"
@@ -566,6 +567,7 @@ cdp_origin_guard_allows_loopback_ipv4_ipv6_and_blocks_rebinding :: proc(t: ^test
 		_ = collections.append_slice(&cl.inbuf, transmute([]byte) req)
 		cdp_try_handshake(nil, &cl)
 		testing.expect(t, !cl.upgraded, "rejected HTTP route must not upgrade")
+		testing.expect(t, cl.closing, "a rejected connection must stop accepting requests")
 		testing.expect_value(t, cl.inbuf.count, 0)
 	}
 }
@@ -593,6 +595,11 @@ cdp_inbuf_cap_and_fragmented_frames :: proc(t: ^testing.T) {
 		_ = collections.append_slice(&cl.inbuf, cdp_test_client_frame(true, .Continuation, transmute([]byte) string("stray")))
 		testing.expect_value(t, cdp_drain_frames(nil, &cl), u16(1002))
 		testing.expect_value(t, cl.inbuf.count, 0)
+		// The transport can deliver another buffer before it reports the close.
+		_ = collections.append_slice(&cl.inbuf, cdp_test_client_frame(true, .Text,
+				transmute([]byte) string(`{"id":1,"method":"Target.setAutoAttach","params":{"autoAttach":true}}`)))
+		_ = cdp_drain_frames(nil, &cl)
+		testing.expect(t, !cl.auto_attach, "a closing client cannot dispatch another command")
 	}
 
 	// Starting a new Text frame before a fragmented message ends is a protocol error (1002).
@@ -630,6 +637,44 @@ cdp_inbuf_cap_and_fragmented_frames :: proc(t: ^testing.T) {
 		testing.expect_value(t, cl.inbuf.count, 0)
 		testing.expect_value(t, cl.frag_buf.count, 0)
 	}
+}
+
+@(test)
+cdp_close_detaches_only_its_connection :: proc(t: ^testing.T) {
+	app := test_app(t)
+	bad_frees_before := base.mem_stats().bad_frees
+	defer testing.expect_value(t, base.mem_stats().bad_frees, bad_frees_before)
+	defer remote_stop(app)
+	CLIENT_TCP\ _ID :: u64(1)
+	OTHER_TCP\  _ID :: u64(2)
+	NORMAL_CLOSE :: u16(1000)
+	REPLY_ID :: u64(1)
+	cl := Cdp_Client {tcp_id = CLIENT_TCP_ID, conn = CLIENT_TCP_ID | CDP_CONN_TAG, upgraded = true}
+	defer collections.destroy(&cl.inbuf)
+	defer collections.destroy(&cl.frag_buf)
+	defer collections.destroy(&cl.pending)
+	defer collections.destroy(&the_cdp.clients)
+	if !testing.expect(t, collections.set(&the_cdp.clients, cl.tcp_id, &cl) == .None) do return
+	if !testing.expect(t, collections.set(&cl.pending, REPLY_ID, Cdp_Pending { kind = .Empty }) == .None) do return
+	other := OTHER_TCP_ID | CDP_CONN_TAG
+	_      = collections.append(&app.remote.subs, cl.conn)
+	_      = collections.append(&app.remote.subs, other)
+	closed\ _call := Call {conn = cl.conn}
+	other\  _call := Call {conn = other}
+	_         = op_new(app, &closed_call, .Eval, 0, "test close")
+	other_op := op_new(app, &other_call, .Eval, 0, "test other connection")
+
+	_ = collections.append_slice(&cl.inbuf, cdp_test_client_frame(true, .Close, nil))
+	testing.expect_value(t, cdp_drain_frames(app, &cl), NORMAL_CLOSE)
+	if testing.expect_value(t, app.remote.ops.count, 1) {
+		testing.expect(t, app.remote.ops.data[0] == other_op)
+	}
+	if testing.expect_value(t, app.remote.subs.count, 1) {
+		testing.expect_value(t, app.remote.subs.data[0], other)
+	}
+	cdp_deliver(cl.conn, remote.response_ok(fmt.temp("{}", REPLY_ID), "{}"))
+	_, reply_tracked := collections.get(&cl.pending, REPLY_ID)
+	testing.expect(t, reply_tracked, "a late reply must not be delivered while the transport closes")
 }
 
 // DevTools Network media preview sanitizes untrusted URL extensions and never touches disk off Windows.

@@ -44,20 +44,20 @@ darwin_keeps_live_and_regular_entries_and_replaces_a_stale_socket :: proc(t: ^te
 	loop: host.Loop
 	host.loop_init(&loop)
 	defer host.loop_destroy(&loop)
-	path    := darwin_socket_path(directory, CHANNEL_NAME)
+	path    := socket_path_for_name(directory, CHANNEL_NAME)
 	address := darwin.unix_socket_address(path) or { testing.failf(t, "fixture socket address"); return }
 	cpath   := cstring(&address.sun_path[0])
 
 	// A file at the requested path must survive startup and stale cleanup.
 	file_data := "keep"
 	if os.write_entire_file(path, transmute([]byte) file_data) != .None { testing.failf(t, "write fixture file"); return }
-	testing.expect(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
-	darwin_forget_socket(directory, CHANNEL_NAME)
+	testing.expect(t, start_in_directory(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
+	forget_socket(directory, CHANNEL_NAME)
 	data := os.read_entire_file(path, context.temp_allocator) or_else nil
 	testing.expect_value(t, string(data), file_data)
 	_ = darwin.unlink(cpath)
 
-	listener := darwin_open_socket()
+	listener := open_socket()
 	if listener < 0 { testing.failf(t, "open fixture socket"); return }
 	defer {
 		if listener >= 0 do darwin.close(listener)
@@ -69,7 +69,7 @@ darwin_keeps_live_and_regular_entries_and_replaces_a_stale_socket :: proc(t: ^te
 	}
 	before, after: darwin.File_Status
 	testing.expect(t, darwin.lstat(cpath, &before) == 0)
-	testing.expect(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
+	testing.expect(t, start_in_directory(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
 	lock_path := lease_path(path)
 	lease, _  := open_lease(lock_path, true)
 	if lease < 0 { testing.failf(t, "open fixture lease"); return }
@@ -78,8 +78,8 @@ darwin_keeps_live_and_regular_entries_and_replaces_a_stale_socket :: proc(t: ^te
 		_ = darwin.unlink(lock_path)
 	}
 	testing.expect(t, record_socket(lease, before))
-	testing.expect(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
-	darwin_forget_socket(directory, CHANNEL_NAME)
+	testing.expect(t, start_in_directory(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
+	forget_socket(directory, CHANNEL_NAME)
 	testing.expect(t, darwin.lstat(cpath, &after) == 0)
 	testing.expect_value(t, after.st_ino, before.st_ino)
 
@@ -87,7 +87,7 @@ darwin_keeps_live_and_regular_entries_and_replaces_a_stale_socket :: proc(t: ^te
 	listener = INVALID_DESCRIPTOR
 	darwin.close(lease)
 	lease = INVALID_DESCRIPTOR
-	testing.expect_value(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil), "")
+	testing.expect_value(t, start_in_directory(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil), "")
 	stop()
 	host.loop_drain(&loop)
 	testing.expect(t, darwin.lstat(cpath, &after) != 0 && darwin.__error()^ == darwin.ENOENT)
@@ -100,12 +100,12 @@ darwin_rejects_a_shared_directory :: proc(t: ^testing.T) {
 	cpath  := strings.clone_to_cstring(directory, context.temp_allocator) or { testing.failf(t, "copy directory path"); return }
 	shared := OWNER_DIRECTORY | darwin.Mode {.IRGRP}
 	testing.expect(t, darwin.chmod(cpath, transmute(u16) shared) == 0)
-	testing.expect(t, !darwin_socket_directory_safe(directory))
-	testing.expect(t, darwin_socket_path(directory, "Server") != darwin_socket_path(directory, CHANNEL_NAME))
+	testing.expect(t, !socket_directory_safe(directory))
+	testing.expect(t, socket_path_for_name(directory, "Server") != socket_path_for_name(directory, CHANNEL_NAME))
 	loop: host.Loop
 	host.loop_init(&loop)
 	defer host.loop_destroy(&loop)
-	testing.expect(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
+	testing.expect(t, start_in_directory(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, nil, nil, nil) != "")
 	stop()
 	host.loop_drain(&loop)
 }
@@ -123,12 +123,12 @@ darwin_stop_releases_an_idle_peer_and_a_peer_that_does_not_read :: proc(t: ^test
 		body := strings.repeat("x", UNREAD_REPLY_BYTES, context.temp_allocator) or_else ""
 		(^bool)(user)^ = send(identifier, body)
 	}
-	testing.expect_value(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, reply, nil, &served), "")
+	testing.expect_value(t, start_in_directory(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, reply, nil, &served), "")
 	defer { stop(); host.loop_drain(&loop) }
-	address := darwin.unix_socket_address(darwin_socket_path(directory, CHANNEL_NAME)) or { testing.failf(t, "fixture socket address"); return }
+	address := darwin.unix_socket_address(socket_path_for_name(directory, CHANNEL_NAME)) or { testing.failf(t, "fixture socket address"); return }
 
-	idle := darwin_open_socket()
-	slow := darwin_open_socket()
+	idle := open_socket()
+	slow := open_socket()
 	defer {
 		if idle >= 0 do darwin.close(idle)
 		if slow >= 0 do darwin.close(slow)
@@ -173,10 +173,10 @@ darwin_preserves_line_order_during_a_request_burst :: proc(t: ^testing.T) {
 		result.ordered = result.ordered && string(line) == expected
 		result.count  += 1
 	}
-	testing.expect_value(t, darwin_start_in(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, on_line, nil, &delivery), "")
+	testing.expect_value(t, start_in_directory(&loop, directory, CHANNEL_NAME, MESSAGE_LIMIT, CLIENT_LIMIT, on_line, nil, &delivery), "")
 	defer { stop(); host.loop_drain(&loop) }
-	address := darwin.unix_socket_address(darwin_socket_path(directory, CHANNEL_NAME)) or { testing.failf(t, "fixture socket address"); return }
-	client  := darwin_open_socket()
+	address := darwin.unix_socket_address(socket_path_for_name(directory, CHANNEL_NAME)) or { testing.failf(t, "fixture socket address"); return }
+	client  := open_socket()
 	if client < 0 { testing.failf(t, "open fixture socket"); return }
 	defer darwin.close(client)
 	if darwin.connect(client, &address, u32(address.sun_len)) != 0 { testing.failf(t, "connect fixture socket"); return }

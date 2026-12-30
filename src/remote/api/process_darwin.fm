@@ -1,13 +1,9 @@
 #+build darwin
 #module api
 
-fmt :: #import "std:format"
-#import "std:memory"
 #import "std:os"
-#import "std:strings"
 #import "std:sys/darwin"
 time :: #import "std:temporal"
-#import "std:threads"
 
 Process :: struct {
 	child:         os.Process,
@@ -18,92 +14,17 @@ Process :: struct {
 	stdout, stderr: os.File,
 }
 
-// A signaled or unowned process has no exit code in the remote API.
-@(private) PROCESS_EXIT_UNKNOWN :: -1
-
 this_pid :: proc() -> int { return int(darwin.getpid()) }
 
 @(contract = "blocking")
-process_start :: proc(args: []string, options: Start_Options = {}) -> (Process, int, string) {
-	if len(args) == 0 || args[0] == "" do return {}, 0, "missing executable path"
-	descriptor := os.Process_Desc {command = args, working_dir = options.cwd}
-	// Formula searches PATH for a bare name. Wren takes a path, relative to the child's directory.
-	if strings.index_byte(args[0], os.Path_Separator) < 0 {
-		command, allocation_error := memory.make_slice(string, len(args), context.temp_allocator)
-		if allocation_error != .None do return {}, 0, "could not allocate child arguments"
-		copy(command, args)
-		command[0], allocation_error = strings.concatenate([]string {"./", args[0]}, context.temp_allocator)
-		if allocation_error != .None do return {}, 0, "could not allocate child executable path"
-		descriptor.command = command
-	}
-
-	environment, unset, environment_error := child_environment(options.env)
-	if environment_error != .None do return {}, 0, os.error_string(environment_error)
-	descriptor.env, descriptor.unset_env = environment, unset
-
-	if options.stdout == {} && options.stderr == {} && !options.merged do descriptor.stdin = os.null_file
-	output, output_reader, output_error := child_output(options.stdout)
-	if output_error != .None do return {}, 0, fmt.temp("could not open child output: {}", os.error_string(output_error))
-	defer _ = os.close(output)
-	error_output, error_reader: os.File
-	started := false
-	defer if !started {
-		_ = os.close(output_reader)
-		_ = os.close(error_reader)
-	}
-	if options.merged {
-		descriptor.stderr = output
-	} else {
-		error_output, error_reader, output_error = child_output(options.stderr)
-		if output_error != .None do return {}, 0, fmt.temp("could not open child error output: {}", os.error_string(output_error))
-		descriptor.stderr = error_output
-	}
-	defer _ = os.close(error_output)
-	descriptor.stdout   = output
-	child, start_error := os.process_start(descriptor)
-	if start_error != .None do return {}, 0, fmt.temp("could not start child: {}", os.error_string(start_error))
-	started = true
-	return {.child, stdout = output_reader, stderr = error_reader}, int(child.pid), ""
+process_start :: proc(args: []string, options: Start_Options = {}, kill_tree: bool = false,
+	admit: proc(rawptr) -> bool = nil, admission: rawptr = nil) -> (Process, int, string) {
+	child, stdout, stderr, failure := unix_child_start(args, options, kill_tree, admit, admission)
+	return {.child, .stdout, .stderr}, int(child.pid), failure
 }
 
-@(private = "file")
-child_environment :: proc(overrides: []string) -> (assign, unset: []string, err: os.Error) {
-	if len(overrides) == 0 do return nil, nil
-	assign_entries, assign_error := memory.make_slice(string, len(overrides), context.temp_allocator)
-	unset_entries, unset_error   := memory.make_slice(string, len(overrides), context.temp_allocator)
-	if assign_error != .None || unset_error != .None do return nil, nil, .Out_Of_Memory
-	assign_count, unset_count := 0, 0
-
-	next_entry: for entry, index in overrides {
-		separator := strings.index_byte(entry, '=')
-		if separator <= 0 || strings.index_byte(entry, 0) >= 0 do return nil, nil, .Invalid_Argument
-		prefix := entry[:separator + 1]
-
-		for later in overrides[index + 1:] {
-			if strings.has_prefix(later, prefix) do continue next_entry
-		}
-
-		if separator == len(entry) - 1 {
-			unset_entries[unset_count] = entry[:separator]
-			unset_count += 1
-		} else {
-			assign_entries[assign_count] = entry
-			assign_count += 1
-		}
-	}
-
-	return assign_entries[:assign_count], unset_entries[:unset_count]
-}
-
-@(private = "file")
-child_output :: proc(output: Output) -> (writer, reader: os.File, err: os.Error) {
-	if output.file != "" {
-		// Output can contain private diagnostic data.
-		output_permissions :: os.Permissions {.Read_User, .Write_User}
-		writer, err = os.open(output.file, {.Write, .Create, .Trunc, .Close_On_Exec}, output_permissions)
-		return writer, {}, err
-	}
-	if !output.pipe do return os.null_file, {}
+@(private)
+child_pipe :: proc() -> (writer, reader: os.File, err: os.Error) {
 	reader, writer, err = os.pipe()
 	if err != .None do return {}, {}, err
 	flags := darwin.fcntl(reader.descriptor, darwin.F_GETFL)
@@ -125,47 +46,15 @@ libSystem :: #foreign "/usr/lib/libSystem.B.dylib"
 	ioctl :: proc "c" (descriptor: i32, request: u64, #c_vararg arguments: ..any) -> i32 ---
 }
 
-@(private = "file")
-drain_process_output :: proc(reader: os.File, allocator: Allocator) -> string {
-	if reader.kind != .Handle do return ""
-	// Bound the drain even when a child produces output faster than the reader.
+@(private)
+queued_process_output :: proc(reader: os.File) -> int {
 	available: i32
-	if ioctl(reader.descriptor, FIONREAD, &available) < 0 || available <= 0 do return ""
-	// Limit stack use without making a system call for each small write.
-	chunk_bytes :: 16 * 1024
-	buffer: [chunk_bytes]u8
-	output    := strings.builder_make(0, allocator)
-	remaining := int(available)
-
-	for remaining > 0 {
-		count, read_error := os.read(reader, buffer[:min(len(buffer), remaining)])
-		if read_error != .None || count <= 0 do break
-		if _, write_error := strings.builder_write_bytes(&output, buffer[:count]); write_error != .None do break
-		remaining -= count
-	}
-
-	return strings.to_string(&output)
+	if ioctl(reader.descriptor, FIONREAD, &available) < 0 do return 0
+	return int(available)
 }
 
 process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) -> (out, err: string) {
 	return drain_process_output(p.stdout, allocator), drain_process_output(p.stderr, allocator)
-}
-
-@(private = "file")
-collect_child :: proc(child: ^os.Process) -> (ended, owns_pid: bool) {
-	if child.exited do return true, false
-	information: darwin.Signal_Info
-	// Read the termination cause before the shell-style exit code can obscure a signal.
-	if darwin.waitid(darwin.P_PID, u32(child.pid), &information, darwin.WEXITED | darwin.WNOHANG) < 0 {
-		if darwin.__error()^ != darwin.ECHILD do return false, false
-	} else if information.pid == 0 {
-		return false, true
-	}
-	child.running   = false
-	child.exited    = true
-	child.exit_code = PROCESS_EXIT_UNKNOWN
-	if information.code == darwin.CLD_EXITED do child.exit_code = int(information.status)
-	return true, false
 }
 
 process_alive :: proc(p: ^Process) -> bool { return !process_wait(p, 0) }
@@ -175,54 +64,59 @@ process_ended :: proc(p: ^Process) -> bool { return process_wait(p, 0) }
 @(contract = "blocking")
 process_wait :: proc(p: ^Process, ms: int) -> bool {
 	if p.child.pid <= 0 do return wait_for_watch(p, ms)
-	// Poll owned children without a second descriptor. Keep the final collection bounded by the caller.
-	child_poll_interval :: time.Millisecond
-	deadline := process_deadline(ms)
-
-	for {
-		if ended, _ := collect_child(&p.child); ended do return true
-		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
-		if remaining <= 0 do return false
-		threads.sleep(min(remaining, child_poll_interval))
-	}
+	failure := unix_child_wait(&p.child, process_wait_duration(ms))
+	return failure == .None || failure == .Not_Found
 }
 
 @(private)
 process_deadline :: proc(ms: int) -> time.Monotonic_Instant {
-	maximum_milliseconds :: int(max(i64) / i64(time.Millisecond))
-	duration := time.from_milliseconds(i64(clamp(ms, 0, maximum_milliseconds)))
-	return time.monotonic_advance(time.monotonic_now(), duration)
+	return time.monotonic_advance(time.monotonic_now(), process_wait_duration(ms))
 }
 
-process_exit_code :: proc(p: ^Process) -> int {
-	if !p.child.exited do return PROCESS_EXIT_UNKNOWN
-	return p.child.exit_code
-}
+process_exit_code :: proc(p: ^Process) -> int { return unix_child_exit_code(&p.child) }
 
 process_kill :: proc(p: ^Process) {
 	if p.child.pid <= 0 {
 		if _, open := p.watch.?; open do set_failure("cannot signal a process opened for observation")
 		return
 	}
-	// As long as this owner has not collected the child, no other process can acquire its PID.
-	ended, owns_pid := collect_child(&p.child)
-	if ended do return
-	if !owns_pid {
-		set_failure("could not confirm ownership of the child process")
-		return
-	}
-	failure := os.process_kill(&p.child)
+	failure := unix_child_kill(&p.child)
 	if failure != .None && failure != .Not_Found do set_failure(os.error_string(failure))
 }
 
-@(contract = "blocking")
-process_release :: proc(p: ^Process) {
-	if p.child.pid > 0 do _ = os.process_close(&p.child)
-	if queue, open := p.watch.?; open do _ = darwin.close(queue)
-	_  = os.close(p.stdout)
-	_  = os.close(p.stderr)
-	p^ = {}
+process_tree_kill :: proc(p: ^Process) -> (failure: os.Error, identity_lost: bool) {
+	failure = unix_child_kill(&p.child)
+	return failure, p.child.closed
 }
+
+process_tree_collect :: proc(p: ^Process, timeout: time.Duration) -> (os.Error, bool) {
+	return unix_tree_collect(&p.child, timeout)
+}
+
+// Formula already provides a consuming detached wait for a live Darwin child.
+@(private)
+unix_tree_handoff :: proc(child: os.Process) -> os.Error {
+	leader := child
+	return os.process_close(&leader)
+}
+
+process_close_streams :: proc(p: ^Process) {
+	_ = os.close(p.stdout)
+	_ = os.close(p.stderr)
+	p.stdout, p.stderr = {}, {}
+}
+
+@(contract = "blocking")
+process_close :: proc(p: ^Process) -> os.Error {
+	failure := unix_child_close(&p.child)
+	if queue, open := p.watch.?; open do _ = darwin.close(queue)
+	process_close_streams(p)
+	p^ = {}
+	return failure
+}
+
+@(contract = "blocking")
+process_release :: proc(p: ^Process) { _ = process_close(p) }
 
 @(contract = "blocking")
 process_detach :: proc(p: ^Process) { process_release(p) }

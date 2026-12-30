@@ -4,8 +4,8 @@
 #import "wb:remote"
 
 sessions_dir :: proc() -> string {
-	dir := remote.darwin_runtime_dir()
+	dir := remote.runtime_directory()
 	// The shared callers append a filename. Fail closed if the socket directory is unsafe.
 	unusable_directory :: "/dev/null"
-	return dir if remote.darwin_socket_directory_safe(dir) else unusable_directory
+	return dir if remote.socket_directory_safe(dir) else unusable_directory
 }

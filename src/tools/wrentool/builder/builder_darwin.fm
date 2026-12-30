@@ -5,7 +5,7 @@ fmt :: #import "std:format"
 #import "wb:tools/tooling"
 #import "wb:tools/wrentool/darwintests"
 
-Darwin_Build :: enum { Browser, Release, E2e, Tests }
+Build_Kind :: enum { Browser, Release, E2e, Tests }
 
 @(private)
 darwin_package_spec := Variant_Spec {
@@ -14,7 +14,7 @@ darwin_package_spec := Variant_Spec {
 }
 
 @(private)
-darwin_browser_plan :: proc(build: Darwin_Build, options: Options) -> (program: tooling.Formula_Options, unsupported: string) {
+darwin_browser_plan :: proc(build: Build_Kind, options: Options) -> (program: tooling.Formula_Options, unsupported: string) {
 	spec := VARIANTS[.Debug]
 	if build == .Release {
 		// Extra flags can change defines or the link. The package uses a fixed profile.
@@ -41,7 +41,7 @@ darwin_browser_plan :: proc(build: Darwin_Build, options: Options) -> (program: 
 }
 
 // Use the prepared engine image in every executable that runs scripts, as the browser does.
-build_prepared_darwin :: proc(build: Darwin_Build) -> bool {
+build_prepared_darwin :: proc(build: Build_Kind) -> bool {
 	options := options_from_env(.Debug)
 	programs: []tooling.Formula_Options
 	switch build {

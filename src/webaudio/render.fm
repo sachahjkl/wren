@@ -18,14 +18,18 @@ RENDER_WAIT :: 2 * time.Millisecond
 RENDER_STACK_BYTES :: 256 * 1024
 
 Render_Thread :: struct {
-	th:      ^host.Thread,
-	quit:    bool, // atomic
-	muted:   bool, // atomic: the tab is muted
-	latency: int, // frames kept queued
-	written: i64, // frames given to the output
-	queued:  i64, // atomic: frames in the output's queue at the last look
-	audible: bool, // atomic: the last block the output got was not silent
-	open:    proc(rate: int) -> ^media.Audio_Output, // nil: the platform's output (a test gives its own)
+	audio_null: bool, // atomic: the profile's latest output preference
+
+	th:        ^host.Thread,
+	quit:      bool, // atomic
+	muted:     bool, // atomic: the tab is muted
+	latency:   int, // frames kept queued
+	written:   i64, // frames given to the output
+	queued:    i64, // atomic: frames in the output's queue at the last look
+	audible:   bool, // atomic: a real output recently accepted non-silent audio
+	open:      proc(rate: int, audio_null: bool, data: rawptr) -> ^media.Audio_Output, // nil: the platform's output
+	clock:     proc(data: rawptr) -> i64, // nil: monotonic nanoseconds
+	open_data: rawptr, // owned by the test that supplies the output and clock
 	// offline
 	total:    int, // frames to render
 	result:   ^Pcm,
@@ -35,11 +39,12 @@ Render_Thread :: struct {
 }
 
 // (the lock not held) Makes the context run. A closed context stays closed.
-graph_resume :: proc(g: ^Graph, latency_frames: int) {
+graph_resume :: proc(g: ^Graph, latency_frames: int, audio_null: bool) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_lock(g)
 	defer sync.mutex_unlock(&g.mu)
 	if g.state != .Suspended || g.thread.th != nil do return
+	graph_set_audio_null(g, audio_null)
 	g.thread.latency = max(latency_frames, RENDER_QUANTUM)
 	intrinsics.atomic_store(&g.thread.quit, false)
 	g.thread.th = host.thread_start(online_main, g, RENDER_STACK_BYTES, name = "wren-webaudio")
@@ -89,6 +94,10 @@ graph_close :: proc(g: ^Graph) {
 
 graph_set_muted :: proc(g: ^Graph, muted: bool) { intrinsics.atomic_store(&g.thread.muted, muted) }
 
+graph_set_audio_null :: proc(g: ^Graph, audio_null: bool) {
+	intrinsics.atomic_store(&g.thread.audio_null, audio_null)
+}
+
 // Reads for the page.
 graph_time :: proc(g: ^Graph) -> f64 {
 	graph_guard(g)
@@ -116,59 +125,99 @@ interleave :: proc(g: ^Graph, stereo: ^Bus, out: []f32) {
 }
 
 @(private = "file")
+render_open_output :: proc(t: ^Render_Thread, rate: int) -> ^media.Audio_Output {
+	audio_null := intrinsics.atomic_load(&t.audio_null)
+	if t.open != nil do return t.open(rate, audio_null, t.open_data)
+	return media.audio_output_open(rate, audio_null)
+}
+
+@(private = "file")
 online_main :: proc(data: rawptr) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
-	g    := (^Graph)(data)
-	t    := &g.thread
-	open := t.open != nil ?t.open: media.backend_audio_output
-	out  := open(int(g.rate))
+	g   := (^Graph)(data)
+	t   := &g.thread
+	out := render_open_output(t, int(g.rate))
 	if out == nil do return
-	defer out.destroy(out)
+	started := false
+	defer if out != nil {
+		if started { out.stop(out) }
+		out.destroy(out)
+	}
+	defer {
+		intrinsics.atomic_store(&t.audible, false)
+		intrinsics.atomic_store(&t.queued, 0)
+	}
 	stereo: Bus
 	defer bus_destroy(&stereo)
 	block: [RENDER_QUANTUM * OUTPUT_CHANNELS]f32
-	started, was_muted := false, false
+	rest: []f32
+	progress: media.Audio_Progress
+	blocked := false
+	retried, was_muted := false, false
+	block_audible, accepted_audible := false, false
 	out.set_gain(out, 1)
 
 	for !intrinsics.atomic_load(&t.quit) {
-		// the device went away (unplugged, its format changed): another stream, the default device or silence
-		if out.failed(out) {
+		queued    := out.queued(out)
+		failed    := out.failed(out)
+		played, _ := out.position(out)
+		pending   := !out.clocked_silence && (started && queued > 0 || blocked)
+		now       := i64(0)
+		if pending { now = t.clock != nil ?t.clock(t.open_data): i64(time.monotonic_now()) }
+		failed = media.audio_stalled(&progress, pending, played, now) || failed
+		if failed {
+			intrinsics.atomic_store(&t.audible, false)
+			intrinsics.atomic_store(&t.queued, 0)
 			if started { out.stop(out) }
 			out.destroy(out)
-			out = open(int(g.rate))
+			out = nil
+			if intrinsics.atomic_load(&t.quit) do return
+			if progress.played > 0 && !retried {
+				retried = true
+				out     = render_open_output(t, int(g.rate))
+			}
+			if out == nil { out = media.null_audio_open(int(g.rate)) }
 			if out == nil do return
-			started = false
+			started, accepted_audible = false, false
+			rest, progress, blocked   = nil, {}, false
 			out.set_gain(out, was_muted ?0: 1)
+			continue
 		}
 		muted := intrinsics.atomic_load(&t.muted)
 		if muted != was_muted {
 			out.set_gain(out, muted ?0: 1)
 			was_muted = muted
 		}
-		queued := out.queued(out)
+		audible := accepted_audible && !muted && !out.clocked_silence
+		intrinsics.atomic_store(&t.audible, audible && progress.played > 0)
 		intrinsics.atomic_store(&t.queued, i64(queued))
-		if queued >= t.latency || out.room(out) < RENDER_QUANTUM {
+		if len(rest) == 0 {
+			if queued >= t.latency || out.room(out) < RENDER_QUANTUM {
+				if !started && queued > 0 { out.start(out); started = true }
+				blocked = true
+				threads.sleep(RENDER_WAIT)
+				continue
+			}
+			render_lock(g)
+			render_quantum(g)
+			interleave(g, &stereo, block)
+			block_audible = !g.output.silent
+			sync.mutex_unlock(&g.mu)
+			rest = block[:]
+		}
+		if intrinsics.atomic_load(&t.quit) do break
+		// Yield to the same failure and progress checks even if only part of this block fits.
+		written := out.write(out, rest)
+		blocked  = written <= 0
+		if written <= 0 {
 			if !started && queued > 0 { out.start(out); started = true }
 			threads.sleep(RENDER_WAIT)
 			continue
 		}
-		render_lock(g)
-		render_quantum(g)
-		interleave(g, &stereo, block)
-		intrinsics.atomic_store(&t.audible, !g.output.silent)
-		sync.mutex_unlock(&g.mu)
-		rest := block[:]
-
-		for len(rest) > 0 && !intrinsics.atomic_load(&t.quit) {
-			n := out.write(out, rest)
-			if n <= 0 { threads.sleep(RENDER_WAIT); continue }
-			rest       = rest[n * OUTPUT_CHANNELS:]
-			t.written += i64(n)
-		}
+		accepted_audible = block_audible
+		rest       = rest[written * OUTPUT_CHANNELS:]
+		t.written += i64(written)
 	}
-
-	intrinsics.atomic_store(&t.audible, false)
-	if started { out.stop(out) }
 }
 
 // The rendering of an OfflineAudioContext of `frames` frames, on a thread of its own. Ends with a State_Changed event to

@@ -1,0 +1,262 @@
+#module browser
+
+#import "base:target"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:platform"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:forms"
+#import "wb:host"
+#import "wb:page"
+
+// Bound a test turn while allowing the clipboard worker and the page pool to run on loaded hosts.
+@(private = "file") ORDER_TEST_LIMIT :: 5 * time.Second
+// A short wait lets the loop notice Trame's independent worker without spinning.
+@(private = "file") ORDER_TEST_WAIT_MS :: 10
+// One worker makes the initial capture wait until the test drives the owner loop.
+@(private = "file") ORDER_TEST_WORKERS :: 1
+
+@(test)
+clipboard_order_page_and_detached_editor :: proc(t: ^testing.T) {
+	host.main_stack_ensure()
+	trace := Detached_View_Trace {observe_commit = true}
+	app, owner, view := detached_view_fixture(t, &trace)
+	if view == nil do return
+	clock: host.Virtual_Clock
+	host.clock_virtual(&app.loop, &clock)
+	defer host.clock_virtual(&app.loop, nil)
+	_ = ui.chores()
+	defer testing.expect(t, ui.chores_stop(ORDER_TEST_LIMIT))
+	defer ui.line_edit_destroy(&trace.field)
+	host.blocking_init(&app.blocking, &app.loop, ORDER_TEST_WORKERS)
+	defer { clipboard_workers_shutdown(app); host.blocking_destroy(&app.blocking) }
+	if !testing.expect(t, page.register_imports()) do return
+	defer page.process_shutdown()
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("clipboard order")
+	defer base.scope_close(scope)
+	app.loader.loop = &app.loop
+	tab := tab_new_bare(app, owner)
+	defer tab_bare_free(app, tab)
+	tab.kind  = .Web
+	document := page.page_create(&app.loop, &app.loader, &settings, scope, "https://clipboard.invalid/")
+	tab.page  = document
+	defer { tab.page = nil; page.page_close(document); host.loop_drain(&app.loop) }
+	markup :: `<body><input id="field"><b id="rich">from page</b></body>`
+	page.load_html(document, transmute([]u8) string(markup))
+	_      = page.styles(document, f32(owner.win.size.x), f32(owner.win.size.y), f64(owner.win.dpi_scale))
+	field := dom.find_by_id(document.doc, "field")
+	form  := page.page_forms(document)
+	if !testing.expect(t, forms.focus(form, field)) do return
+	rich := dom.find_by_id(document.doc, "rich")
+	if !testing.expect(t, page.selection_select_contents(document, rich)) do return
+	platform.set_clipboard(owner.win, "older clipboard text")
+	defer platform.set_clipboard(owner.win, "")
+
+	view_windows_after(app, owner, true)
+	if !testing.expect(t, copy_selection(app, tab)) do return
+	clipboard_order_test_key(app, owner, view, .V)
+	testing.expect_value(t, ui.line_edit_string(&trace.field), "")
+	testing.expect(t, ui.clipboard_tick(&view.state) > 0, "A waiting field paste contributes a loop deadline")
+
+	for start := time.monotonic_now(); ui.line_edit_string(&trace.field) == "" &&
+	time.monotonic_since(start) < ORDER_TEST_LIMIT; {
+		clipboard_order_test_turn(app, owner)
+	}
+
+	if !testing.expect(t, .Html in platform.clipboard_formats(), "The deferred selection still publishes HTML") do return
+	testing.expect_value(t, platform.get_clipboard(owner.win, context.temp_allocator), "from page")
+	if !testing.expect_value(t, ui.line_edit_string(&trace.field), "from page") do return
+	testing.expect_value(t, forms.edit_text(form, field), "")
+
+	ui.line_edit_set(&trace.field, "from editor")
+	ui.line_edit_select_all(&trace.field)
+	clipboard_order_test_key(app, owner, view, .X)
+	form_clipboard_paste(app, document, form, field)
+	testing.expect_value(t, owner.clipboard.awaiting, 0)
+	testing.expect_value(t, ui.line_edit_string(&trace.field), "from editor")
+
+	for start := time.monotonic_now(); forms.edit_text(form, field) == "" &&
+	time.monotonic_since(start) < ORDER_TEST_LIMIT; {
+		clipboard_order_test_turn(app, owner)
+	}
+
+	testing.expect_value(t, forms.edit_text(form, field), "from editor")
+	testing.expect_value(t, ui.line_edit_string(&trace.field), "")
+
+	// Withhold the detached build that accepts the worker result. The page keeps its original deadline.
+	ui.line_edit_set(&trace.field, "after expiry")
+	ui.line_edit_select_all(&trace.field)
+	clipboard_order_test_key(app, owner, view, .C)
+	form_clipboard_paste(app, document, form, field)
+	waiting: ^Clipboard_Work
+
+	for &job in app.clipboard_workers.jobs {
+		if job.phase == .Ready && job.target.operation == .Paste { waiting = &job; break }
+	}
+
+	if !testing.expect(t, waiting != nil, "The page paste waits behind the field copy") do return
+	host.clock_move(&app.loop, time.Duration(waiting.deadline - host.now_ns(&app.loop)))
+	_ = host.run_ready(&app.loop)
+	testing.expect(t, waiting.phase == .Free, "The original deadline retires the unsubmitted paste")
+	testing.expect_value(t, owner.clipboard.awaiting, 0)
+	testing.expect_value(t, forms.edit_text(form, field), "from editor")
+}
+
+@(private = "file")
+clipboard_order_test_key :: proc(app: ^App, owner: ^Browser_Window, view: ^View_Window, key: platform.Key) {
+	platform.inject_event(view.win, {kind = .Key_Press, .key, mods = {.Ctrl}})
+	view_windows_after(app, owner, false)
+}
+
+@(private = "file")
+clipboard_order_test_turn :: proc(app: ^App, owner: ^Browser_Window) {
+	_ = host.loop_wait(&app.loop, ORDER_TEST_WAIT_MS)
+	window_activate(app, owner)
+	clipboard_events(app, owner, clipboard_poll(app, owner))
+	view_windows_after(app, owner, true)
+}
+
+@(test)
+clipboard_order_refusal_and_detach_wake_successor :: proc(t: ^testing.T) {
+	trace := Detached_View_Trace {observe_commit = true}
+	app, owner, view := detached_view_fixture(t, &trace)
+	if view == nil do return
+	_ = ui.chores()
+	defer testing.expect(t, ui.chores_stop(ORDER_TEST_LIMIT))
+	defer ui.line_edit_destroy(&trace.field)
+	platform.set_clipboard(owner.win, "prior")
+	defer platform.set_clipboard(owner.win, "")
+
+	// A head held by another window keeps the editor gesture in Trame's queue until detachment.
+	first := clipboard_order_editor(owner.win, .Reserve, 0)
+	view_windows_after(app, owner, true)
+	ui.line_edit_set(&trace.field, "discarded")
+	ui.line_edit_select_all(&trace.field)
+	clipboard_order_test_key(app, owner, view, .X)
+	last := clipboard_order_editor(owner.win, .Reserve, 0)
+	if !testing.expect(t, first != 0 && last > first) do return
+	_ = clipboard_order_editor(owner.win, .Release, first)
+	testing.expect_value(t, clipboard_order_editor(owner.win, .Ready, last), u64(0))
+	testing.expect(t, view.busy, "The new head's window must wake even without input")
+
+	// A browser window that is closing must refuse a new editor gesture.
+	owner.closing = true
+	testing.expect_value(t, clipboard_order_editor(owner.win, .Reserve, 0), u64(0))
+	owner.closing = false
+	platform.request_close(view.win)
+	view_windows_after(app, owner, false)
+	view_windows_after(app, owner, false)
+	testing.expect_value(t, app.view_windows.count, 0)
+	testing.expect_value(t, clipboard_order_editor(owner.win, .Ready, last), last)
+	testing.expect_value(t, ui.line_edit_string(&trace.field), "discarded")
+	_       = clipboard_order_editor(owner.win, .Release, last)
+	reused := clipboard_order_editor(owner.win, .Reserve, 0)
+	testing.expect(t, reused > last)
+	testing.expect_value(t, clipboard_order_editor(owner.win, .Ready, last), u64(0))
+	testing.expect_value(t, clipboard_order_editor(owner.win, .Ready, reused), reused)
+	_ = clipboard_order_editor(owner.win, .Release, reused)
+}
+
+@(test)
+clipboard_order_closed_editor_keeps_native_turn :: proc(t: ^testing.T) {
+	trace := Detached_View_Trace {observe_commit = true}
+	app, owner, view := detached_view_fixture(t, &trace)
+	if view == nil do return
+	_ = ui.chores()
+	defer testing.expect(t, ui.chores_stop(ORDER_TEST_LIMIT))
+	defer ui.line_edit_destroy(&trace.field)
+	platform.set_clipboard(owner.win, "prior")
+	defer platform.set_clipboard(owner.win, "")
+
+	view_windows_after(app, owner, true)
+	ui.line_edit_set(&trace.field, "cut selection")
+	ui.line_edit_select_all(&trace.field)
+	clipboard_order_test_key(app, owner, view, .X)
+
+	for start := time.monotonic_now(); !clipboard_order_native_write(app, view.win) &&
+	time.monotonic_since(start) < ORDER_TEST_LIMIT; {
+		_ = host.loop_wait(&app.loop, ORDER_TEST_WAIT_MS)
+		view_windows_after(app, owner, true)
+	}
+
+	if !testing.expect(t, clipboard_order_native_write(app, view.win), "The native write owns the turn") do return
+	later := clipboard_order_editor(owner.win, .Reserve, 0)
+	if !testing.expect(t, later != 0) do return
+	view.closing = true
+	_ = clipboard_order_tick(&view.state, view.win, view.closing, 0)
+	testing.expect_value(t, clipboard_order_editor(owner.win, .Ready, later), u64(0))
+
+	for start := time.monotonic_now(); clipboard_order_editor(owner.win, .Ready, later) == 0 &&
+	time.monotonic_since(start) < ORDER_TEST_LIMIT; {
+		events := platform.poll_events(view.win, false)
+		_       = clipboard_order_acknowledge(app, owner.win, events)
+		testing.expect_value(t, clipboard_order_editor(owner.win, .Ready, later), u64(0))
+		ack := clipboard_order_acknowledge(app, view.win, events)
+		if ack.kind == .Clipboard_Data {
+			for event in events {
+				if event.kind == .Clipboard_Data && event.clipboard.id == ack.clipboard.id {
+					testing.expect(t, event.clipboard.write && event.clipboard.ok, "The acknowledgement remains available for input")
+				}
+			}
+
+			break
+		}
+		_ = host.loop_wait(&app.loop, ORDER_TEST_WAIT_MS)
+	}
+
+	testing.expect_value(t, clipboard_order_editor(owner.win, .Ready, later), later)
+	testing.expect_value(t, platform.get_clipboard(owner.win, context.temp_allocator), "cut selection")
+	testing.expect_value(t, ui.line_edit_string(&trace.field), "cut selection")
+	_ = clipboard_order_editor(owner.win, .Release, later)
+}
+
+#if target.OS != .Windows {
+	@(test)
+	clipboard_order_minimized_reply_reaches_build :: proc(t: ^testing.T) {
+		trace: Detached_View_Trace
+		app, owner, view := detached_view_fixture(t, &trace)
+		if view == nil do return
+		host.blocking_init(&app.blocking, &app.loop, ORDER_TEST_WORKERS)
+		defer { clipboard_workers_shutdown(app); host.blocking_destroy(&app.blocking) }
+		platform.set_clipboard(owner.win, "held paste")
+		defer platform.set_clipboard(owner.win, "")
+
+		clipboard_order_test_browser_field(owner, {})
+		platform.inject_event(owner.win, {kind = .Key_Press, key = .V, mods = {.Ctrl}})
+		clipboard_order_test_browser_field(owner, clipboard_poll(app, owner))
+		platform.minimize(owner.win)
+
+		for start := time.monotonic_now(); owner.clipboard.editor_read == nil &&
+		time.monotonic_since(start) < ORDER_TEST_LIMIT; {
+			clipboard_events(app, owner, clipboard_poll(app, owner))
+			if owner.clipboard.editor_read == nil { _ = host.loop_wait(&app.loop, ORDER_TEST_WAIT_MS) }
+		}
+
+		if !testing.expect(t, owner.clipboard.editor_read != nil, "The minimized poll retained the clipboard text") do return
+		testing.expect_value(t, ui.line_edit_string(&owner.address), "")
+		// Invalidate the native event batch before the next build uses the owned text.
+		events      := clipboard_poll(app, owner)
+		input, held := clipboard_editor_events(owner, events)
+		if !testing.expect(t, held != nil) do return
+		defer clipboard_retire(app, held)
+		clipboard_order_test_browser_field(owner, input)
+		testing.expect_value(t, ui.line_edit_string(&owner.address), "held paste")
+	}
+
+	@(private = "file")
+	clipboard_order_test_browser_field :: proc(owner: ^Browser_Window, events: []platform.Event) {
+		ui.build_frame(owner.ui, {
+				window_size = {f32(owner.win.size.x), f32(owner.win.size.y)}, .events, window = owner.win,
+				clipboard_set = ui.window_clipboard_set, clipboard_order = clipboard_order_editor,
+				clipboard_write = clipboard_order_write,
+			}, owner, proc(window: ^Browser_Window) {
+				field := ui.line_edit("###clipboard_order_address", &window.address)
+				if ui.focus_key() != field.box.key { ui.set_focus(field.box.key) }
+			})
+	}
+}

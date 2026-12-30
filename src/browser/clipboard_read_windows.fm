@@ -1,0 +1,55 @@
+#module browser
+
+#import "std:memory"
+#import "std:os"
+#import "trame:platform"
+
+@(private)
+Clipboard_Work :: struct {
+	using request: Clipboard_Request,
+	native_read:   ^Clipboard_Native_Read,
+}
+
+@(private)
+Clipboard_Native_Read :: struct {
+	owners: Atomic(int),
+	ready:  Atomic(bool),
+	target: platform.Wake_Target,
+	reply:  platform.Clipboard_Reply,
+}
+
+clipboard_read_worker_start :: proc(_: ^App, window: ^Browser_Window, job: ^Clipboard_Work) -> bool {
+	command       := memory.new(Clipboard_Native_Read, os.heap_allocator()) or { return false }
+	command.target = platform.wake_target_acquire(window.win)
+	command.owners.store(2)
+	answer :: proc(data: rawptr, reply: platform.Clipboard_Reply) {
+		command      := (^Clipboard_Native_Read)(data)
+		command.reply = reply
+		command.ready.store(true, .Release)
+		platform.wake_target_signal(command.target)
+		clipboard_read_release(command)
+	}
+	if !platform.clipboard_read_later(window.win, .Text, answer, command) {
+		platform.wake_target_release(command.target)
+		memory.free(command, os.heap_allocator())
+		return false
+	}
+	job.native_read, job.phase = command, .Reading
+	return true
+}
+
+clipboard_read_release :: proc(command: ^Clipboard_Native_Read) {
+	if command == nil || command.owners.sub(1, .Acq_Rel) != 1 do return
+	platform.clipboard_reply_free(&command.reply)
+	platform.wake_target_release(command.target)
+	memory.free(command, os.heap_allocator())
+}
+
+clipboard_read_take :: proc(job: ^Clipboard_Work) -> bool {
+	command := job.native_read
+	if !command.ready.load(.Acquire) do return false
+	job.payload.reply, command.reply = command.reply, {}
+	job.native_read = nil
+	clipboard_read_release(command)
+	return true
+}

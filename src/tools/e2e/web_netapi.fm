@@ -225,7 +225,9 @@ netapi_websocket_text_and_cookies :: proc(t: ^testing.T) {
 	check(pr, s == want, fmt.temp("text echo, negotiated subprotocol, Origin, Fetch Metadata, User-Agent, clean close with a code (got {:q})", s))
 	found := false
 
-	for c in cookies.all(&world.profile.jar) { if c.name == "wscookie" && c.value == "handshake" { found = true } }
+	iterator := cookies.jar_iterator(&world.profile.jar)
+
+	for c in cookies.snapshot_next(&iterator) { if c.name == "wscookie" && c.value == "handshake" { found = true } }
 
 	check(pr, found, "the cookie set by the handshake is in the profile's jar")
 	s = scenario(pr, "ws_cookie", S_WS_COOKIE)

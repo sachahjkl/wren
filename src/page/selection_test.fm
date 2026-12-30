@@ -1,10 +1,14 @@
 #module page
 
+fmt :: #import "std:format"
+#import "std:strings"
 #import "std:testing"
 #import "wb:base"
 #import "wb:dom"
 #import "wb:html"
 lay :: #import "wb:layout"
+#import "wb:style"
+#import "wb:url"
 #import "std:memory"
 
 @(private = "file")
@@ -63,3 +67,249 @@ selection_follows_the_dom :: proc(t: ^testing.T) {
 
 @(private = "file")
 page_sel_set :: proc(p: ^Page, anchor, focus: lay.Text_Pos) -> bool { return selection_set(p, anchor, focus) }
+
+@(test)
+selection_capture_owns_bounded_utf8_and_markup :: proc(t: ^testing.T) {
+	test_pages(t)
+	p    := sel_page(`<body><p id=a style="text-transform: uppercase">first</p><p id=b>tail</p></body>`)
+	a, b := text_in(p, "a"), text_in(p, "b")
+	// Cross multiple copy slices inside a UTF-8 text node and inside one attribute.
+	repetitions :: 12_000
+	sample :: "é ß🙂<&\t"
+	builder := strings.builder_make(0, context.temp_allocator)
+
+	for _ in 0..<repetitions { _, _ = strings.builder_write_string(&builder, sample) }
+
+	large := strings.to_string(&builder)
+	dom.set_text_content(p.doc, a, large)
+	element := dom.get(p.doc, a).parent
+	dom.set_attribute(p.doc, element, "title", large)
+	dom.set_attribute(p.doc, element, "onclick", "unexpected()")
+	selection_capture_check(t, p, {b, 2}, {a, len("é ")})
+}
+
+@(test)
+selection_capture_owns_bounded_source_url :: proc(t: ^testing.T) {
+	test_pages(t)
+	p       := sel_page(`<body><p id=a>start</p><p id=b>tail</p></body>`)
+	builder := strings.builder_make(0, context.temp_allocator)
+	_, _     = strings.builder_write_string(&builder, "https://example.test/")
+	// The URL alone requires multiple byte slices.
+	repetitions :: 12_000
+
+	for _ in 0..<repetitions { _, _ = strings.builder_write_string(&builder, "part/") }
+
+	testing.expect(t, set_document_url(p, strings.to_string(&builder)))
+	selection_capture_check(t, p, {text_in(p, "a"), 1}, {text_in(p, "b"), 2}, with_source_url = true)
+}
+
+@(test)
+selection_capture_owns_bounded_siblings_and_tables :: proc(t: ^testing.T) {
+	test_pages(t)
+	p := sel_page(`<body><div id=many></div><div style="display:none">hidden</div>` +
+		`<div style="user-select:none">unselectable</div><table><tr><td>&lt;x&gt;</td><td>y</td></tr>` +
+		`<tr><td>z</td><td>last</td></tr></table></body>`)
+	parent := dom.find_by_id(p.doc, "many")
+	// More siblings than one turn can visit, even though their text is small.
+	sibling_count :: 720
+
+	for _ in 0..<sibling_count {
+		child := dom.create_element(p.doc, "span")
+		_      = dom.append_child(p.doc, parent, child)
+		_      = dom.append_child(p.doc, child, dom.create_text(p.doc, "&"))
+	}
+
+	// Small attributes exercise the transition budget without consuming the byte budget.
+	attribute_count :: 384
+
+	for index in 0..<attribute_count {
+		dom.set_attribute(p.doc, parent, fmt.temp("data-item-{}", index), `"&<>`)
+	}
+
+	selection_capture_check(t, p, {parent, 3}, {p.body, lay.child_count(p.doc, p.body)})
+}
+
+@(private = "file")
+selection_capture_check :: proc(t: ^testing.T, p: ^Page, anchor, focus: lay.Text_Pos, with_source_url := false) {
+	settings := style.settings_default()
+	engine   := style.engine_make(settings)
+	style.settings_destroy(&settings)
+	style.sync_document_sheets(engine, p.doc, "about:test")
+	p.styled = style.compute_styles(engine, p.doc, {})
+	_        = selection_set(p, anchor, focus)
+	want_text, want_html := selection_text(p), selection_html(p)
+	want_url := strings.clone(p.env.location.href, context.temp_allocator) or_else ""
+
+	arena: base.Arena
+	arena_chunk :: 4096
+	_ = base.arena_init_growing(&arena, arena_chunk)
+	defer base.arena_destroy(&arena)
+	allocator := base.arena_allocator(&arena)
+	capture: Selection_Capture
+	testing.expect(t, selection_capture_prepare(&capture, allocator))
+	status := selection_capture_start(p, &capture, allocator, with_source_url)
+	testing.expect_value(t, status, Selection_Capture_Status.Pending)
+	turns := 0
+	turn_limit :: 512
+
+	for status == .Pending && turns < turn_limit {
+		if selection_capture_needs_memory(&capture) && !selection_capture_supply(&capture) { break }
+		status = selection_capture_resume(p, &capture)
+		turns += 1
+	}
+
+	style.styled_destroy(p.styled)
+	style.engine_destroy(engine)
+	url.destroy(&p.env.location)
+	sel_free(p)
+
+	testing.expect_value(t, status, Selection_Capture_Status.Ready)
+	testing.expect(t, turns > 1, "the capture needs multiple turns")
+	text, html, ok := selection_capture_serialize(&capture, allocator)
+	testing.expect(t, ok && want_text != "" && text == want_text, "rendered text matches after page destruction")
+	testing.expect(t, ok && want_html != "" && html == want_html, "markup matches after page destruction")
+	source_url, source_ok := selection_capture_source_url(&capture, allocator)
+	testing.expect(t, source_ok && source_url == want_url, "the URL matches after page destruction")
+
+	small_buffer: [64]u8
+	small_arena   := memory.arena_make(small_buffer)
+	text, html, ok = selection_capture_serialize(&capture, memory.fixed_arena_allocator(&small_arena))
+	testing.expect(t, !ok && text == "" && html == "", "allocation failure cannot publish a format")
+}
+
+@(test)
+selection_capture_dispatches_copy_at_the_first_boundary :: proc(t: ^testing.T) {
+	test_pages(t)
+	p := sel_page(`<body><b id=a>first</b><i id=b>last</i></body>`)
+	defer sel_free(p)
+	settings := settings_default()
+	defer settings_destroy(&settings)
+	p.settings = &settings
+	defer dom.dispatcher_destroy(&p.dp)
+	a, b := text_in(p, "a"), text_in(p, "b")
+	// A reverse selection must send copy to the first element in document order.
+	if !testing.expect(t, selection_set(p, { b, len("last") }, { a, 0 })) do return
+	Action :: enum { Cancel, Change, Allow }
+	Observed :: struct { p: ^Page, count: int, target: base.Handle, action: Action }
+	observed := Observed {.p}
+	p.dp.tag, p.dp.user = p.doc.tag, &observed
+	p.dp.invoke = proc(user: rawptr, _: dom.Listener, event: base.Handle) -> bool {
+		result := (^Observed)(user)
+		e      := base.pool_get(&result.p.dp.events, event)
+		result.count += 1
+		result.target = e.target
+		switch result.action {
+		case .Cancel: if e.cancelable { e.default_prevented = true }
+		case .Change: selection_clear(result.p)
+		case .Allow:
+		}
+		return true
+	}
+	_, err := dom.add_listener(p.doc, p.body, "copy", 0, 0, false, false, false)
+	if !testing.expect_value(t, err, dom.Error.None) do return
+	arena: base.Arena
+	_ = base.arena_init_growing(&arena)
+	defer base.arena_destroy(&arena)
+	allocator := base.arena_allocator(&arena)
+	capture: Selection_Capture
+
+	for action in ([]Action { .Cancel, .Change, .Allow }) {
+		observed.count, observed.action = 0, action
+		if !p.selection.has && !testing.expect(t, selection_set(p, { b, len("last") }, { a, 0 })) do return
+		status := selection_capture_start(p, &capture, allocator, dispatch_copy = true)
+		testing.expect_value(t, status, Selection_Capture_Status.Pending)
+		testing.expect_value(t, observed.count, 0)
+		// The first block holds both short paths and the two words.
+		if !testing.expect(t, selection_capture_supply(&capture)) do return
+		status = selection_capture_resume(p, &capture)
+		testing.expect_value(t, observed.count, 1)
+		testing.expect_value(t, observed.target, dom.find_by_id(p.doc, "a"))
+		if action == .Cancel {
+			testing.expect_value(t, status, Selection_Capture_Status.Refused)
+			continue
+		}
+		testing.expect_value(t, status, Selection_Capture_Status.Pending)
+		if action == .Change {
+			testing.expect(t, !selection_capture_current(p, &capture))
+			testing.expect_value(t, selection_capture_resume(p, &capture), Selection_Capture_Status.Refused)
+			continue
+		}
+		testing.expect_value(t, selection_capture_resume(p, &capture), Selection_Capture_Status.Ready)
+		testing.expect_value(t, observed.count, 1)
+		testing.expect(t, selection_capture_current(p, &capture))
+		selection_clear(p)
+		testing.expect(t, !selection_capture_current(p, &capture))
+	}
+}
+
+@(test)
+selection_capture_refuses_changed_inputs :: proc(t: ^testing.T) {
+	test_pages(t)
+	p := sel_page(`<body><p id=a>start</p><p id=b>end</p></body>`)
+	defer sel_free(p)
+	a, b := text_in(p, "a"), text_in(p, "b")
+	// A long node guarantees that every requested change happens between turns.
+	repetitions :: 12_000
+	builder := strings.builder_make(0, context.temp_allocator)
+
+	for _ in 0..<repetitions { _, _ = strings.builder_write_string(&builder, "long é ") }
+
+	large := strings.to_string(&builder)
+	dom.set_text_content(p.doc, a, large)
+	arena: base.Arena
+	arena_chunk :: 4096
+	_ = base.arena_init_growing(&arena, arena_chunk)
+	defer base.arena_destroy(&arena)
+	allocator := base.arena_allocator(&arena)
+	capture: Selection_Capture
+
+	testing.expect(t, selection_set(p, {a, 0}, {b, 2}))
+	testing.expect_value(t, selection_capture_start(p, &capture, allocator), Selection_Capture_Status.Pending)
+	testing.expect(t, selection_capture_supply(&capture))
+	testing.expect_value(t, selection_capture_resume(p, &capture), Selection_Capture_Status.Pending)
+	dom.set_text_content(p.doc, a, large[1:])
+	testing.expect_value(t, selection_capture_resume(p, &capture), Selection_Capture_Status.Refused)
+	text, markup, ok := selection_capture_serialize(&capture, allocator)
+	testing.expect(t, !ok && text == "" && markup == "")
+
+	testing.expect(t, selection_set(p, {a, 0}, {b, 1}))
+	testing.expect_value(t, selection_capture_start(p, &capture, allocator), Selection_Capture_Status.Pending)
+	testing.expect(t, selection_capture_supply(&capture))
+	testing.expect_value(t, selection_capture_resume(p, &capture), Selection_Capture_Status.Pending)
+	testing.expect(t, selection_set(p, {a, 0}, {b, 2}))
+	testing.expect_value(t, selection_capture_resume(p, &capture), Selection_Capture_Status.Refused)
+	text, markup, ok = selection_capture_serialize(&capture, allocator)
+	testing.expect(t, !ok && text == "" && markup == "")
+
+	settings := style.settings_default()
+	engine   := style.engine_make(settings)
+	style.settings_destroy(&settings)
+	defer style.engine_destroy(engine)
+	p.styled = style.compute_styles(engine, p.doc, {})
+	defer style.styled_destroy(p.styled)
+	testing.expect(t, selection_capture_prepare(&capture, allocator))
+	testing.expect_value(t, selection_capture_start(p, &capture, allocator), Selection_Capture_Status.Pending)
+	style.styled_touch(p.styled)
+	testing.expect_value(t, selection_capture_resume(p, &capture), Selection_Capture_Status.Refused)
+
+	testing.expect(t, selection_capture_prepare(&capture, allocator))
+	testing.expect_value(t, selection_capture_start(p, &capture, allocator), Selection_Capture_Status.Pending)
+	testing.expect_value(t, selection_capture_resume(nil, &capture), Selection_Capture_Status.Refused)
+
+	testing.expect(t, set_document_url(p, "https://example.test/original"))
+	defer url.destroy(&p.env.location)
+	testing.expect(t, selection_capture_prepare(&capture, allocator))
+	testing.expect_value(t, selection_capture_start(p, &capture, allocator, with_source_url = true), Selection_Capture_Status.Pending)
+	testing.expect(t, set_document_url(p, "https://example.test/changed"))
+	testing.expect_value(t, selection_capture_resume(p, &capture), Selection_Capture_Status.Refused)
+	source_url, source_ok := selection_capture_source_url(&capture, allocator)
+	testing.expect(t, !source_ok && source_url == "")
+
+	small_buffer: [64]u8
+	small_arena     := memory.arena_make(small_buffer)
+	small_allocator := memory.fixed_arena_allocator(&small_arena)
+	testing.expect_value(t, selection_capture_start(p, &capture, small_allocator), Selection_Capture_Status.Pending)
+	testing.expect(t, selection_capture_needs_memory(&capture))
+	testing.expect(t, !selection_capture_supply(&capture))
+	testing.expect_value(t, selection_capture_resume(p, &capture), Selection_Capture_Status.Refused)
+}

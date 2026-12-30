@@ -1,0 +1,302 @@
+#module httpcache
+
+#import "std:collections"
+#import "std:memory"
+#import "std:strings"
+#import "wb:base"
+#import "wb:host"
+#import "wb:inventory"
+
+// Bound each loop turn even when every response belongs to the selected host.
+@(private) CLEAR_BATCH_SIZE :: 32
+
+@(private)
+Clear_List :: struct {
+	name:       string,
+	head, tail: ^Clear_Link,
+	count:      int,
+}
+
+@(private)
+Clear_Link :: struct {
+	entry:      ^Entry,
+	list:       ^Clear_List,
+	prev, next: ^Clear_Link,
+}
+
+@(private)
+clear_list_append :: proc(list: ^Clear_List, link: ^Clear_Link, entry: ^Entry) {
+	link^ = {.entry, .list, prev = list.tail}
+	if list.tail != nil { list.tail.next = link } else { list.head = link }
+	list.tail   = link
+	list.count += 1
+}
+
+@(private)
+clear_link :: proc(cache: ^Cache, entry: ^Entry) {
+	cache.sequence += 1
+	entry.sequence  = cache.sequence
+	response_host  := host_of_url(entry.url)
+	clear_link_host(cache, entry, &entry.hosts[0], response_host)
+	if strings.has_prefix(entry.key, "1/") {
+		rest := entry.key[2:]
+		if space := strings.index_byte(rest, ' '); space >= 0 {
+			partition_host := host_of_url(rest[:space])
+			if partition_host != response_host { clear_link_host(cache, entry, &entry.hosts[1], partition_host) }
+		}
+	}
+}
+
+@(private)
+clear_link_host :: proc(cache: ^Cache, entry: ^Entry, link: ^Clear_Link, name: string) {
+	list := collections.get(&cache.by_host, name) or_else nil
+	if list == nil {
+		allocator := base.process_allocator()
+		list       = memory.new(Clear_List, allocator) or { panic("Cannot allocate the cache host index.") }
+		list.name  = strings.clone(name, allocator) or { panic("Cannot allocate the cache host name.") }
+		if collections.set(&cache.by_host, list.name, list) != .None { panic("Cannot grow the cache host index.") }
+	}
+	clear_list_append(list, link, entry)
+}
+
+@(private)
+clear_unlink_one :: proc(link: ^Clear_Link) {
+	list := link.list
+	if link.prev != nil { link.prev.next = link.next } else { list.head = link.next }
+	if link.next != nil { link.next.prev = link.prev } else { list.tail = link.prev }
+	list.count -= 1
+}
+
+@(private)
+free_host_list :: proc(list: ^Clear_List) {
+	allocator := base.process_allocator()
+	memory.free(list.name, allocator)
+	memory.free(list, allocator)
+}
+
+@(private)
+clear_unlink :: proc(cache: ^Cache, entry: ^Entry) {
+	for &link in entry.hosts {
+		list := link.list
+		if list == nil do continue
+		clear_unlink_one(&link)
+		if list.count == 0 {
+			collections.remove(&cache.by_host, list.name)
+			free_host_list(list)
+		}
+	}
+}
+
+Clear_Proc :: proc(user: rawptr, count: int, ok: bool)
+
+@(private)
+Clear_Job :: struct {
+	cache:        ^Cache,
+	pool:         ^host.Blocking_Pool,
+	disk:         ^Disk,
+	name:         string,
+	done:         Clear_Proc,
+	user:         rawptr,
+	cutoff:       u64,
+	count:        int,
+	retired:      ^Entry,
+	last:         bool,
+	disk_cutoff:  u64,
+	full_storage: ^Clear_Storage,
+	full_pending_reads: int,
+	full_worker_done:   bool,
+	disk_failed:        bool,
+}
+
+@(private)
+Clear_Storage :: struct {
+	entries, urls: collections.Map(string, ^Entry),
+	hosts:         collections.Map(string, ^Clear_List),
+	site_entries:  inventory.Index(i64),
+	head: ^Entry,
+	next: ^Clear_Storage,
+}
+
+// The owner serializes clears and drains the accepted clear before closing the cache and pool.
+// The callback runs on the loop even when the disk has fallen back to memory.
+clear :: proc(cache: ^Cache, pool: ^host.Blocking_Pool, name: string, done: Clear_Proc, user: rawptr) {
+	if cache.clearing != nil { done(user, 0, false); return }
+	allocator := base.process_allocator()
+	job       := memory.new(Clear_Job, allocator) or { done(user, 0, false); return }
+	job^       = {.cache, .pool, .done, .user}
+	job.name   = strings.clone(name, allocator) or { memory.free(job, allocator); done(user, 0, false); return }
+	cache.clearing = job
+	if cache.ready { clear_start(cache) }
+}
+
+@(private)
+clear_start :: proc(cache: ^Cache) {
+	job := cache.clearing
+	if job == nil do return
+	job.cutoff = cache.sequence
+	if cache.disk != nil && !cache.disk.failed {
+		job.disk        = cache.disk
+		job.disk_cutoff = cache.disk.next_serial
+	}
+	if job.name == "*" {
+		job.count = cache.entries.count
+		clear_all_start(job)
+		return
+	}
+	if list := clear_job_list(job); list != nil { job.count = list.count }
+	clear_batch(job)
+}
+
+@(private)
+clear_all_start :: proc(job: ^Clear_Job) {
+	cache   := job.cache
+	storage := memory.new(Clear_Storage, base.process_allocator()) or { clear_finish(job, false); return }
+	storage^ = {entries = cache.entries, urls = cache.by_url, hosts = cache.by_host, head = cache.head}
+	storage.site_entries, cache.site_entries = cache.site_entries, {}
+	job.full_storage       = storage
+	job.full_pending_reads = cache.reads.count
+	if collections.has(&cache.reads, u64(0)) { job.full_pending_reads -= 1 }
+	cache.cleared_before_serial = job.disk_cutoff
+	cache.entries = collections.map_make(string, ^Entry, 0, storage.entries.allocator)
+	cache.by_url  = collections.map_make(string, ^Entry, 0, storage.urls.allocator)
+	cache.by_host = collections.map_make(string, ^Clear_List, 0, storage.hosts.allocator)
+	cache.head, cache.tail, cache.rhead, cache.rtail = nil, nil, nil, nil
+	cache.resident_bytes, cache.disk_bytes = 0, 0
+	cache.stats = {}
+	job.last    = true
+	host.run_blocking(job.pool, clear_work, nil, job, clear_refused)
+}
+
+@(private)
+full_clear_covers_read :: proc(cache: ^Cache, serial: u64) -> bool {
+	job := cache.clearing
+	return job != nil && job.name == "*" && serial != 0 && serial < job.disk_cutoff
+}
+
+@(private)
+clear_read_finished :: proc(cache: ^Cache, serial: u64) {
+	if !full_clear_covers_read(cache, serial) do return
+	job := cache.clearing
+	job.full_pending_reads -= 1
+	if job.full_pending_reads == 0 && job.full_worker_done { clear_finish(job, !job.disk_failed) }
+}
+
+@(private)
+clear_job_list :: proc(job: ^Clear_Job) -> ^Clear_List {
+	return collections.get(&job.cache.by_host, job.name) or_else nil
+}
+
+@(private)
+entry_hidden :: proc(cache: ^Cache, entry: ^Entry) -> bool {
+	job := cache.clearing
+	return job != nil && job.name != "*" && entry.sequence <= job.cutoff &&
+	(entry.hosts[0].list.name == job.name ||
+		(entry.hosts[1].list != nil && entry.hosts[1].list.name == job.name))
+}
+
+@(private)
+clear_batch :: proc(job: ^Clear_Job) {
+	cache := job.cache
+
+	for _ in 0..<CLEAR_BATCH_SIZE {
+		list := clear_job_list(job)
+		if list == nil || list.head == nil || list.head.entry.sequence > job.cutoff {
+			job.last = true
+			break
+		}
+		entry := list.head.entry
+		entry_detach(cache, entry)
+		entry.next  = job.retired
+		job.retired = entry
+		if entry.serial != 0 { run_waiters(cache, entry.serial, false) }
+	}
+
+	host.run_blocking(job.pool, clear_work, nil, job, clear_refused)
+}
+
+@(private)
+clear_work :: proc(data: rawptr) {
+	job := (^Clear_Job)(data)
+	if job.disk != nil {
+		op := memory.new(Op, heap()) or { panic("Cannot allocate the cache clear command.") }
+		op.kind, op.clear_job = .Clear, job
+		push_write(job.disk, op)
+		return
+	}
+	clear_free_storage(job)
+	host.post(job.cache.loop, clear_done, job)
+}
+
+@(private)
+clear_done :: proc(data: rawptr) {
+	job := (^Clear_Job)(data)
+	if job.name == "*" {
+		job.full_worker_done = true
+		if job.full_pending_reads == 0 { clear_finish(job, !job.disk_failed) }
+		return
+	}
+	if job.last { clear_finish(job, !job.disk_failed); return }
+	clear_batch(job)
+}
+
+@(private)
+clear_refused :: proc(data: rawptr) {
+	job   := (^Clear_Job)(data)
+	cache := job.cache
+	// Admission can close during shutdown. Keep detached memory until the owner closes the cache.
+	if storage := job.full_storage; storage != nil {
+		storage.next, cache.retired_storage = cache.retired_storage, storage
+	}
+
+	for entry := job.retired; entry != nil; {
+		next := entry.next
+		entry.next, cache.retired = cache.retired, entry
+		entry = next
+	}
+
+	clear_finish(job, false)
+}
+
+@(private)
+clear_free_storage :: proc(job: ^Clear_Job) {
+	if storage := job.full_storage; storage != nil {
+		free_clear_storage(storage)
+		job.full_storage = nil
+	}
+	free_retired(job.retired)
+	job.retired = nil
+}
+
+@(private)
+free_clear_storage :: proc(storage: ^Clear_Storage) {
+	inventory.destroy(&storage.site_entries)
+	free_retired(storage.head)
+
+	for host in storage.hosts.entries {
+		if host.state == .Occupied { free_host_list(host.value) }
+	}
+
+	collections.destroy(&storage.entries)
+	collections.destroy(&storage.urls)
+	collections.destroy(&storage.hosts)
+	memory.free(storage, base.process_allocator())
+}
+
+@(private)
+clear_finish :: proc(job: ^Clear_Job, ok: bool) {
+	job.cache.clearing = nil
+	done, user, count := job.done, job.user, job.count
+	allocator         := base.process_allocator()
+	memory.free(job.name, allocator)
+	memory.free(job, allocator)
+	done(user, count, ok)
+}
+
+@(private)
+free_retired :: proc(head: ^Entry) {
+	for entry := head; entry != nil; {
+		next := entry.next
+		entry_free(entry)
+		entry = next
+	}
+}

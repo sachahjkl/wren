@@ -10,11 +10,12 @@ fmt :: #import "std:format"
 // Remote fixtures need an existing parent and use relative paths to fit sockaddr_un.
 @(private = "file") REMOTE_FIXTURES :: "build/apple-11-2"
 
-run :: proc() -> bool {
+run :: proc(include_desktop: bool) -> bool {
 	passed, failed, tests_passed, tests_expected: int
 
 	for package in PACKAGES {
 		for selection in package.selections {
+			if selection.desktop && !include_desktop do continue
 			tests_expected += selection.count
 			_ = os.write_standard_output(fmt.temp("{}  {}  ({} expected)\n", package.source, selection.filter, selection.count))
 			if run_selection(package, selection) {

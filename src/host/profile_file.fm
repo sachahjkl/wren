@@ -8,7 +8,7 @@
 //     (file_write_report, which the owners of their own jobs use too).
 //   * At exit the writer drains the pool. A late write borrows its file and text until the shutdown worker returns.
 //   * Without a blocking pool (unit tests, tools, a writer not set up or nil) every text is written on the calling thread.
-//   * The text of a file is made by its owner, on the owner's thread, only when what the file holds changed.
+//   * An owner gives the writer either replacement text or owned updates for a path. A worker prepares updates.
 //   * file_put, file_drop, file_move and file_append are the direct writes of the product
 //     (src/tools/test_all/lint_file_writes.odin fails on another one), for the owners whose job does more than give a
 //     file's whole text: the cookies' copy, the history's journal, the crash snapshot. A nil writer means the program has
@@ -190,6 +190,41 @@ Profile_File :: struct {
 	health:  Write_Health,
 	retry:   base.Handle, // the timer of the next try after a failure
 	closing: bool, // profile_file_flush ran: no new job can outlive this file
+	prepare: Profile_Prepare,
+	release: Profile_Release,
+	updates, last_update: ^Profile_Update,
+	saved:      Task_Proc,
+	saved_user: rawptr,
+}
+
+// An owned list of updates for a path that uses preparation instead of text replacement.
+// The worker owns the list until it prepares the bytes or returns it for retry.
+Profile_Update :: struct { next: ^Profile_Update, data: rawptr }
+Profile_Prepare :: proc(path, previous: string, updates: ^Profile_Update) -> (string, bool)
+Profile_Release :: proc(updates: ^Profile_Update)
+
+// Set up an update-only path. Prepare returns owned process-allocator bytes. If previous is
+// nonempty, use it as the base image instead of reading the file again.
+profile_update_file :: proc(w: ^File_Writer, path: string, prepare: Profile_Prepare, release: Profile_Release) -> ^Profile_File {
+	assert(w != nil && w.ready && w.loop != nil, "prepared writes require a profile writer with a loop")
+	f := writer_file(w, path)
+	if f.prepare == nil {
+		assert(!f.busy && !f.waiting, "a prepared profile file cannot also accept replacement text")
+		f.prepare, f.release = prepare, release
+	}
+	return f
+}
+
+profile_update_watch :: proc(f: ^Profile_File, saved: Task_Proc, user: rawptr) {
+	f.saved, f.saved_user = saved, user
+}
+
+// Transfer the list without reading its contents. A refused submission leaves the list with the writer.
+profile_update_submit :: proc(f: ^Profile_File, first, last: ^Profile_Update) {
+	if f.last_update == nil { f.updates = first } else { f.last_update.next = first }
+	f.last_update = last
+	f.waiting     = true
+	profile_file_kick(f)
 }
 
 // Sets the file up (once: a second call keeps the first path). `w` nil or not set up: every text is written at once.
@@ -236,7 +271,7 @@ profile_remove :: proc(w: ^File_Writer, path: string) {
 	profile_file_remove(writer_file(w, path))
 }
 
-// Whether a text of `path` given to profile_write is not on the disk yet (loop thread): its owner keeps what it holds in
+// Whether a write of `path` is not on the disk yet (loop thread): its owner keeps what it holds in
 // memory meanwhile, so that nothing reads the older file.
 profile_pending :: proc(w: ^File_Writer, path: string) -> bool {
 	if w == nil || !w.ready do return false
@@ -275,6 +310,7 @@ profile_post :: proc(w: ^File_Writer, path, text: string) {
 @(private = "file")
 profile_file_put :: proc(f: ^Profile_File, text: string, remove: bool) {
 	if f.path == "" do return
+	assert(f.prepare == nil, "a prepared profile file cannot also accept replacement text")
 	memory.free(f.next, context.allocator)
 	f.next, f.remove, f.waiting = (strings.clone(text, context.allocator) or_else ""), remove, true
 	profile_file_kick(f)
@@ -284,18 +320,45 @@ profile_file_put :: proc(f: ^Profile_File, text: string, remove: bool) {
 File_Write_Job :: struct {
 	file:    ^Profile_File,
 	writer:  ^File_Writer,
-	path:    string, // owned
+	path:    string, // borrowed from the file, which outlives the job
 	text:    string, // owned
 	remove:  bool,
 	flush:   bool,
 	private: bool,
 	ok:      bool,
+	prepare: Profile_Prepare,
+	release: Profile_Release,
+	updates, last_update: ^Profile_Update,
 }
 
 @(private = "file")
 file_write_work :: proc(data: rawptr) {
-	j   := (^File_Write_Job)(data)
+	j := (^File_Write_Job)(data)
+	if j.updates != nil {
+		text, ready := j.prepare(j.path, j.text, j.updates)
+		if !ready do return
+		memory.free(j.text, base.process_allocator())
+		j.text = text
+		j.release(j.updates)
+		j.updates, j.last_update = nil, nil
+	}
 	j.ok = j.remove ?file_drop(j.writer, j.path): file_put(j.writer, j.path, transmute([]byte) j.text, j.flush, j.private)
+}
+
+@(private = "file")
+profile_text_free :: proc(f: ^Profile_File, text: string) {
+	memory.free(text, base.process_allocator() if f.prepare != nil else context.allocator)
+}
+
+@(private = "file")
+file_write_retain :: proc(f: ^Profile_File, j: ^File_Write_Job) {
+	if f.prepare == nil && f.waiting { profile_text_free(f, j.text); return }
+	f.next, f.remove, f.waiting = j.text, j.remove, true
+	if j.updates != nil {
+		j.last_update.next = f.updates
+		f.updates = j.updates
+		if f.last_update == nil { f.last_update = j.last_update }
+	}
 }
 
 // The pool ended before the job started: the text waits again (profile_file_destroy frees it).
@@ -304,34 +367,45 @@ file_write_discard :: proc(data: rawptr) {
 	j     := (^File_Write_Job)(data)
 	f     := j.file
 	f.busy = false
-	if f.waiting { memory.free(j.text, context.allocator) } else { f.next, f.remove, f.waiting = j.text, j.remove, true }
-	memory.free(j.path, context.allocator)
+	file_write_retain(f, j)
+	if f.prepare != nil { file_write_retry(f, file_write_report(f.writer, &f.health, f.path, false)) }
 	memory.free(j, context.allocator)
 }
 
 // Hands the text that waits to a write, when none runs and no retry is pending.
 @(private = "file")
-profile_file_kick :: proc(f: ^Profile_File) {
+profile_file_kick :: proc(f: ^Profile_File, finish: bool = false) {
 	if !f.waiting || f.busy || f.retry != base.NIL_HANDLE do return
-	text, remove := f.next, f.remove
-	f.next, f.waiting, f.remove = "", false, false
 	w       := f.writer
 	at_exit := f.closing || (w != nil && w.closing)
-	if at_exit || !writer_pool_ready(w) {
-		// A late owner can stop after the loop has drained its last completion.
-		job := File_Write_Job {writer = w, path = f.path, .text, .remove, flush = f.flush, private = f.private}
-		if at_exit {
-			_ = thread_call(file_write_work, &job, "wren-file-end")
-		} else {
-			file_write_work(&job)
-		}
-		ok := job.ok
-		file_write_report(w, &f.health, f.path, ok, tell = !at_exit)
-		memory.free(text, context.allocator)
+	if f.prepare != nil && at_exit && !finish do return
+	if f.prepare != nil && !at_exit && !writer_pool_ready(w) {
+		file_write_retry(f, file_write_report(w, &f.health, f.path, false))
 		return
 	}
-	job   := (memory.new(File_Write_Job, context.allocator) or_else nil)
-	job^   = {file = f, writer = w, path = (strings.clone(f.path, context.allocator) or_else ""), .text, .remove, flush = f.flush, private = f.private}
+	work := File_Write_Job {file = f, writer = w, path = f.path, text = f.next, remove = f.remove, flush = f.flush,
+		private = f.private, prepare = f.prepare, release = f.release, updates = f.updates, last_update = f.last_update}
+	f.next, f.waiting, f.remove = "", false, false
+	f.updates, f.last_update    = nil, nil
+	if at_exit || !writer_pool_ready(w) {
+		// A late owner can stop after the loop has drained its last completion.
+		if at_exit {
+			_ = thread_call(file_write_work, &work, "wren-file-end")
+		} else {
+			file_write_work(&work)
+		}
+		file_write_report(w, &f.health, f.path, work.ok, tell = !at_exit)
+		if f.prepare != nil && !work.ok { file_write_retain(f, &work); return }
+		profile_text_free(f, work.text)
+		if work.ok && f.saved != nil { f.saved(f.saved_user) }
+		return
+	}
+	job := memory.new(File_Write_Job, context.allocator) or {
+		file_write_retain(f, &work)
+		file_write_retry(f, file_write_report(w, &f.health, f.path, false))
+		return
+	}
+	job^   = work
 	f.busy = true
 	run_blocking(w.blocking, file_write_work, file_write_done, job, file_write_discard)
 }
@@ -341,18 +415,26 @@ file_write_done :: proc(data: rawptr) {
 	j := (^File_Write_Job)(data)
 	f := j.file
 	w := j.writer
-	defer { memory.free(j.path, context.allocator); memory.free(j, context.allocator) }
+	defer memory.free(j, context.allocator)
 	quiet_note(w.loop) // (the disk, not the screen)
 	f.busy = false
 	retry := file_write_report(w, &f.health, f.path, j.ok)
 	if j.ok {
-		memory.free(j.text, context.allocator)
-		profile_file_kick(f)
+		// If another update is waiting, use these bytes instead of reading them back from disk.
+		if f.prepare != nil && f.waiting { f.next = j.text } else { profile_text_free(f, j.text) }
+		if f.waiting { profile_file_kick(f) } else if f.saved != nil { f.saved(f.saved_user) }
 		return
 	}
 	// what failed is written again, unless a newer text came meanwhile; either way not before the delay
-	if f.waiting { memory.free(j.text, context.allocator) } else { f.next, f.remove, f.waiting = j.text, j.remove, true }
+	file_write_retain(f, j)
 	if f.closing || w.closing { profile_file_kick(f); return }
+	file_write_retry(f, retry)
+}
+
+@(private = "file")
+file_write_retry :: proc(f: ^Profile_File, retry: int) {
+	w := f.writer
+	if f.closing || w.closing || w.loop == nil || f.retry != base.NIL_HANDLE do return
 	f.retry = set_timer(w.loop, f64(retry), 0, proc(data: rawptr) {
 			f      := (^Profile_File)(data)
 			f.retry = base.NIL_HANDLE
@@ -373,7 +455,7 @@ profile_file_flush :: proc(f: ^Profile_File) {
 		blocking_settle(w.blocking)
 	}
 
-	profile_file_kick(f)
+	profile_file_kick(f, finish = true)
 }
 
 // Frees what the file holds, after profile_file_flush (no write out, no retry timer: this may run after the loop ended).
@@ -381,7 +463,9 @@ profile_file_destroy :: proc(f: ^Profile_File) {
 	if w := f.writer; w != nil && w.ready {
 		for g, i in collections.to_slice(&w.files) { if g == f { collections.unordered_remove(&w.files, i); break } }
 	}
+	if f.retry != base.NIL_HANDLE { clear_timer(f.writer.loop, f.retry) }
 	memory.free(f.path, context.allocator)
-	memory.free(f.next, context.allocator)
+	profile_text_free(f, f.next)
+	if f.updates != nil { f.release(f.updates) }
 	f^ = {}
 }

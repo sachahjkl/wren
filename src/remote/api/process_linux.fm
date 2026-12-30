@@ -1,52 +1,26 @@
 #+build linux
 #module api
 
-// The processes of session.odin on Linux: a child of ours (posix_spawn, waitpid) or, for `stop`, a pid told again by
-// /proc/<pid>/stat's start time and /proc/<pid>/exe. A child is reaped by the wait that sees it end (its pid is not given
-// to another process before that); a process that is not our child is watched through /proc and signalled.
-
+// An owned child keeps a Formula process handle. A reopened PID is observed through /proc.
 #import "std:os"
 #import "std:text/strconv"
 #import "std:strings"
-fmt :: #import "std:format"
 #import "std:sys/posix"
+#import "std:sys/linux"
 #import "base:intrinsics"
 time :: #import "std:temporal"
 #import "wb:base"
-#import "std:collections"
-#import "std:memory"
 #import "std:threads"
 
 Process :: struct {
-	pid:      posix.pid_t,
-	child:    bool, // ours: waitpid reaps it
-	ended:    bool,
-	status:   i32,
-	out, err: Maybe(posix.FD), // the read ends of the pipes it writes to, those it was given (Start_Options)
+	pid:   posix.pid_t,
+	child: os.Process,
+	observed_ended: bool,
+	stdout, stderr: os.File,
 }
 
-// What a pipe of Output holds before the program writing to it waits (a program that writes more waits for process_output), as on Windows.
+// Keep the Linux pipe capacity used by the control commands.
 OUTPUT_PIPE_BYTES :: 1 << 20
-// Linux's fcntl that sets a pipe's size (F_SETPIPE_SZ; core:sys/posix has not got it).
-@(private = "file") FCNTL_SETPIPE_SZ :: i32(1031)
-@(private = "file") NULL_DEVICE :: "/dev/null"
-@(private = "file") OUTPUT_FILE_MODE :: posix.mode_t {.IRUSR, .IWUSR}
-// What process_output reads at a time.
-@(private = "file") OUTPUT_CHUNK_BYTES :: 64 << 10
-
-// posix_spawn's list of what to do in the child (core:sys/posix has the call, not these): an opaque block, 80 bytes in glibc.
-@(private = "file") Spawn_Actions :: [128]u8
-
-libc :: #foreign "system:c"
-
-@(private = "file", default_calling_convention = "c")
-#foreign libc {
-	posix_spawn_file_actions_init :: proc "c" (actions: ^Spawn_Actions) -> posix.Errno ---
-	posix_spawn_file_actions_destroy :: proc "c" (actions: ^Spawn_Actions) -> posix.Errno ---
-	posix_spawn_file_actions_adddup2 :: proc "c" (actions: ^Spawn_Actions, fd, to: posix.FD) -> posix.Errno ---
-	posix_spawn_file_actions_addchdir_np :: proc "c" (actions: ^Spawn_Actions, path: cstring) -> posix.Errno --- // glibc 2.29
-	posix_spawn :: proc "c" (pid: ^posix.pid_t, path: cstring, actions: ^Spawn_Actions, attr: rawptr, argv: [^]cstring, envp: [^]cstring) -> posix.Errno ---
-}
 
 this_pid :: proc() -> int { return int(posix.getpid()) }
 
@@ -105,110 +79,34 @@ wait_process_exit :: proc(pid: int, ms: int) -> (code: int, ended: bool) {
 // (Windows only for now: gdb -p does it here.)
 process_stacks :: proc(_: int, _: string = "") -> (text: string, ok: bool) { return "reading another process's stacks is not written for this system", false }
 
-// Starts `args` (args[0] the program, a path) with this process's environment and `o.env` over it, in `o.cwd`, its outputs
-// where `o` says (as on Windows: an output left out of a redirected start goes nowhere). err "": started.
-process_start :: proc(args: []string, o: Start_Options = Start_Options {}) -> (p: Process, pid: int, err: string) {
-	argv := (memory.make_slice(cstring, len(args) + 1, context.temp_allocator) or_else nil)
-
-	for a, i in args { argv[i] = (strings.clone_to_cstring(a, context.temp_allocator) or_else nil) }
-
-	redirected := o.stdout != {} || o.stderr != {} || o.merged
-	actions: Spawn_Actions
-	posix_spawn_file_actions_init(&actions)
-	defer posix_spawn_file_actions_destroy(&actions)
-	if o.cwd != "" { posix_spawn_file_actions_addchdir_np(&actions, (strings.clone_to_cstring(o.cwd, context.temp_allocator) or_else nil)) }
-	// the ends the child writes to, closed here once it has them
-	given: [2]posix.FD = {-1, -1}
-	defer for fd in given { if fd >= 0 { posix.close(fd) } }
-	if redirected {
-		out_fd, out_read, ok := output_for_child(o.stdout)
-		if !ok { return {}, 0, "its output could not be made" }
-		given[0] = out_fd
-		if out_read >= 0 { p.out = out_read }
-		posix_spawn_file_actions_adddup2(&actions, out_fd, posix.STDOUT_FILENO)
-		if o.merged {
-			posix_spawn_file_actions_adddup2(&actions, out_fd, posix.STDERR_FILENO)
-		} else {
-			err_fd, err_read, ok2 := output_for_child(o.stderr)
-			if !ok2 { process_release(&p); return {}, 0, "its error output could not be made" }
-			given[1] = err_fd
-			if err_read >= 0 { p.err = err_read }
-			posix_spawn_file_actions_adddup2(&actions, err_fd, posix.STDERR_FILENO)
-		}
-	} else {
-		// left out: where a program with no console writes (Start_Options), as on Windows. Inherited, a started Wren kept
-		// the caller's outputs open for as long as it ran: `name=$(wren ctl start)` waited for it to end
-		null_fd := posix.open(cstring(NULL_DEVICE), {.RDWR, .CLOEXEC})
-		if null_fd < 0 { return {}, 0, "/dev/null could not be opened" }
-		given[0] = null_fd
-		posix_spawn_file_actions_adddup2(&actions, null_fd, posix.STDIN_FILENO)
-		posix_spawn_file_actions_adddup2(&actions, null_fd, posix.STDOUT_FILENO)
-		posix_spawn_file_actions_adddup2(&actions, null_fd, posix.STDERR_FILENO)
-	}
-	child: posix.pid_t
-	if e := posix_spawn(&child, argv[0], &actions, nil, raw_data(argv), environment_with(o.env)); e != .NONE {
-		process_release(&p)
-		return {}, 0, fmt.temp("posix_spawn failed (errno {})", i32(e))
-	}
-	p.pid, p.child = child, true
-	return p, int(child), ""
+@(contract = "blocking")
+process_start :: proc(args: []string, options: Start_Options = {}, kill_tree: bool = false,
+	admit: proc(rawptr) -> bool = nil, admission: rawptr = nil) -> (Process, int, string) {
+	child, stdout, stderr, failure := unix_child_start(args, options, kill_tree, admit, admission)
+	return {pid = posix.pid_t(child.pid), .child, .stdout, .stderr}, int(child.pid), failure
 }
 
-// The descriptor a child writes one of its outputs to (closed on exec here: the child gets it by dup2) and, for a pipe, the read end
-// this process keeps, which never blocks (process_output). Neither pipe nor file: /dev/null.
-@(private = "file")
-output_for_child :: proc(o: Output) -> (write, read: posix.FD, ok: bool) {
-	read = -1
-	if o.file != "" {
-		write = posix.open((strings.clone_to_cstring(o.file, context.temp_allocator) or_else nil), {.WRONLY, .CREAT, .TRUNC, .CLOEXEC}, OUTPUT_FILE_MODE)
-		return write, -1, write >= 0
+@(private)
+child_pipe :: proc() -> (writer, reader: os.File, err: os.Error) {
+	reader, writer, err = os.pipe()
+	if err != .None do return {}, {}, err
+	if linux.descriptor_fcntl(reader.descriptor, linux.F_SETFL, u64(linux.O_NONBLOCK)) < 0 {
+		_ = os.close(reader)
+		_ = os.close(writer)
+		return {}, {}, .IO_Error
 	}
-	if !o.pipe {
-		write = posix.open(cstring(NULL_DEVICE), {.WRONLY, .CLOEXEC})
-		return write, -1, write >= 0
-	}
-	fds: [2]posix.FD
-	if posix.pipe(&fds) != 0 do return -1, -1, false
-
-	for fd in fds { posix.fcntl(fd, posix.F_SETFD, int(i32(posix.FD_CLOEXEC))) }
-
-	posix.fcntl(fds[0], posix.F_SETFL, int(i32(posix.O_NONBLOCK)))
-	_ = intrinsics.syscall(uintptr(72), uintptr(fds[1]), uintptr(FCNTL_SETPIPE_SZ), uintptr(OUTPUT_PIPE_BYTES)) // (as on Windows: what a program writes before it waits for process_output)
-	return fds[1], fds[0], true
+	// The kernel can decline a larger pipe. The reader also supports the default capacity.
+	_ = linux.descriptor_fcntl(writer.descriptor, linux.F_SETPIPE_SZ, OUTPUT_PIPE_BYTES)
+	return writer, reader
 }
 
-@(private = "file")
-live_environ :: proc() -> [^]cstring {
-	if posix.environ != nil do return posix.environ
-	if ep := (^[^]cstring)(posix.dlsym(nil, "environ")); ep != nil && ep^ != nil {
-		posix.environ = ep^
-		return ep^
-	}
-	return nil
-}
-
-// This process's environment with `over` ("NAME=value" sets it, "NAME=" leaves it out), nil-terminated.
-@(private = "file")
-environment_with :: proc(over: []string) -> [^]cstring {
-	env := live_environ()
-	if len(over) == 0 do return env
-	name_of :: proc(entry: string) -> string { k := strings.index_byte(entry, '='); return k < 0 ?entry: entry[:k] }
-	out := collections.array_make(cstring, 0, context.temp_allocator)
-	if env != nil {
-		for i := 0; env[i] != nil; i += 1 {
-			entry    := string(env[i])
-			replaced := false
-
-			for e in over { if name_of(e) == name_of(entry) { replaced = true; break } }
-
-			if !replaced { _ = collections.array_append(&out, env[i]) }
-		}
-	}
-
-	for e in over { if !strings.has_suffix(e, "=") { _ = collections.array_append(&out, (strings.clone_to_cstring(e, context.temp_allocator) or_else nil)) } }
-
-	_ = collections.array_append(&out, nil)
-	return out.data
+@(private)
+queued_process_output :: proc(reader: os.File) -> int {
+	// Linux asm-generic/ioctls.h: FIONREAD returns the number of bytes queued.
+	queued_bytes_request :: uintptr(0x541B)
+	available: i32
+	result := intrinsics.syscall(linux.SYS_IOCTL, uintptr(reader.descriptor), queued_bytes_request, uintptr(&available))
+	return int(available) if result >= 0 else 0
 }
 
 // Process `pid`, to wait for it and end it (false: it is gone).
@@ -217,73 +115,73 @@ process_open :: proc(pid: int) -> (Process, bool) {
 	return {pid = posix.pid_t(pid)}, true
 }
 
-@(private = "file")
-reap :: proc(p: ^Process, block: bool) -> bool {
-	if p.ended do return true
-	if !p.child { p.ended = gone(p.pid); return p.ended }
-	st: i32
-	r := posix.waitpid(p.pid, &st, block ? {}: {.NOHANG})
-	if r == p.pid { p.ended, p.status = true, st; return true }
-	if r < 0 && posix.errno() == .ECHILD { p.ended = true; return true }
-	return false
-}
+process_alive :: proc(p: ^Process) -> bool { return !process_wait(p, 0) }
 
-process_alive :: proc(p: ^Process) -> bool { return !reap(p, false) }
+process_ended :: proc(p: ^Process) -> bool { return process_wait(p, 0) }
 
 // True once it has ended (within `ms`).
 process_wait :: proc(p: ^Process, ms: int) -> bool {
-	deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(ms) * time.Millisecond)
-
-	for !reap(p, false) {
-		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 do return false
-		threads.sleep(5 * time.Millisecond)
+	if p.child.pid > 0 {
+		failure := unix_child_wait(&p.child, process_wait_duration(ms))
+		return failure == .None || failure == .Not_Found
 	}
-
-	return true
+	if p.observed_ended do return true
+	_, ended        := wait_process_exit(int(p.pid), ms)
+	p.observed_ended = ended
+	return ended
 }
 
-// Has it been ended?
-process_ended :: proc(p: ^Process) -> bool { return !process_alive(p) }
-
-// What the program wrote to its pipes since the last look, without waiting (the program may go on, and what it started may hold the pipes for ever).
 process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) -> (out, err: string) {
-	drain :: proc(pipe: Maybe(posix.FD), allocator: Allocator) -> string {
-		fd, open := pipe.?
-		if !open do return ""
-		b := strings.builder_make(0, allocator)
-		chunk: [OUTPUT_CHUNK_BYTES]u8
-
-		for {
-			n := posix.read(fd, &chunk[0], len(chunk))
-			if n <= 0 do break // nothing more now (EAGAIN), or the end
-			_, _ = strings.builder_write_bytes(&b, chunk[:n])
-		}
-
-		return strings.to_string(&b)
-	}
-	return drain(p.out, allocator), drain(p.err, allocator)
+	return drain_process_output(p.stdout, allocator), drain_process_output(p.stderr, allocator)
 }
 
 // The time it has spent on the processors (ms): not read here.
 process_cpu_ms :: proc(_: ^Process) -> f64 { return 0 }
 
-process_kill :: proc(p: ^Process) { if !p.ended && p.pid > 0 { posix.kill(p.pid, .SIGKILL) } }
-
-process_release :: proc(p: ^Process) {
-	if p.child && !p.ended { process_wait(p, 0) }
-	process_detach(p)
+process_kill :: proc(p: ^Process) {
+	if p.child.pid > 0 {
+		_ = unix_child_kill(&p.child)
+	} else if !p.observed_ended && p.pid > 0 {
+		_ = posix.kill(p.pid, .SIGKILL)
+	}
 }
 
-// Lets the process go on alone (a session `wren ctl stop` ends later): when this one exits, init adopts and reaps it.
-// (closes the read ends of its pipes: what it writes after goes nowhere)
-process_detach :: proc(p: ^Process) {
-	if fd, open := p.out.?; open { posix.close(fd) }
-	if fd, open := p.err.?; open { posix.close(fd) }
+process_tree_kill :: proc(p: ^Process) -> (failure: os.Error, identity_lost: bool) {
+	failure = unix_child_kill(&p.child)
+	return failure, p.child.closed
+}
+
+process_tree_collect :: proc(p: ^Process, timeout: time.Duration) -> (os.Error, bool) {
+	return unix_tree_collect(&p.child, timeout)
+}
+
+// Formula's Linux close on an individual child does not reap it. Transfer an exclusive copy to a waiter.
+@(private)
+unix_tree_handoff :: proc(child: os.Process) -> os.Error {
+	collect :: proc(child: os.Process) {
+		leader := child
+		_, _    = os.process_wait(&leader, os.TIMEOUT_INFINITE)
+	}
+	worker := threads.create_and_start_with_poly_data(child, collect, self_cleanup = true, name = "wren child reaper")
+	return .None if worker != nil else .IO_Error
+}
+
+process_close_streams :: proc(p: ^Process) {
+	_ = os.close(p.stdout)
+	_ = os.close(p.stderr)
+	p.stdout, p.stderr = {}, {}
+}
+
+process_close :: proc(p: ^Process) -> os.Error {
+	failure := unix_child_close(&p.child)
+	process_close_streams(p)
 	p^ = {}
+	return failure
 }
 
-// The exit code of a process that has ended (process_wait said so): that of a child of ours; -1 when a signal ended it, or it is not our child.
-process_exit_code :: proc(p: ^Process) -> int {
-	if !p.child || !p.ended || (p.status & 0x7F) != 0 do return -1
-	return int((p.status >> 8) & 0xFF)
-}
+process_release :: proc(p: ^Process) { _ = process_close(p) }
+
+// Lets the session continue on its own: init adopts it when this process exits.
+process_detach :: proc(p: ^Process) { process_release(p) }
+
+process_exit_code :: proc(p: ^Process) -> int { return unix_child_exit_code(&p.child) }

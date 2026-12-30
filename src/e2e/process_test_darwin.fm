@@ -1,0 +1,60 @@
+#+build darwin
+#module e2e
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:testing"
+#import "wb:remote/api"
+
+@(test)
+darwin_child_diagnostics_keep_stderr_and_observed_exit :: proc(t: ^testing.T) {
+	root, root_error := os.make_directory_temp("", "wren-e2e-child-*", context.temp_allocator)
+	if !testing.expect_value(t, root_error, os.Error.None) do return
+	defer _ = os.remove(root)
+
+	explicit_options := []api.Start_Options {{stderr = {pipe = true}}, {stderr = {file = "caller.log"}}, {merged = true}}
+
+	for explicit in explicit_options {
+		start := explicit
+		directory, error := prepare_darwin_child_log(&start, root, "explicit", context.temp_allocator)
+		testing.expect_value(t, error, os.Error.None)
+		testing.expect_value(t, directory, "")
+		testing.expect(t, start.stderr == explicit.stderr && start.merged == explicit.merged)
+	}
+
+	start: api.Start_Options
+	directory, prepare_error := prepare_darwin_child_log(&start, root, "fixture", context.temp_allocator)
+	if !testing.expect_value(t, prepare_error, os.Error.None) do return
+	defer remove_darwin_child_log(directory)
+	stderr_path := start.stderr.file
+
+	// A shell can exit normally with the same code as a trapped browser.
+	child_status :: 133
+	command :: "printf stdout; printf 'child stderr\n' >&2; exit \"$1\""
+	process, pid, start_error := api.process_start({"/bin/sh", "-c", command, "sh", fmt.temp("{}", child_status)}, start)
+	if !testing.expect_value(t, start_error, "") do return
+	child := api.Launched {.process, .pid}
+	defer api.process_release(&child.process)
+	testing.expect(t, pid > 0)
+	write_darwin_child_log_number(directory, "pid", pid)
+
+	pid_path := fmt.temp("{}/pid", directory)
+	pid_text, pid_error := os.read_entire_file(pid_path, context.temp_allocator)
+	testing.expect_value(t, pid_error, os.Error.None)
+	testing.expect_value(t, string(pid_text), fmt.temp("{}\n", pid))
+	exit_code_path := fmt.temp("{}/exit-code", directory)
+	testing.expect(t, !os.exists(exit_code_path), "the PID is available before the runner records an exit")
+
+	code := observe_darwin_child_exit(&child)
+	testing.expect_value(t, code, child_status)
+	write_darwin_child_log_number(directory, "exit-code", code)
+	exit_text, exit_error := os.read_entire_file(exit_code_path, context.temp_allocator)
+	testing.expect_value(t, exit_error, os.Error.None)
+	testing.expect_value(t, string(exit_text), fmt.temp("{}\n", child_status))
+	stderr_text, stderr_error := os.read_entire_file(stderr_path, context.temp_allocator)
+	testing.expect_value(t, stderr_error, os.Error.None)
+	testing.expect_value(t, string(stderr_text), "child stderr\n")
+
+	remove_darwin_child_log(directory)
+	testing.expect(t, !os.exists(directory), "a passing scenario removes all its child diagnostics")
+}

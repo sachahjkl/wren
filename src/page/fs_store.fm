@@ -517,14 +517,17 @@ fs_same :: proc(root_a: u64, path_a: string, root_b: u64, path_b: string) -> boo
 // Quota
 
 @(private)
-fs_dir_bytes :: proc(dir: string) -> i64 {
+fs_dir_bytes :: proc(dir: string, files_listed: ^bool = nil) -> i64 {
 	total: i64
 	entries, e := os.read_directory(dir, context.temp_allocator)
-	if e != .None do return 0
+	if e != .None {
+		if e != .Not_Found && files_listed != nil { files_listed^ = false }
+		return 0
+	}
 
 	for x in entries {
 		if x.type == .Symlink do continue
-		if x.type == .Directory { total += fs_dir_bytes((strings.concatenate([]string { dir, "/", x.name }, context.temp_allocator) or_else "")) } else { total += x.size }
+		if x.type == .Directory { total += fs_dir_bytes((strings.concatenate([]string { dir, "/", x.name }, context.temp_allocator) or_else ""), files_listed) } else { total += x.size }
 	}
 
 	return total

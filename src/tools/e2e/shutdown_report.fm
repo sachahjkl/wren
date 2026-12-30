@@ -19,8 +19,6 @@ crash :: #import "trame:crash"
 @(private = "file") HANG_THREAD :: "test-hanging-thread"
 // Give the child time to enter thread_join before the deadline, even on a loaded runner.
 @(private = "file") HANG_MS :: 500
-// Let the parent enforce its deadline first if the watchdog fails.
-@(private = "file") HANG_LIMIT :: 2 * e2e.DEFAULT_DEADLINE
 
 @(private = "file")
 teardown_that_hangs :: proc(folder: string) {
@@ -29,8 +27,9 @@ teardown_that_hangs :: proc(folder: string) {
 	crash.begin_session()
 	host.shutdown_begin(fmt.temp("{}/shutdown.log", folder), warn_ms = HANG_MS, force_ms = HANG_MS)
 	host.shutdown_step(HANG_STEP)
+	// The parent bounds this deliberate deadlock with e2e.run's process deadline.
 	host.thread_join(host.thread_start(proc(data: rawptr) {
-				_ = sync.sema_wait_with_timeout((^sync.Sema)(data), HANG_LIMIT)
+				sync.sema_wait((^sync.Sema)(data))
 			}, &never, name = HANG_THREAD))
 }
 
@@ -40,10 +39,15 @@ a_teardown_that_hangs_says_where_on_its_standard_error :: proc(t: ^testing.T) {
 		teardown_that_hangs(folder)
 		return
 	}
+	if !testing.expect(t, t.name != "", "the child needs the name of this scenario") do return
 	program, err := os.executable_path(context.temp_allocator)
-	testing.expect(t, err == .None)
+	if !testing.expect(t, err == .None, "find the scenario runner") do return
 	folder := e2e.temp_folder(t)
-	r      := e2e.run(t, {program, "-tests:a_teardown_that_hangs_says_where_on_its_standard_error"}, {env = {fmt.temp("{}={}", HANG_FOLDER_VAR, folder)}})
+	// Wren selects by argument. Formula's unit test runner selects by environment.
+	r := e2e.run(t, {program, fmt.temp("-tests:{}", t.name)}, {env = {
+				fmt.temp("{}={}", testing.TEST_FILTER_VARIABLE, t.name),
+				fmt.temp("{}={}", HANG_FOLDER_VAR, folder),
+			}})
 
 	for said in ([]string { HANG_STEP, HANG_THREAD, "ending the process", "teardown_that_hangs", "thread_join" }) {
 		testing.expectf(t, strings.contains(r.err, said), "it says {:q}: {}", said, r.err)

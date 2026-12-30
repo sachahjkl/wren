@@ -178,8 +178,7 @@ downloads_apply_counted :: proc(app: ^App) {
 
 // Refreshes page_settings, syncs any user stylesheet off the UI thread, and restyles every live tab.
 page_settings_apply :: proc(app: ^App) {
-	page.settings_destroy(&app.page_settings)
-	app.page_settings = page.settings_from_prefs(&app.prefs)
+	page.settings_replace(&app.page_settings, page.settings_from_prefs(&app.prefs))
 	user_stylesheet_sync(app)
 
 	for tab in tabs_all(app) { if tab.page != nil { page.configure_styles(tab.page) } }

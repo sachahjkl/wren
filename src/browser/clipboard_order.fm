@@ -1,0 +1,215 @@
+#module browser
+
+#import "std:collections"
+#import "trame:platform"
+#import "trame:ui"
+#import "wb:host"
+
+// Reserve as many additional turns for fields as the browser can hold for pages.
+@(private = "file") CLIPBOARD_ORDER_LIMIT :: 2 * CLIPBOARD_PENDING_LIMIT
+
+Clipboard_Order_Entry :: struct {
+	ticket: u64,
+	window: ^platform.Window,
+	write:  u64,
+	editor, released, reading, acknowledged: bool,
+}
+
+Clipboard_Order_State :: struct {
+	entries:  [CLIPBOARD_ORDER_LIMIT]Clipboard_Order_Entry,
+	sequence: u64,
+}
+
+@(private = "file")
+clipboard_order_entry :: proc(app: ^App, ticket: u64) -> ^Clipboard_Order_Entry {
+	if ticket == 0 do return nil
+
+	for &entry in app.clipboard_order.entries { if entry.ticket == ticket do return &entry }
+
+	return nil
+}
+
+clipboard_order_reserve :: proc(app: ^App, window: ^platform.Window, editor: bool = false) -> u64 {
+	if app.shutting_down || app.quitting || app.clipboard_workers.stopping || window == nil || platform.is_closed(window) do return 0
+	order := &app.clipboard_order
+
+	for &entry in order.entries {
+		if entry.ticket != 0 do continue
+		order.sequence += 1
+		entry = {ticket = order.sequence, .window, .editor}
+		return entry.ticket
+	}
+
+	return 0
+}
+
+@(private = "file")
+clipboard_order_head :: proc(app: ^App, read: bool = false) -> ^Clipboard_Order_Entry {
+	head: ^Clipboard_Order_Entry
+
+	for &entry in app.clipboard_order.entries {
+		if entry.ticket == 0 || (read && entry.reading) do continue
+		if head == nil || entry.ticket < head.ticket { head = &entry }
+	}
+
+	return head
+}
+
+clipboard_order_ready :: proc(app: ^App, ticket: u64, read: bool = false) -> bool {
+	head := clipboard_order_head(app, read)
+	return head != nil && head.ticket == ticket
+}
+
+clipboard_order_owns :: proc(app: ^App, window: ^platform.Window, ticket: u64) -> bool {
+	entry := clipboard_order_entry(app, ticket)
+	return entry != nil && !entry.editor && entry.window == window
+}
+
+clipboard_order_reading :: proc(app: ^App, ticket: u64) {
+	if entry := clipboard_order_entry(app, ticket); entry != nil { entry.reading = true }
+}
+
+@(private = "file")
+clipboard_order_changed :: proc(app: ^App, entry: ^Clipboard_Order_Entry) {
+	was_head    := clipboard_order_ready(app, entry.ticket)
+	was_reading := entry.reading
+	entry^       = {}
+	if app.shutting_down || app.clipboard_workers.stopping || (!was_head && !was_reading) do return
+	if next := clipboard_order_head(app); next != nil {
+		if next.editor { clipboard_order_wake(app, next.window) } else { clipboard_order_schedule(app) }
+	}
+}
+
+clipboard_order_release :: proc(app: ^App, ticket: u64) {
+	entry := clipboard_order_entry(app, ticket)
+	if entry == nil do return
+	if entry.write != 0 && !entry.acknowledged { entry.released = true; return }
+	clipboard_order_changed(app, entry)
+}
+
+// Trame can call Release after detachment. Match the original ticket without resolving its former owner.
+clipboard_order_editor :: proc(window: ^platform.Window, phase: ui.Clipboard_Phase, ticket: u64) -> u64 {
+	app := the_app
+	if app == nil do return 0
+	switch phase {
+	case .Reserve:
+		if clipboard_order_editor_open(app, window) { return clipboard_order_reserve(app, window, editor = true) }
+	case .Ready:
+		if app.shutting_down || app.quitting || app.clipboard_workers.stopping do return 0
+		head := clipboard_order_head(app)
+		if head != nil && head.editor && head.ticket == ticket && head.window == window do return ticket
+	case .Release:
+		if entry := clipboard_order_entry(app, ticket); entry != nil && entry.editor && entry.window == window {
+			clipboard_order_release(app, ticket)
+		}
+	}
+	return 0
+}
+
+@(private = "file")
+clipboard_order_editor_open :: proc(app: ^App, window: ^platform.Window) -> bool {
+	for owner in collections.to_slice(&app.windows) {
+		if owner.win == window do return clipboard_window_open(owner)
+	}
+
+	for view in collections.to_slice(&app.view_windows) {
+		if view.win == window do return !view.closing && clipboard_window_open(window_by_id(app, view.owner))
+	}
+
+	return false
+}
+
+clipboard_order_write :: proc(window: ^platform.Window, write: ^platform.Clipboard_Write) -> u64 {
+	app := the_app
+	if app == nil || app.shutting_down || app.quitting || app.clipboard_workers.stopping do return 0
+	head := clipboard_order_head(app)
+	if head == nil || !head.editor || head.window != window || head.released || head.write != 0 || !clipboard_order_editor_open(app, window) do return 0
+	head.write = platform.clipboard_write_submit(window, write)
+	return head.write
+}
+
+// Acknowledgement does not consume Trame's event. A closed State can no longer consume it, but the
+// native write must still finish before another window submits a write or starts a read.
+clipboard_order_acknowledge :: proc(app: ^App, window: ^platform.Window, events: []platform.Event) -> (ack: platform.Event) {
+	head := clipboard_order_head(app)
+	if head == nil || head.window != window || head.write == 0 do return
+
+	for event in events {
+		if event.kind != .Clipboard_Data || !event.clipboard.write || event.clipboard.event_owner != window ||
+		event.clipboard.id != head.write do continue
+		head.acknowledged = true
+		if head.released { clipboard_order_changed(app, head) }
+		return event
+	}
+
+	return
+}
+
+clipboard_order_forget :: proc(app: ^App, window: ^platform.Window) {
+	for &entry in app.clipboard_order.entries {
+		if entry.ticket == 0 || entry.window != window do continue
+		clipboard_order_changed(app, &entry)
+	}
+}
+
+@(private = "file")
+clipboard_order_wake :: proc(app: ^App, window: ^platform.Window) {
+	for owner in collections.to_slice(&app.windows) {
+		if owner.win != window do continue
+		if clipboard_window_open(owner) {
+			window_invalidate(owner, .Input)
+			platform.wake(owner.win)
+		}
+		return
+	}
+
+	for view in collections.to_slice(&app.view_windows) {
+		if view.win != window do continue
+		if !view.closing && !platform.is_closed(view.win) {
+			view.busy = true
+			platform.wake(view.win)
+		}
+		return
+	}
+}
+
+clipboard_order_native_write :: proc(app: ^App, window: ^platform.Window) -> bool {
+	head := clipboard_order_head(app)
+	return head != nil && head.window == window && head.write != 0
+}
+
+clipboard_order_editor_read_ticket :: proc(app: ^App, window: ^platform.Window) -> u64 {
+	head := clipboard_order_head(app)
+	return head != nil && head.editor && head.window == window && head.write == 0 ?head.ticket: 0
+}
+
+clipboard_order_tick :: proc(state: ^ui.State, window: ^platform.Window, closing: bool, wait: int) -> int {
+	if state == nil || window == nil do return wait
+	if closing || platform.is_closed(window) { ui.clipboard_cancel(state); return wait }
+	next := ui.clipboard_tick(state)
+	return next > 0 && (wait <= 0 || next < wait) ?next: wait
+}
+
+clipboard_order_tick_views :: proc(app: ^App, wait: int) -> int {
+	wait := wait
+
+	for view in collections.to_slice(&app.view_windows) {
+		owner := window_by_id(app, view.owner)
+		wait   = clipboard_order_tick(&view.state, view.win, view.closing || !clipboard_window_open(owner), wait)
+	}
+
+	return wait
+}
+
+// Release also runs during a build. A continuation separates it from page callbacks and coalesces wakes.
+@(private = "file")
+clipboard_order_schedule :: proc(app: ^App) {
+	workers := &app.clipboard_workers
+	if workers.advancing || workers.resume_pending do return
+	workers.resume_pending = true
+	host.next_turn(&app.loop, &workers.resume, proc(data: rawptr) {
+			app := (^App)(data)
+			app.clipboard_workers.resume_pending = false
+			clipboard_advance(app)
+		}, app)
+}

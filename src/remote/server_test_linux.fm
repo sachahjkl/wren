@@ -23,7 +23,7 @@ NO_CLIENT :: i32(-1)
 @(private)
 open_client :: proc(name: string) -> Test_Client {
 	for _ in 0..<100 {
-		if s := unix_connect(pipe_path(name)); s >= 0 { return s }
+		if s := connect_local_socket(pipe_path(name)); s >= 0 { return s }
 		threads.sleep(5 * time.Millisecond)
 	}
 

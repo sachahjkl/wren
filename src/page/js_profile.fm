@@ -13,6 +13,7 @@
 // functions with timers).
 
 fmt :: #import "std:format"
+#import "std:log"
 #import "std:os"
 #import "std:slice"
 #import "std:text/strconv"
@@ -158,18 +159,45 @@ js_image_from_env :: proc() {
 @(private = "file")
 js_code_env_once: sync.Once
 
-// WREN_JS_CODE=<file>: other machine code for the engine's image in place of the program's (jsengine precompile): an A/B of CPU features with one browser. Never
-// in a release: an address in the environment is not where machine code comes from.
+@(private = "file")
+js_code_override: []byte
+
+// WREN_JS_CODE=<file> compares precompiled engine code in development builds.
+// Call before the first realm, outside the interface loop.
 js_code_from_env :: proc() {
 	#if #config(WREN_CHANNEL, "dev") != "release" {
 		sync.once_do(&js_code_env_once, proc() {
 				path := os.get_env("WREN_JS_CODE", context.temp_allocator)
 				if path == "" do return
-				data, err := os.read_entire_file(path, base.process_allocator())
-				if err != .None { _ = os.write_standard_error(fmt.temp("WREN_JS_CODE: cannot read {}\n", path)); return }
-				wasm.shipped_set(data)
+				if !host.thread_call(proc(input: rawptr) {
+						path        := (^string)(input)^
+						code, error := os.read_entire_file(path, base.process_allocator())
+						if error != .None {
+							_ = os.write_standard_error(fmt.temp("WREN_JS_CODE: cannot read {}\n", path))
+							return
+						}
+						js_code_override = code
+						wasm.shipped_set(code)
+					}, &path, "wren-js-code-load") {
+					log.error("WREN_JS_CODE: cannot start the code loader")
+				}
 			})
 	}
+}
+
+// Runtime teardown must stop all borrowers before the override can be released.
+@(private)
+js_code_release :: proc() {
+	if js_code_override != nil {
+		wasm.shipped_set(nil)
+		if !host.thread_call(proc(input: rawptr) {
+				memory.free((^[]byte)(input)^, base.process_allocator())
+			}, &js_code_override, "wren-js-code-release") {
+			panic("WREN_JS_CODE: cannot start the code release worker")
+		}
+		js_code_override = nil
+	}
+	js_code_env_once = {}
 }
 
 // WREN_JS_PROFILE_TIME, a realm that has started: its epoch ticks ask for samples.

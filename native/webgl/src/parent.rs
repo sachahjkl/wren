@@ -226,11 +226,55 @@ struct GpuState {
     ahead_off: bool,
 }
 
+/// The status collected during idle shutdown. A zero start number means no sample.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub(crate) struct IdleExit {
+    pub start: u64,
+    pub pid: u32,
+    pub status: u32,
+}
+
+struct IdleExitSample {
+    writers: Mutex<()>,
+    start: AtomicU64,
+    pid_and_status: AtomicU64,
+}
+
+impl IdleExitSample {
+    const fn new() -> Self {
+        Self { writers: Mutex::new(()), start: AtomicU64::new(0), pid_and_status: AtomicU64::new(0) }
+    }
+
+    fn publish(&self, exit: IdleExit) {
+        let _writer = lock(&self.writers);
+        // A newer child can finish while this one is still retiring.
+        if exit.start <= self.start.load(Ordering::SeqCst) {
+            return;
+        }
+        self.start.store(0, Ordering::SeqCst);
+        let pid_and_status = (u64::from(exit.pid) << u32::BITS) | u64::from(exit.status);
+        self.pid_and_status.store(pid_and_status, Ordering::SeqCst);
+        self.start.store(exit.start, Ordering::SeqCst);
+    }
+
+    fn read(&self) -> IdleExit {
+        let start = self.start.load(Ordering::SeqCst);
+        let pid_and_status = self.pid_and_status.load(Ordering::SeqCst);
+        // Only a stable, nonzero start identifies the PID and status as one sample.
+        if start == 0 || start != self.start.load(Ordering::SeqCst) {
+            return IdleExit::default();
+        }
+        IdleExit { start, pid: (pid_and_status >> u32::BITS) as u32, status: pid_and_status as u32 }
+    }
+}
+
 /// The process of a browser: one, started by the first context. (Tests make their own to kill.)
 pub struct Gpu {
     state: Mutex<GpuState>,
     limits: Mutex<Option<Limits>>,
     hooks: AtomicBool,
+    idle_exit: IdleExitSample,
 }
 
 impl Gpu {
@@ -239,6 +283,7 @@ impl Gpu {
             state: Mutex::new(GpuState { current: None, deaths: VecDeque::new(), starts: 0, contexts: 0, ahead_off: false }),
             limits: Mutex::new(None),
             hooks: AtomicBool::new(false),
+            idle_exit: IdleExitSample::new(),
         }
     }
 
@@ -264,6 +309,10 @@ impl Gpu {
 
     pub fn starts(&self) -> u64 {
         lock(&self.state).starts
+    }
+
+    pub(crate) fn idle_exit(&self) -> IdleExit {
+        self.idle_exit.read()
     }
 
     /// The living process, or a new one when the limit on restarts allows it; `entry` is in its table before anyone can see it idle.
@@ -379,13 +428,16 @@ impl Gpu {
         if st.contexts == 0 {
             st.ahead_off = true;
         }
+        let start = st.starts;
         st.current = None;
         drop(st);
         p.end_said_set(End::Asked);
         p.dead.store(true, Ordering::SeqCst);
         let deadline = Instant::now() + Duration::from_millis(END_WAIT_MS.into());
-        if p.send(ToChild::Exit, 0, 0, &[], Some(deadline)).is_ok() {
-            let _ = p.child.wait_end(END_WAIT_MS);
+        if p.send(ToChild::Exit, 0, 0, &[], Some(deadline)).is_ok() && p.child.wait_end(END_WAIT_MS) {
+            if let Some(status) = p.child.exit_code() {
+                self.idle_exit.publish(IdleExit { start, pid: p.pid(), status });
+            }
         }
     }
 }
@@ -1389,14 +1441,19 @@ pub fn test_hook(h: &Handle, kind: u32) -> bool {
 mod tests {
     use super::*;
 
-    fn start_without_contexts() -> (&'static Gpu, Arc<Proc>) {
-        let gpu: &'static Gpu = Box::leak(Box::new(Gpu::new()));
-        gpu.enable_hooks();
+    fn start_idle_child(gpu: &'static Gpu) -> Arc<Proc> {
         let mut limits = gpu.limits();
         limits.idle_exit = Duration::ZERO;
         *lock(&gpu.limits) = Some(limits);
         let (state, process) = gpu.start(lock(&gpu.state), Duration::from_millis(TEST_EXIT_WAIT_MS.into())).unwrap();
         drop(state);
+        process
+    }
+
+    fn start_without_contexts() -> (&'static Gpu, Arc<Proc>) {
+        let gpu: &'static Gpu = Box::leak(Box::new(Gpu::new()));
+        gpu.enable_hooks();
+        let process = start_idle_child(gpu);
         (gpu, process)
     }
 
@@ -1406,11 +1463,45 @@ mod tests {
         *lock(&gpu.limits) = Some(limits);
     }
 
+    fn wait_for<T>(what: &str, mut sample: impl FnMut() -> Option<T>) -> T {
+        let deadline = Instant::now() + Duration::from_millis(TEST_EXIT_WAIT_MS.into());
+        loop {
+            if let Some(value) = sample() {
+                return value;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(!remaining.is_zero(), "timed out waiting for {what}");
+            std::thread::park_timeout(remaining.min(WATCH_TICK));
+        }
+    }
+
     #[test]
     fn idle_exit_collects_status_zero() {
         let (gpu, process) = start_without_contexts();
         enable_idle_exit(gpu);
+        let exit = wait_for("the idle exit collection", || {
+            let exit = gpu.idle_exit();
+            (exit.start != 0).then_some(exit)
+        });
+        assert!(gpu.current().is_none());
+        assert_eq!(exit, IdleExit { start: 1, pid: process.pid(), status: crate::child::EXIT_NORMAL });
         process.test_wait_for_clean_idle_exit().unwrap();
+
+        let next = start_idle_child(gpu);
+        assert_eq!(gpu.idle_exit(), exit);
+        assert_eq!(gpu.starts(), 2);
+        assert!(!Arc::ptr_eq(&process, &next));
+        enable_idle_exit(gpu);
+        let next_exit = wait_for("the second idle exit collection", || {
+            let sample = gpu.idle_exit();
+            (sample.start == 2).then_some(sample)
+        });
+        assert_eq!(next_exit, IdleExit { start: 2, pid: next.pid(), status: crate::child::EXIT_NORMAL });
+        next.test_wait_for_clean_idle_exit().unwrap();
+
+        // Set the publication order directly so the scheduler cannot decide which writer wins.
+        gpu.idle_exit.publish(exit);
+        assert_eq!(gpu.idle_exit(), next_exit);
     }
 
     #[test]
@@ -1418,10 +1509,21 @@ mod tests {
         let (gpu, process) = start_without_contexts();
         let deadline = Instant::now() + Duration::from_millis(TEST_EXIT_WAIT_MS.into());
         process.send(ToChild::TestMisbehave, 0, ipc::test_kind::STALL_READER.into(), &[], Some(deadline)).unwrap();
+        // Keep Exit from reaching the child until the test observes that admission has closed.
+        let writer = lock(&process.tx);
         enable_idle_exit(gpu);
+        wait_for("the current GPU slot to clear", || gpu.current().is_none().then_some(()));
+        assert_eq!(process.child.exit_code(), None);
+        assert_eq!(gpu.idle_exit(), IdleExit::default());
+        drop(writer);
+
         assert!(process.test_wait_for_clean_idle_exit().is_err());
+        assert_eq!(gpu.idle_exit(), IdleExit::default());
         assert_eq!(process.end(), Some(End::Asked));
         let status = process.child.exit_code().expect("the stalled child was not reaped");
+        #[cfg(unix)]
+        assert!(libc::WIFSIGNALED(status as i32) && libc::WTERMSIG(status as i32) == libc::SIGKILL, "expected SIGKILL, got status {status:#x}");
+        #[cfg(windows)]
         assert_ne!(status, crate::child::EXIT_NORMAL);
     }
 }

@@ -1,0 +1,182 @@
+#module idb
+
+fmt :: #import "std:format"
+endian :: #import "std:bytes"
+#import "std:collections"
+#import "std:os"
+#import "std:testing"
+
+@(private)
+write_test_generation :: proc(path: string, version: u64) -> bool {
+	writer: Writer
+	defer writer_destroy(&writer)
+	op_encode(&writer, Op {kind = .Db_Version, db = "db", .version})
+	image  := collections.array_make(byte, 0, context.temp_allocator)
+	header := file_header()
+	if collections.append_slice(&image, header) != .None do return false
+	if !frame_payload(&image, collections.to_slice(&writer.data)) do return false
+	return replace_file(path, collections.to_slice(&image), false)
+}
+
+@(private)
+expect_test_generation :: proc(t: ^testing.T, dir, stem: string, generation: u32, version: u64) {
+	result := load_origin(dir, stem, context.allocator)
+	defer data_destroy(&result.data)
+	defer file_close(&result.jfile)
+	testing.expect(t, !result.failed && !result.alien && file_valid(result.jfile))
+	testing.expect_value(t, result.jgen, generation)
+	db := find_db(&result.data, "db")
+	if testing.expect(t, db != nil) { testing.expect_value(t, db.version, version) }
+}
+
+@(test)
+journal_ignores_directory_named_as_next_generation :: proc(t: ^testing.T) {
+	dir := temp_path("journal-directory")
+	if !testing.expect(t, os.make_directory(dir) == .None) do return
+	defer _ = os.remove(dir)
+	STEM :: "origin"
+	BASE_VERSION :: 1 // The database version committed before the directory appeared.
+	NEXT_GENERATION :: 1 // The directory occupies the first compaction destination.
+	base\ _path := fmt.temp("{}/{}.widb", dir, STEM)
+	new\  _path := fmt.temp("{}/{}~{}.widb", dir, STEM, NEXT_GENERATION)
+	if !testing.expect(t, write_test_generation(base_path, BASE_VERSION)) do return
+	defer _ = os.remove(base_path)
+	if !testing.expect(t, os.make_directory(new_path) == .None) do return
+	defer _ = os.remove(new_path)
+
+	expect_test_generation(t, dir, STEM, 0, BASE_VERSION)
+	testing.expect(t, file_exists(base_path))
+	info, status := os.lstat(new_path, context.temp_allocator)
+	testing.expect(t, status == .None && info.type == .Directory)
+}
+
+@(test)
+journal_preserves_foreign_generations :: proc(t: ^testing.T) {
+	dir := temp_path("journal-foreign")
+	if !testing.expect(t, os.make_directory(dir) == .None) do return
+	defer _ = os.remove(dir)
+	STEM :: "origin"
+	CURRENT_GENERATION :: 1 // Between two files that do not belong to IndexedDB.
+	CURRENT_VERSION :: 2 // The database version committed in the middle generation.
+	LATER_GENERATION :: 2 // The newer slot starts foreign, then uses an unsupported header.
+	current_path := fmt.temp("{}/{}~{}.widb", dir, STEM, CURRENT_GENERATION)
+	if !testing.expect(t, write_test_generation(current_path, CURRENT_VERSION)) do return
+	defer _ = os.remove(current_path)
+
+	foreign := transmute([]byte)("foreign profile file")
+	foreign_paths := []string {
+		fmt.temp("{}/{}.widb", dir, STEM),
+		fmt.temp("{}/{}.widx", dir, STEM),
+		fmt.temp("{}/{}~{}.widb", dir, STEM, LATER_GENERATION),
+		fmt.temp("{}/{}~{}.widx", dir, STEM, LATER_GENERATION),
+		fmt.temp("{}/{}~{}.widb.tmp", dir, STEM, LATER_GENERATION),
+	}
+	defer { for path in foreign_paths { _ = os.remove(path) } }
+
+	for path in foreign_paths {
+		if !testing.expect(t, os.write_entire_file(path, foreign) == .None) do return
+	}
+
+	expect_test_generation(t, dir, STEM, CURRENT_GENERATION, CURRENT_VERSION)
+
+	for path in foreign_paths {
+		bytes, status := os.read_entire_file(path, context.temp_allocator)
+		testing.expectf(t, status == .None && string(bytes) == string(foreign), "preserved {}", path)
+	}
+
+	// A later IndexedDB format needs the matching reader. Leave the older journal intact.
+	newer_path   := fmt.temp("{}/{}~{}.widb", dir, STEM, LATER_GENERATION)
+	newer_header := file_header()
+	endian.put_u32(newer_header[len(FILE_MAGIC):], FILE_FORMAT + 1, .Little)
+	if !testing.expect(t, os.write_entire_file(newer_path, newer_header) == .None) do return
+	result := load_origin(dir, STEM, context.allocator)
+	defer data_destroy(&result.data)
+	defer file_close(&result.jfile)
+	testing.expect(t, result.alien && !result.failed && !file_valid(result.jfile))
+	testing.expect(t, file_exists(current_path))
+}
+
+@(test)
+journal_reopens_compacted_generation_before_cleanup :: proc(t: ^testing.T) {
+	dir := temp_path("journal-compacted")
+	if !testing.expect(t, os.make_directory(dir) == .None) do return
+	defer _ = os.remove(dir)
+	STEM :: "origin"
+	BASE\    _VERSION :: 1 // The original database version identifies stale data.
+	COMPACTED_VERSION :: 2 // The compacted image has the newest database version.
+	COMPACTED_GENERATION :: 1 // Compaction published its first replacement.
+	base\ _path := fmt.temp("{}/{}.widb", dir, STEM)
+	new\  _path := fmt.temp("{}/{}~{}.widb", dir, STEM, COMPACTED_GENERATION)
+	if !testing.expect(t, write_test_generation(base_path, BASE_VERSION)) do return
+	defer _ = os.remove(base_path)
+	if !testing.expect(t, write_test_generation(new_path, COMPACTED_VERSION)) do return
+	defer _ = os.remove(new_path)
+
+	expect_test_generation(t, dir, STEM, COMPACTED_GENERATION, COMPACTED_VERSION)
+	testing.expect(t, !file_exists(base_path))
+	testing.expect(t, file_exists(new_path))
+}
+
+@(test)
+compaction_preserves_a_foreign_destination :: proc(t: ^testing.T) {
+	settings := settings_default()
+	// Any nonempty journal is eligible, so the fixture needs only a schema record.
+	settings.compact_min_bytes = 0
+	settings.compact_ratio     = 0
+	harness: Harness
+	harness_init(&harness, "journal-compaction-collision", settings = settings)
+	defer harness_destroy(&harness)
+	ORIGIN :: "http://a.test"
+	NEXT_GENERATION :: 1 // The first compaction tries to publish this generation.
+	BASE_VERSION :: 1 // The only committed version in the original journal.
+	stem := origin_stem(&harness.m, ORIGIN)
+	if !testing.expect(t, os.make_directory_all(fmt.temp("{}/idb", harness.dir)) == .None) do return
+	base_path := generation_name(stem, 0, ".widb", context.temp_allocator)
+	if !testing.expect(t, write_test_generation(base_path, BASE_VERSION)) do return
+	foreign_path := generation_name(stem, NEXT_GENERATION, ".widb", context.temp_allocator)
+	foreign      := transmute([]byte)("foreign profile file")
+	if !testing.expect(t, os.write_entire_file(foreign_path, foreign) == .None) do return
+	defer _ = os.remove(foreign_path)
+	client := new_client(&harness, ORIGIN)
+	defer client_destroy(client)
+
+	manager_compact(&harness.m, ORIGIN)
+	origin, found := collections.get(&harness.m.origins, ORIGIN)
+	if !testing.expect(t, found) do return
+	testing.expect(t, origin.compact_retry > 0)
+	testing.expect_value(t, origin.jgen, 0)
+	testing.expect(t, file_exists(base_path))
+	bytes, status := os.read_entire_file(foreign_path, context.temp_allocator)
+	testing.expect(t, status == .None && string(bytes) == string(foreign))
+}
+
+@(test)
+journal_recovers_from_short_creation_and_torn_tail :: proc(t: ^testing.T) {
+	dir := temp_path("journal-interrupted")
+	if !testing.expect(t, os.make_directory(dir) == .None) do return
+	defer _ = os.remove(dir)
+	STEM :: "origin"
+	BASE_VERSION :: 1 // The committed database version precedes the torn tail.
+	path := fmt.temp("{}/{}.widb", dir, STEM)
+	defer _ = os.remove(path)
+	// A crash can leave only the first byte of the file header.
+	incomplete := []byte {FILE_MAGIC[0]}
+	if !testing.expect(t, os.write_entire_file(path, incomplete) == .None) do return
+	{
+		result := load_origin(dir, STEM, context.allocator)
+		defer data_destroy(&result.data)
+		defer file_close(&result.jfile)
+		testing.expect(t, !result.failed && !result.alien && file_valid(result.jfile))
+		testing.expect_value(t, result.good_len, 0)
+	}
+
+	if !testing.expect(t, write_test_generation(path, BASE_VERSION)) do return
+	info, status := os.lstat(path, context.temp_allocator)
+	if !testing.expect(t, status == .None) do return
+	// A single byte of the next frame is shorter than its length and checksum fields.
+	if !testing.expect(t, append_file(path, info.size, incomplete, false)) do return
+	expect_test_generation(t, dir, STEM, 0, BASE_VERSION)
+	repaired, repair_status := os.lstat(path, context.temp_allocator)
+	testing.expect(t, repair_status == .None)
+	testing.expect_value(t, repaired.size, info.size)
+}

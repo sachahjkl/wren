@@ -394,13 +394,14 @@ wayland_carry_drop_sync_reattach_and_leave :: proc(t: ^testing.T) {
 // Post-drag teardown (tab_drag_system_finish) and cross-window queued drops for carried, single-tab, and fallback drags.
 @(test)
 wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
-	app      := test_app(t)
-	pw_src   := platform.Window {size = {800, 600}}
-	pw_made  := platform.Window {size = {800, 600}}
-	pw_other := platform.Window {size = {800, 600}}
-	src      := Browser_Window {id = 51, win = &pw_src, zone = row_zone(1)}
-	made     := Browser_Window {id = 52, win = &pw_made, zone = row_zone(1)}
-	other    := Browser_Window {id = 53, win = &pw_other, zone = row_zone(1)}
+	app         := test_app(t)
+	app.headless = true
+	pw_src      := platform.Window {size = {800, 600}}
+	pw_made     := platform.Window {size = {800, 600}}
+	pw_other    := platform.Window {size = {800, 600}}
+	src         := Browser_Window {id = 51, win = &pw_src, zone = row_zone(1)}
+	made        := Browser_Window {id = 52, win = &pw_made, zone = row_zone(1)}
+	other       := Browser_Window {id = 53, win = &pw_other, zone = row_zone(1)}
 	defer {
 		collections.destroy(&src.tabs)
 		collections.destroy(&made.tabs)
@@ -447,49 +448,68 @@ wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.windows.count, 3)
 	testing.expect_value(t, src.tabs.count, 1)
 
-	// 6. Cross-window queued drop of a carried window onto another window's page area vs tab bar:
-	// On page area: carried window stays open and takes focus (no spurious tab_detach).
-	// On tab bar: carried tab re-attaches into target window and empty carried window closes.
+	// Dispatch every offer in one poll, before the next poll can retire its payload.
 	off_other := platform.open_window_offscreen("tab_drag_other", {800, 600})
-	if testing.expect(t, off_other != nil, "offscreen target window opens") {
-		defer platform.destroy_window(off_other)
-		other.win = off_other
-		defer other.win = &pw_other
-		app.active = &other
-		app.front  = &other
-		t0        := time.Monotonic_Instant(1000)
-		t1        := time.Monotonic_Instant(2000)
-		app.tab_drop_span = {t0, t1}
+	if !testing.expect(t, off_other != nil, "offscreen target window opens") do return
+	defer platform.destroy_window(off_other)
+	if !testing.expect(t, dnd_target_enable(off_other)) do return
+	other.win = off_other
+	defer other.win = &pw_other
+	app.active, app.front = &other, &other
 
-		// Drop carried tab onto other's page area (outside tab bar).
-		d1: platform.Drag_Data
-		defer collections.destroy(&d1.custom)
-		_ = collections.append(&d1.custom, platform.Drag_Entry {TAB_MIME, tab_drag_payload(t_made.id)})
-		testing.expect(t, platform.drop_inject(off_other, .Drop_Enter, {340, 200}, &d1))
-		testing.expect(t, platform.drop_inject(off_other, .Drop, {340, 200}))
-		evs1 := platform.poll_events(off_other, false)
-		if testing.expect(t, len(evs1) > 0) {
-			ev1      := evs1[len(evs1) - 1]
-			ev1.stamp = time.Monotonic_Instant(1500)
-			testing.expect(t, tab_drop_queued(app, ev1))
-			testing.expect(t, !made.closing && made.tabs.count == 1 && app.front == &made, "drop on other page keeps and focuses carried window")
-		}
+	tab_data: platform.Drag_Data
+	defer collections.destroy(&tab_data.custom)
+	_ = collections.append(&tab_data.custom, platform.Drag_Entry {TAB_MIME, tab_drag_payload(t_made.id)})
+	page_data := platform.Drag_Data {text = "page offer"}
+	BAR :: [2]f32 {120, 10}
+	PAGE :: [2]f32 {340, 200}
+	Offer :: struct {
+		position: [2]f32,
+		terminal: platform.Event_Kind,
+		allowed:  platform.Drop_Effects,
+		tab:      bool,
+		front:    ^Browser_Window,
+	}
+	offers := Offer.[
+		{BAR, .Drop_Leave, {.Move}, true, &other},
+		{BAR, .Drop, {.Copy}, true, &other},
+		{BAR, .Drop, {.Copy}, false, &other},
+		{PAGE, .Drop, {.Move}, true, &made},
+		{BAR, .Drop, {.Move}, true, &other},
+	]
+	app.tab_drop_span[0] = time.monotonic_now()
 
-		// Drop carried tab onto other's tab bar.
-		d2: platform.Drag_Data
-		defer collections.destroy(&d2.custom)
-		_ = collections.append(&d2.custom, platform.Drag_Entry {TAB_MIME, tab_drag_payload(t_made.id)})
-		testing.expect(t, platform.drop_inject(off_other, .Drop_Enter, {120, 10}, &d2))
-		testing.expect(t, platform.drop_inject(off_other, .Drop, {120, 10}))
-		evs2 := platform.poll_events(off_other, false)
-		if testing.expect(t, len(evs2) > 0) {
-			ev2      := evs2[len(evs2) - 1]
-			ev2.stamp = time.Monotonic_Instant(1500)
-			testing.expect(t, tab_drop_queued(app, ev2))
-			testing.expect(t, made.closing && made.tabs.count == 0, "empty carried window closes on cross-window tab bar drop")
-			testing.expect(t, other.tabs.count == 2 && other.tabs.data[0] == t_made && app.front == &other, "carried tab re-attached into other window")
+	for offer in offers {
+		data := offer.tab ? & tab_data: &page_data
+		if !testing.expect(t, platform.drop_inject(off_other, .Drop_Enter, offer.position, data, offer.allowed)) do return
+		if !testing.expect(t, platform.drop_inject(off_other, offer.terminal, offer.position, allowed = offer.allowed)) do return
+	}
+
+	events := platform.poll_events(off_other, false)
+	app.tab_drop_span[1] = time.monotonic_now()
+	if !testing.expect_value(t, len(events), 2 * len(offers)) do return
+
+	previous: u64
+
+	for offer, index in offers {
+		enter, terminal := events[2 * index], events[2 * index + 1]
+		if !testing.expect(t, enter.kind == .Drop_Enter && terminal.kind == offer.terminal &&
+			enter.drop_offer != 0 && enter.drop_offer != previous && terminal.drop_offer == enter.drop_offer) do return
+		previous = terminal.drop_offer
+		testing.expect_value(t, tab_drop_queued(app, enter), offer.tab)
+		testing.expect_value(t, tab_drop_queued(app, terminal), offer.tab)
+		batch := platform.drop_data_take(off_other, terminal.drop_offer, include_leave = true)
+		defer platform.drop_batch_destroy(&batch)
+		testing.expect_value(t, batch.data.offer, offer.tab ?u64(0): terminal.drop_offer)
+		testing.expect(t, app.front == offer.front)
+		if index < len(offers) - 1 {
+			if !testing.expect(t, !made.closing && made.tabs.count == 1 && other.tabs.count == 1,
+				"leave, refusal and page area keep the carried window open") do return
 		}
 	}
+
+	testing.expect(t, made.closing && made.tabs.count == 0, "empty carried window closes on cross-window tab bar drop")
+	testing.expect(t, other.tabs.count == 2 && other.tabs.data[0] == t_made && app.front == &other, "carried tab re-attached into other window")
 }
 
 @(test)

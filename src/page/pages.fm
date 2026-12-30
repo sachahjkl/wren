@@ -42,9 +42,10 @@ Pages :: struct {
 	extensions:    extensions.Registry, // the installed extensions (src/extensions; loop thread; the loader reads it through fetch.Loader.extensions)
 	ext_router:    Ext_Router, // ext_router.odin: the extension contexts, their calls, events, messages and ports (loop thread)
 	notification_waits: collections.Map(u64, ^Notification_Wait), // notification.odin: the notifications shown, by their id
-	sa_decisions:       collections.Map(string, bool), // storage_access.odin: owned keys "frame site TAB tab site": granted (true) or refused (false)
-	buckets_state:      Buckets_State, // storage_buckets.odin
-	buckets_mu:         sync.Mutex, // ... pages and workers (threads of their own) ask
+	sa_decisions:       collections.Map(string, ^Storage_Access_Decision),
+	sa_sites:      collections.Map(string, ^Storage_Access_Site),
+	buckets_state: Buckets_State, // storage_buckets.odin
+	buckets_mu:    sync.Mutex, // ... pages and workers (threads of their own) ask
 
 	// realms and workers
 	router:         Port_Router, // ports.odin: the message ports of the realms (locked: workers' threads)

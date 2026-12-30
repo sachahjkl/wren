@@ -8,6 +8,7 @@ config :: #import "trame:config"
 process :: #import "trame:process"
 #import "wb:host"
 #import "wb:js"
+#import "wb:page"
 
 @(private)
 Profile_Folder :: struct {
@@ -69,16 +70,26 @@ startup_preferences :: proc(app: ^App, policy: string, ordinary, paths: []string
 }
 
 @(private)
-startup_profile_state :: proc(app: ^App, owns_profile: bool) -> bool {
+startup_profile_state :: proc(app: ^App, owns_profile: bool, storage: ^page.Storage_Prepared) -> bool {
 	Load :: struct {
 		app: ^App,
 		owns_profile: bool,
+		storage:      ^page.Storage_Prepared,
 	}
-	load := Load {app, owns_profile}
+	load := Load {.app, .owns_profile, .storage}
 	return host.thread_call(proc(data: rawptr) {
 			load := (^Load)(data)
 			recovery_start(load.app, load.owns_profile)
 			views_prepare(load.app)
 			browser_toolkit_prepare(load.app)
+			dir := load.app.profile_dir if load.app.cfg.persist_profile else ""
+			load.storage^ = page.storage_manager_prepare(dir)
 		}, &load, "wren-startup-profile")
+}
+
+@(private)
+startup_storage_discard :: proc(storage: ^page.Storage_Prepared) {
+	browser_shutdown_work("discard prepared profile storage", proc(data: rawptr) {
+			page.storage_prepared_destroy((^page.Storage_Prepared)(data))
+		}, storage)
 }

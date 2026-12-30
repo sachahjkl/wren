@@ -1,4 +1,4 @@
-# The globals of all non-tool packages under src/ and their class: src\tools\test_all\lint_globals.odin fails on one that is not
+# The globals of all non-tool packages under src/ and their class: src/tools/test_all/lint_globals.fm fails on one that is not
 # here, on one listed that is gone, and on a class that is not what the code says. "<dir>/<file> <name> <class>  # why". The rule is docs\architecture.md, "Where state lives".
 # const: a table, written once and only read (any thread). process: a resource of the process, one whatever the number of Apps (locked, atomic, or bound to a thread the note
 # names). thread: @(thread_local). test: a test's. There is no class for one App's state: it is a field of App (or of its window, tab or page; page.Pages).
@@ -145,7 +145,6 @@ browser/hud.fm HUD_SERIES_NAMES const  # a table
 browser/hud.fm HUD_SERIES_HELP const  # a table
 browser/hud.fm TITLE_FIELD_NAMES const  # a table
 browser/instance_shell.fm INSTANCE_PREFS const  # a table
-browser/instance_shell.fm inst process  # one single-instance channel per process
 browser/interaction_settings.fm INTERACTION_PREFS const  # a table
 browser/license_shell.fm LICENSE_PREFS const  # a table
 browser/local_paths.fm LOCAL_PATH_PREFS const  # a table
@@ -154,6 +153,7 @@ browser/main.fm tab_ids process  # atomic: a tab's id is unique in the process
 browser/main.fm headless_software thread  # the renderer of the next headless App this thread starts (read by its app_start)
 browser/memcheck.fm driver process  # the check build's script (one per process)
 browser/memory_trim.fm MEMORY_PREFS const  # a table
+browser/menu_darwin.fm DARWIN_BROWSER_MENU const  # read-only menu groups and command IDs
 browser/newtab_art.fm ART_PREFS const  # a table
 browser/newtab_art.fm ART_COMMONS_CATEGORIES const  # a table
 browser/newtab_art.fm _odin2fm_default_rng process  # default PRNG state for newtab background art
@@ -235,6 +235,7 @@ dom/names.fm STATIC_ATTRS const  # a table
 dom/xpath.fm X_AXIS_NAMES const  # a table
 e2e/e2e.fm current thread
 e2e/e2e.fm broken test  # e2e harness failure message
+e2e/process.fm program_registry test  # locked process ownership for normal cleanup and fatal test exit
 extensions/manifest.fm FLAVOUR_NAMES const  # a table
 extensions/manifest.fm IMPLEMENTED_PERMISSIONS const  # a table
 extensions/manifest.fm KNOWN_KEYS const  # a table
@@ -255,10 +256,11 @@ forms/editing.fm EDIT_INPUT_TYPES const  # a table
 forms/elements.fm INPUT_TYPE_NAMES const  # a table
 forms/forms.fm next_id process  # atomic form control id counter per process
 forms/settings.fm PREFS const  # a table
+host/main_stack_darwin.fm stack_bounds thread
 host/shutdown.fm shutdown_stacks_program process  # process shutdown stack dump program path, set once at startup
-host/shutdown.fm shutdown_on_force process  # process forced-shutdown callback, set once at startup
-host/shutdown.fm sd process  # process-wide shutdown watchdog state (locked)
-host/shutdown.fm sd_users process  # atomic reference count of active Apps using the shutdown watchdog
+host/shutdown.fm shutdown_mutex process  # protects the process watchdog and its report state
+host/shutdown.fm active_shutdown process  # one watchdog for process teardown, protected by shutdown_mutex
+host/shutdown.fm shutdown_phase thread
 host/thread.fm live_mu process  # mutex protecting the process live thread list
 host/thread.fm live process  # process-wide registry of live host threads (locked by live_mu)
 host/thread_pool.fm wait_hook thread
@@ -296,6 +298,9 @@ js/jit.fm JIT_PREFS const  # a table
 js/memprof.fm PROF_ROWS const  # a table
 js/memprof.fm PROF_SIZES const  # a table
 js/settings.fm PREFS const  # a table
+js/timezone_darwin.fm local_timezone const  # system time zone rules captured before readers start
+js/timezone_darwin.fm local_timezone_name const  # system time zone ID captured with the rules
+js/timezone_darwin.fm local_timezone_prepared const  # guards the startup-only time zone capture
 js/timezone_linux.fm tz_name_cache process  # the machine's time zone, read once
 js/timezone_linux.fm tz_name_len process  # ... its length
 js/timezone_linux.fm tz_name_done process  # ... it was read
@@ -315,14 +320,13 @@ layout/parallel.fm par_pool_size process  # ... how many
 layout/refresh.fm anon_once const  # a table built once
 layout/refresh.fm anon_list const  # ... the table
 layout/refresh.fm anon_count const  # ... its length
-layout/selection.fm VOID_ELEMENTS const  # a table
 layout/settings.fm PREFS const  # a table
 media/av1_soft.fm software_threads process  # the software decoders' threads (set from the first App's preferences)
 media/av1_soft.fm software_vp9 process  # ... the software VP9 decoder is on
 media/av1_soft.fm software_av1 process  # ... the software AV1 decoder is on
 media/av1_soft.fm software_preferred process  # ... before the system's
-media/backend_linux.fm audio_backend process  # the audio output of the process
-media/backend_windows.fm audio_null_asked process  # the audio output of the process
+media/backend_test.fm test_open_attempts test
+media/backend_test.fm test_device_output test
 media/h264_linux.fm h264_backend process  # the H.264 decoder of the process
 media/h264_linux.fm h264_openh264_path process  # ... the library a preference names
 media/h264_linux.fm h264_openh264_path_len process  # ... its length
@@ -437,6 +441,7 @@ page/dnd.fm local_file_vt const  # a host object's table of procedures
 page/dnd.fm EFFECT_ALLOWED const  # a table
 page/dnd.fm DROP_EFFECT_NAMES const  # a table
 page/dnd.fm drag_store_vt const  # a host object's table of procedures
+page/dnd.fm offered_file_item const  # read-only placeholder for a protected file offer
 page/dnd_entries.fm fs_entry_vt const  # a host object's table of procedures
 page/dnd_entries.fm fs_reader_vt const  # a host object's table of procedures
 page/eventsource.fm EVENTSOURCE_PREFS const  # a table
@@ -467,7 +472,8 @@ page/js_host.fm engine_span_start thread  # WREN_SPANS: when each stage of the e
 page/js_intersection_observer.fm io_vt const  # a host object's table of procedures
 page/js_load.fm js_mime_types const  # a table
 page/js_load_settings.fm JS_LOAD_PREFS const  # a table
-page/js_profile.fm js_code_env_once process  # WREN_JS_CODE loaded once per process
+page/js_profile.fm js_code_env_once process  # WREN_JS_CODE loaded once per shared runtime
+page/js_profile.fm js_code_override process  # owns the WREN_JS_CODE bytes until Wasmtime stops
 page/js_realm.fm js_engine_version process  # the engine's image, read once
 page/js_realm.fm js_engine_digest process  # ... its digest
 page/js_realm.fm js_engine_digest_known process  # ... it is known
@@ -497,6 +503,8 @@ page/mse_worker.fm mse_tokens_mu process  # ... their lock
 page/nested_workers.fm nested_worker_vt const  # a host object's table of procedures
 page/notification.fm NOTIFICATION_STATES const  # a table
 page/offthread.fm THREAD_PREFS const  # a table
+page/online_darwin.fm network_reachability process  # default route status published atomically for all Apps
+page/online_darwin.fm network_started process  # atomic start guard for the system route monitor
 page/pages.fm the_pages thread  # the Pages of the pages this thread runs (page.bind: an App's loop and page threads, a worker's)
 page/service_worker.fm SW_STATE_NAMES const  # a table
 page/settings.fm PREFS const  # a table
@@ -536,6 +544,7 @@ remote/server_test_windows.fm tcp_held_release test
 remote/settings.fm PREFS const  # a table
 remote/tcp_server_linux.fm t_srv process  # process-wide CDP TCP listener (one per process)
 remote/tcp_server_windows.fm t_srv process  # process-wide CDP TCP listener (one per process)
+remote/tcp_server_worker.fm tcp_worker process  # one CDP listener per process; the owner loop and transport worker share client queues
 remote/api/methods.fm failure_now thread
 remote/api/methods.fm WAIT_NAMES const  # a table
 remote/api/methods.fm BUTTON_NAMES const  # a table

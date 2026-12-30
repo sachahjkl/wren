@@ -1,0 +1,32 @@
+#module idb
+
+#import "std:collections"
+#import "std:strings"
+#import "std:sys/darwin"
+
+// Read names without letting a concurrent unlink of an unrelated file invalidate the scan.
+@(private)
+dir_files_with_prefix :: proc(dir, prefix: string) -> ([]string, bool) {
+	path := cpath(dir)
+	if path == nil do return nil, false
+	directory := darwin.opendir(path)
+	if directory == nil do return nil, darwin.__error()^ == darwin.ENOENT
+	defer _ = darwin.closedir(directory)
+	names := collections.array_make(string, 0, context.temp_allocator)
+
+	for {
+		darwin.__error()^ = 0
+		entry := darwin.readdir(directory)
+		if entry == nil {
+			code := darwin.__error()^
+			if code == darwin.EINTR do continue
+			return collections.to_slice(&names), code == 0
+		}
+		length := int(entry.name_length)
+		if length == 0 || length >= len(entry.name) || offset_of(darwin.Dirent, name) + length >= int(entry.record_length) do return nil, false
+		name := transmute(string) entry.name[:length]
+		if !strings.has_prefix(name, prefix) do continue
+		owned := strings.clone(name, context.temp_allocator) or { return nil, false }
+		if collections.append(&names, owned) != .None do return nil, false
+	}
+}

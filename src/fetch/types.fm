@@ -12,6 +12,7 @@
 // here, on the UI thread, with the document's Environment in hand.
 #module fetch
 
+#import "std:collections"
 #import "std:strings"
 #import "wb:base"
 #import "wb:cookies"
@@ -257,10 +258,15 @@ Error_Kind :: enum u8 {
 	Blocked_By_Client, // the content blocker refused it (net::ERR_BLOCKED_BY_CLIENT; detail names the rule), or the developer tools' request blocking (or their offline mode) stopped it
 }
 
+Collected_Body :: struct {
+	content, tail: collections.Array(byte),
+}
+
 Event :: struct {
 	kind:      Event_Kind,
 	response:  ^Response, // Response event
-	data:      []byte, // Data chunk, or the whole body in collect mode on Done
+	data:      []byte, // Data chunk or collected body; when body is set, this borrows its content only
+	body:      ^Collected_Body, // opt-in Done only; move both arrays and zero this value to take ownership
 	error:     Error_Kind,
 	detail:    string, // human readable, for the console
 	net_code:  u32,
@@ -270,11 +276,12 @@ Event :: struct {
 Event_Proc :: proc(user: rawptr, task: base.Handle, ev: ^Event)
 
 Start_Desc :: struct {
-	request:  Request_Desc,
-	on_event: Event_Proc,
-	user:     rawptr,
-	scope:    ^base.Scope, // closing it cancels the task silently
-	collect:  bool, // one Done event carrying the whole body instead of Data chunks
-	peek:     bool, // collect: a Data event too when a piece of the network's body came, `data` being all there is so far (the document's preload scanner)
-	preload:  bool, // a <link rel=preload>: a request made ahead serves it and stays for the element that uses it (speculative.odin)
+	request:   Request_Desc,
+	on_event:  Event_Proc,
+	user:      rawptr,
+	scope:     ^base.Scope, // closing it cancels the task silently
+	collect:   bool, // one Done event carrying the whole body instead of Data chunks
+	take_body: bool, // collect an exclusive body; skip HTTP caching and speculative reuse
+	peek:      bool, // collect: a Data event too when a piece of the network's body came, `data` being all there is so far (the document's preload scanner)
+	preload:   bool, // a <link rel=preload>: a request made ahead serves it and stays for the element that uses it (speculative.odin)
 }

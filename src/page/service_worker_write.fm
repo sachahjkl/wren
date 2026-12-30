@@ -1,0 +1,103 @@
+#module page
+
+fmt :: #import "std:format"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:text/strconv"
+#import "std:strings"
+#import "wb:base"
+#import "wb:host"
+
+@(private)
+Sw_Record_Update :: struct {
+	link:   host.Profile_Update,
+	id:     u64,
+	record: string,
+}
+
+@(private)
+sw_save_record :: proc(registration: ^Sw_Registration) {
+	if registration.dir == "" do return
+	allocator := base.process_allocator()
+	update    := (memory.new(Sw_Record_Update, allocator) or_else nil)
+	update.link.data, update.id = update, registration.id
+	if version := registration.active; version != nil && !registration.uninstalling {
+		record := fmt.temp("2\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", registration.id, registration.origin,
+			registration.scope, version.script, registration.via_cache, registration.last_check, registration.preload ?"1": "0",
+			base.field_escaped(registration.preload_header), version.id, version.module ?"1": "0")
+		update.record = (strings.clone(record, allocator) or_else "")
+	}
+	writer := the_pages.sw_registry.writer
+	path   := sw_file(registration.dir)
+	if writer != nil && writer.ready && writer.loop != nil {
+		target := host.profile_update_file(writer, path, sw_prepare_records, sw_release_records)
+		host.profile_update_submit(target, &update.link, &update.link)
+		return
+	}
+	text, ready := sw_prepare_records(path, "", &update.link)
+	if ready { host.profile_write(nil, path, text) }
+	memory.free_string(text, allocator)
+	sw_release_records(&update.link)
+}
+
+@(private)
+sw_release_records :: proc(first: ^host.Profile_Update) {
+	allocator := base.process_allocator()
+
+	for link := first; link != nil; {
+		update := (^Sw_Record_Update)(link.data)
+		link    = link.next
+		memory.free_string(update.record, allocator)
+		memory.free_ptr(update, allocator)
+	}
+}
+
+// Keep the last update for each registration. Never borrow the live registry.
+@(private)
+sw_prepare_records :: proc(path, previous: string, updates: ^host.Profile_Update) -> (string, bool) {
+	image := previous
+	if image == "" {
+		bytes, error := os.read_entire_file(path, context.temp_allocator)
+		if error != .None && error != .Not_Found do return "", false
+		image = string(bytes)
+	}
+	pending := collections.map_make(u64, ^Sw_Record_Update, 0, context.temp_allocator)
+
+	for link := updates; link != nil; link = link.next {
+		update := (^Sw_Record_Update)(link.data)
+		_       = collections.map_set(&pending, update.id, update)
+	}
+
+	builder := strings.builder_make(0, context.temp_allocator)
+
+	for line in strings.lines_iterator(&image) {
+		if line == "" do continue
+		first, _, rest := strings.partition(line, "\t")
+		id_text        := first
+		if first == "2" {
+			// A legacy record can also have identifier 2. Its second field is an origin.
+			second, _, _ := strings.partition(rest, "\t")
+			if _, valid := strconv.parse_u64(second); valid { id_text = second }
+		}
+		id, valid := strconv.parse_u64(id_text)
+		record    := line
+		if update, found := collections.map_get(&pending, id); valid && found {
+			record = update.record
+			collections.map_remove(&pending, id)
+		}
+		if record != "" { _, _ = fmt.write(&builder, "{}\n", record) }
+	}
+
+	for link := updates; link != nil; link = link.next {
+		update := (^Sw_Record_Update)(link.data)
+		if last := collections.map_get(&pending, update.id) or_else nil; last == update && update.record != "" {
+			_, _ = fmt.write(&builder, "{}\n", update.record)
+		}
+	}
+
+	// A retained empty image must not make a retry reload an obsolete disk image.
+	if strings.builder_len(&builder) == 0 { _ = strings.builder_write_byte(&builder, '\n') }
+	text, error := strings.clone(strings.to_string(&builder), base.process_allocator())
+	return text, error == .None
+}

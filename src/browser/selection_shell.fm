@@ -480,16 +480,7 @@ selection_key :: proc(app: ^App, t: ^Tab, p: ^page.Page, ev: platform.Event) -> 
 
 // Copy of the selection: `copy` at the selection's start (a listener may cancel it), then text and HTML.
 copy_selection :: proc(app: ^App, t: ^Tab) -> bool {
-	p := t.page
-	if p == nil || !page.selection_active(p) do return false
-	a, _, _ := page.selection_range(p)
-	target  := a.node
-	if n := dom.get(p.doc, target); n != nil && n.kind == .Text { target = n.parent }
-	if !page.dispatch_event(p, target, dom.Event { type = "copy", bubbles = true, cancelable = true }) { return false }
-	if t.page != p do return false
-	text := page.selection_text(p)
-	html := page.selection_html(p)
-	return clipboard_set_rich(app, text, html, p.env.location.href)
+	return clipboard_selection_start(app, active_window(app), t.page)
 }
 
 ////////////////////////////////

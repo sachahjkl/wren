@@ -39,10 +39,10 @@ Atom_Entry :: struct {
 }
 
 Symbol :: struct {
-	using cell:  Cell,
-	description: Value, // a string or undefined
-	atom:        Atom, // 0 until used as a key
-	is_private:  bool,
+	using #as cell: Cell,
+	description:    Value, // a string or undefined
+	atom:       Atom, // 0 until used as a key
+	is_private: bool,
 	is_registered: bool, // created by Symbol.for
 }
 

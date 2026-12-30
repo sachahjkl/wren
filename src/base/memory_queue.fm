@@ -39,6 +39,7 @@
 		idle:        sync.Cond,
 		stopping:    bool,
 		double_free: rawptr,
+		decommit_failure: rawptr,
 	}
 	@(private) memory_queue: Memory_Queue
 
@@ -67,12 +68,19 @@
 	// The crash handler can read the address but must never read the released block.
 	memory_crash_text :: proc "contextless" (_: rawptr, buffer: []u8) -> int {
 		address := intrinsics.atomic_load(&memory_queue.double_free)
-		if address == nil do return 0
-		digits: [16]u8
-		text, _ := strconv.format_uint(digits, uint(uintptr(address)), 16)
-		count   := copy(buffer, transmute([]u8) string("memory: fatal: double free: 0x"))
+		prefix  := "memory: fatal: double free: 0x"
+		if address == nil {
+			address = intrinsics.atomic_load(&memory_queue.decommit_failure)
+			if address == nil do return 0
+			prefix = "memory: fatal: cannot decommit a guarded block: 0x"
+		}
+		HEX_BASE :: 16
+		DIGITS_PER_BYTE :: 2 // Two hexadecimal digits cover each address byte.
+		digits: [size_of(uintptr) * DIGITS_PER_BYTE]u8
+		text, _ := strconv.format_uint(digits, uint(uintptr(address)), HEX_BASE)
+		count   := copy(buffer, transmute([]u8) prefix)
 		count   += copy(buffer[count:], transmute([]u8) text)
-		return count + copy(buffer[count:], transmute([]u8) string(" (block of 0 bytes)\n"))
+		return count + copy(buffer[count:], transmute([]u8) string("\n"))
 	}
 
 	memory_queue_start :: proc() {
@@ -117,7 +125,7 @@
 	}
 
 	// Arenas use the same quarantine but do not count as live user blocks.
-	@(private)
+	@(private, nonblocking)
 	tracked_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, location := #caller_location) -> ([]byte, memory.Allocator_Error) {
 		resize := mode == .Resize || mode == .Resize_Non_Zeroed
 		if mode == .Allocate || mode == .Allocate_Non_Zeroed || resize {

@@ -161,7 +161,6 @@ bucket_delete :: proc(m: ^Storage_Manager, origin, name: string) {
 		memory.free_string(x.origin, context.allocator); memory.free_string(x.name, context.allocator); memory.free_string(x.durability, context.allocator)
 		collections.ordered_remove(&the_pages.buckets_state.list, i)
 	}
-	idb_clear_origin(m, bucket_key(origin, name))
 	opfs_clear(m.dir, bucket_key(origin, name)) // its origin private file system (fs_store.odin)
 	if k, _, _ := collections.remove_kv(&the_pages.buckets_state.persisted, bucket_key(origin, name)); k != "" { memory.free_string(k, context.allocator) }
 	buckets_save(m)

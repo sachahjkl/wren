@@ -20,13 +20,53 @@ wide :: proc(s: string) -> win.LPCWSTR { return tkbase.utf8_to_wstring(s, contex
 
 // `create`: made when missing (read and write); else it must exist.
 file_open :: proc(path: string, write: bool, create: bool) -> (f: File, ok: bool) {
+	return file_open_windows(path, write || create, win.OPEN_ALWAYS if create else win.OPEN_EXISTING)
+}
+
+@(private)
+file_create_exclusive :: proc(path: string) -> (File, bool) {
+	return file_open_windows(path, true, win.CREATE_NEW)
+}
+
+@(private)
+file_open_windows :: proc(path: string, write: bool, disposition: win.DWORD) -> (f: File, ok: bool) {
+	name := wide(path)
+	if path == "" || name == nil do return
 	access: win.DWORD = win.GENERIC_READ
 	if write { access |= win.GENERIC_WRITE }
 	share: win.DWORD = win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE
-	disp: win.DWORD  = win.OPEN_ALWAYS if create else win.OPEN_EXISTING
-	h := win.CreateFileW(wide(path), access, share, nil, disp, win.FILE_ATTRIBUTE_NORMAL, nil)
+	h := win.CreateFileW(name, access, share, nil, disposition, win.FILE_FLAG_OPEN_REPARSE_POINT, nil)
 	if h == win.INVALID_HANDLE_VALUE do return {}, false
+	info: win.BY_HANDLE_FILE_INFORMATION
+	if !win.GetFileInformationByHandle(h, &info) || win.GetFileType(h) != win.FILE_TYPE_DISK ||
+	info.dwFileAttributes & (win.FILE_ATTRIBUTE_DIRECTORY | win.FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+	(write && info.nNumberOfLinks != 1) {
+		win.CloseHandle(h)
+		return {}, false
+	}
 	return File {h}, true
+}
+
+@(private)
+file_matches_path :: proc(file: File, path: string) -> bool {
+	if !file_valid(file) do return false
+	current := file_open(path, false, false) or_return
+	defer file_close(&current)
+	return file_matches_handle(current, file)
+}
+
+@(private)
+file_matches_generation :: proc(file, retained: File) -> bool {
+	return file_matches_handle(file, retained, single_link = true)
+}
+
+@(private)
+file_matches_handle :: proc(file, retained: File, single_link: bool = false) -> bool {
+	opened, expected: win.BY_HANDLE_FILE_INFORMATION
+	return file_valid(file) && file_valid(retained) &&
+	bool(win.GetFileInformationByHandle(file.h, &opened)) && bool(win.GetFileInformationByHandle(retained.h, &expected)) &&
+	(!single_link || opened.nNumberOfLinks == 1) && opened.dwVolumeSerialNumber == expected.dwVolumeSerialNumber &&
+	opened.nFileIndexHigh == expected.nFileIndexHigh && opened.nFileIndexLow == expected.nFileIndexLow
 }
 
 file_close :: proc(f: ^File) {
@@ -89,6 +129,11 @@ file_rename :: proc(from, to: string) -> bool {
 	return bool(win.MoveFileExW(wide(from), wide(to), win.MOVEFILE_REPLACE_EXISTING | win.MOVEFILE_WRITE_THROUGH))
 }
 
+@(private)
+file_publish_new :: proc(from, to: string) -> bool {
+	return bool(win.MoveFileExW(wide(from), wide(to), win.MOVEFILE_WRITE_THROUGH))
+}
+
 file_delete :: proc(path: string) -> bool { return bool(win.DeleteFileW(wide(path))) }
 
 file_exists :: proc(path: string) -> bool {
@@ -96,26 +141,38 @@ file_exists :: proc(path: string) -> bool {
 	return a != win.INVALID_FILE_ATTRIBUTES && a & win.FILE_ATTRIBUTE_DIRECTORY == 0
 }
 
-// The names of the plain files of a directory that start with `prefix` (temporary memory).
-dir_files_with_prefix :: proc(dir, prefix: string) -> []string {
+@(private)
+file_delete_if_present :: proc(path: string) -> bool {
+	if file_delete(path) do return true
+	error := win.GetLastError()
+	return error == win.ERROR_FILE_NOT_FOUND || error == win.ERROR_PATH_NOT_FOUND
+}
+
+// The names of directory entries that start with `prefix` (temporary memory).
+@(private)
+dir_files_with_prefix :: proc(dir, prefix: string) -> ([]string, bool) {
 	out := collections.array_make(string, 0, context.temp_allocator)
 	fd: win.WIN32_FIND_DATAW
 	h := win.FindFirstFileW(wide((strings.concatenate([]string {dir, "\\*"}, context.temp_allocator) or_else "")), &fd)
-	if h == win.INVALID_HANDLE_VALUE do return collections.to_slice(&out)
+	if h == win.INVALID_HANDLE_VALUE {
+		error := win.GetLastError()
+		return nil, error == win.ERROR_FILE_NOT_FOUND || error == win.ERROR_PATH_NOT_FOUND
+	}
 	defer win.FindClose(h)
 
 	for {
-		if fd.dwFileAttributes & win.FILE_ATTRIBUTE_DIRECTORY == 0 {
-			n := 0
+		n := 0
 
-			for n < len(fd.cFileName) && fd.cFileName[n] != 0 { n += 1 }
+		for n < len(fd.cFileName) && fd.cFileName[n] != 0 { n += 1 }
 
-			if name, err := tkbase.utf16_to_utf8(fd.cFileName[:n], context.temp_allocator); err == nil && strings.has_prefix(name, prefix) {
-				_ = collections.append(&out, name)
-			}
+		if name, err := tkbase.utf16_to_utf8(fd.cFileName[:n], context.temp_allocator); err == nil && strings.has_prefix(name, prefix) {
+			if collections.append(&out, name) != .None do return nil, false
 		}
-		if !win.FindNextFileW(h, &fd) do break
+		if !win.FindNextFileW(h, &fd) {
+			// FindNextFileW marks the end of enumeration with ERROR_NO_MORE_FILES.
+			ERROR_NO_MORE_FILES :: 18
+			return collections.to_slice(&out), win.GetLastError() == ERROR_NO_MORE_FILES
+		}
 	}
 
-	return collections.to_slice(&out)
 }

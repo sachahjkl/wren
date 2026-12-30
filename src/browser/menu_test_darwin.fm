@@ -1,14 +1,23 @@
 #module browser
 
 fmt :: #import "std:format"
+#import "std:collections"
 #import "std:memory"
-#import "std:strings"
+time :: #import "std:temporal"
 #import "std:testing"
 #import "trame:font"
 i18n :: #import "trame:i18n"
 #import "trame:platform"
 #import "trame:ui"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:host"
 #import "wb:page"
+
+// Batch-only tests need space for the pointer origin. The address field needs room to lay out its text.
+@(private = "file") MENU_BATCH_SIZE :: [1, 1]
+@(private = "file") MENU_ADDRESS_SIZE :: [320, 80]
+@(private = "file") MENU_ADDRESS_VIEWPORT :: [2]f32 {f32(MENU_ADDRESS_SIZE.x), f32(MENU_ADDRESS_SIZE.y)}
 
 menu_test_index :: proc(id: string) -> int {
 	for entry, index in DARWIN_BROWSER_MENU { if entry.id == id do return index }
@@ -40,23 +49,31 @@ wren_native_menu_model_uses_registry_state :: proc(t: ^testing.T) {
 	reload    := menu_test_index("nav.reload")
 	status    := menu_test_index("view.status_bar")
 	settings  := menu_test_index("browser.settings")
+	save      := menu_test_index("page.save")
+	source    := menu_test_index("page.view_source")
+	qr        := menu_test_index("page.qr_code")
 	testing.expect(t, empty[back].disabled && empty[close_tab].disabled && empty[reload].disabled)
+	testing.expect(t, empty[save].disabled && empty[source].disabled && empty[qr].disabled)
 	testing.expect(t, empty[close_tab].key == "" && empty[settings].key == ",")
 	testing.expect_value(t, empty[reload].title, i18n.tr(command(app, "nav.reload").label))
 
 	// A tab at its second history entry can go back.
-	tab := Tab {hist = 1}
+	document: page.Page
+	tab := Tab {hist = 1, kind = .Web, page = &document, url = "https://example.test/"}
 	app.hud.cfg.bar_visible = true
 	second_window: Browser_Window
 	_, loaded := browser_menu_model(app, &second_window, &tab)
 	testing.expect(t, !loaded[back].disabled && !loaded[close_tab].disabled && !loaded[reload].disabled)
 	testing.expect(t, loaded[status].checked && loaded[reload].key == "r")
+	testing.expect(t, !loaded[save].disabled && loaded[save].key == "s")
+	testing.expect(t, !loaded[source].disabled && loaded[source].key == "u")
+	testing.expect(t, !loaded[qr].disabled && loaded[qr].key == "")
 	_, still_empty := browser_menu_model(app, w, nil)
 	testing.expect(t, still_empty[back].disabled && still_empty[close_tab].disabled && still_empty[reload].disabled)
 
 	for entry in DARWIN_BROWSER_MENU {
 		switch entry.id {
-		case "page.print", "browser.about", "browser.setup", "browser.check_updates", "page.save", "window.new_private":
+		case "page.print", "browser.about", "browser.setup", "browser.check_updates", "window.new_private":
 			testing.expect(t, false, "The model has no native duplicate or unavailable command")
 		case:
 		}
@@ -86,15 +103,13 @@ wren_native_menu_model_follows_keymap_and_palette :: proc(t: ^testing.T) {
 	ui.keymap_read(command_keymap(app), "nav.reload=Ctrl+Q", "")
 	_, reserved := browser_menu_model(app, w, &tab)
 	testing.expect(t, reserved[reload].key == "" && !reserved[reload].disabled, "AppKit keeps Quit")
-}
-
-@(private = "file")
-menu_test_queue :: proc(app: ^App, token: string) {
-	shell_after_build(app, {kind = .Menu_Command, text = (strings.clone(token, context.allocator) or_else "")})
+	ui.keymap_read(command_keymap(app), "nav.reload=Ctrl+C", "")
+	_, reserved = browser_menu_model(app, w, &tab)
+	testing.expect(t, reserved[reload].key == "" && !reserved[reload].disabled, "AppKit keeps Copy")
 }
 
 @(test)
-wren_native_menu_deferred_actions_keep_their_target :: proc(t: ^testing.T) {
+wren_native_menu_activations_keep_their_target :: proc(t: ^testing.T) {
 	// Distinct IDs catch reuse of a command token across window, tab and document changes.
 	FIRST\  _WINDOW :: 1
 	SECOND\ _WINDOW :: 2
@@ -103,7 +118,6 @@ wren_native_menu_deferred_actions_keep_their_target :: proc(t: ^testing.T) {
 	FIRST\  _DOCUMENT :: 1
 	SECOND\ _DOCUMENT :: 2
 	FIRST_REVISION :: 1
-	ACTION_COUNT :: 1 // Only the valid activation can call the command.
 
 	app := test_app(t)
 	app.cfg.partial_redraw = true
@@ -123,51 +137,488 @@ wren_native_menu_deferred_actions_keep_their_target :: proc(t: ^testing.T) {
 	w.menu.commands[index] = &command
 	token := fmt.temp("{}:{}:{}", FIRST_WINDOW, FIRST_REVISION, index)
 
-	app.chrome_frames.nested = true
-	menu_test_queue(app, token)
-	testing.expect(t, tab.console_added == 0 && app.chrome_frames.actions.count == ACTION_COUNT)
-	app.chrome_frames.nested = false
-	w.native_frame = true
-	shell_actions_run(app)
-	testing.expect(t, tab.console_added == 0 && app.chrome_frames.actions.count == ACTION_COUNT)
-	w.native_frame = false
-	empty_arena   := memory.arena_make(nil)
-	push_context (temp_allocator = memory.fixed_arena_allocator(&empty_arena)) {
-		shell_actions_run(app)
-	}
-	testing.expect(t, tab.console_added == 0 && app.chrome_frames.actions.count == ACTION_COUNT)
-	_ = shell_page_phase_end(app, nil)
-	testing.expect(t, tab.console_added == ACTION_COUNT && app.chrome_frames.actions.count == 0)
+	testing.expect(t, browser_menu_choose(app, &w, token))
 
-	menu_test_queue(app, token)
 	tab.id = SECOND_TAB
-	shell_actions_run(app)
+	testing.expect(t, !browser_menu_choose(app, &w, token))
 	tab.id = FIRST_TAB
 
-	menu_test_queue(app, token)
 	document.tag = SECOND_DOCUMENT
-	shell_actions_run(app)
+	testing.expect(t, !browser_menu_choose(app, &w, token))
 	document.tag = FIRST_DOCUMENT
 
 	w.id = SECOND_WINDOW
-	menu_test_queue(app, token)
-	shell_actions_run(app)
+	testing.expect(t, !browser_menu_choose(app, &w, token))
 	w.id = FIRST_WINDOW
 
-	menu_test_queue(app, token)
 	native.closed = true
-	shell_actions_run(app)
+	testing.expect(t, !browser_menu_choose(app, &w, token))
 	native.closed = false
 
-	menu_test_queue(app, token)
+	native.minimized = true
+	testing.expect(t, !browser_menu_choose(app, &w, token))
+	native.minimized = false
+
 	w.menu.revision += 1
-	shell_actions_run(app)
+	testing.expect(t, !browser_menu_choose(app, &w, token))
 	w.menu.revision = FIRST_REVISION
 
-	menu_test_queue(app, token)
+	command.enabled = proc(_: ^App, _: ^Tab, _: ^Command) -> bool { return false }
+	testing.expect(t, !browser_menu_choose(app, &w, token))
+	command.enabled = nil
+	w.menu.items[index].disabled = true
+	testing.expect(t, !browser_menu_choose(app, &w, token))
+	w.menu.items[index].disabled = false
+	testing.expect(t, !browser_menu_choose(app, &w, "invalid"))
+
 	ui.keymap_read(command_keymap(app), "nav.focus_address=Ctrl+Shift+K", "")
-	shell_actions_run(app)
-	testing.expect_value(t, tab.console_added, u64(ACTION_COUNT))
+	testing.expect(t, !browser_menu_choose(app, &w, token))
+	ONLY_VALID_ACTIVATION :: u64(1)
+	testing.expect_value(t, tab.console_added, ONLY_VALID_ACTIVATION)
+}
+
+#if #config(TRAME_DARWIN_DESKTOP_TEST, false) {
+	@(private = "file")
+	menu_test_enqueue :: proc(t: ^testing.T, w: ^Browser_Window, id: string, index: int, revision: u64) -> bool {
+		return menu_test_enqueue_token(t, w.win, w.id, revision, u64(menu_test_index(id)), index)
+	}
+
+	@(private)
+	menu_test_enqueue_token :: proc(t: ^testing.T, native: ^platform.Window, window: int, revision, command_index: u64, event_index: int) -> bool {
+		buffer: [MENU_TOKEN_BYTES]u8
+		token, valid := browser_menu_token(buffer, window, revision, command_index)
+		if !testing.expect(t, valid) do return false
+		return testing.expect(t, platform.inject_menu_command(native, token, event_index), "Queue a native menu command")
+	}
+
+	@(private = "file")
+	menu_test_poll :: proc(native: ^platform.Window) -> []platform.Event {
+		// Use Trame's real batch and its process clipboard without opening an AppKit window.
+		native.offscreen = true
+		defer native.offscreen = false
+		return platform.poll_events(native, false)
+	}
+
+	@(private = "file")
+	menu_test_build_address :: proc(app: ^App, events: []platform.Event) {
+		w := active_window(app)
+		// Native menus use the injected batch. The editor must submit only to the private clipboard.
+		w.win.offscreen = true
+		defer w.win.offscreen = false
+		ui.build_frame(w.ui, {
+				window_size = MENU_ADDRESS_VIEWPORT, dpi_scale = 1, .events, window = w.win,
+				clipboard_set = ui.window_clipboard_set, clipboard_order = clipboard_order_editor,
+				clipboard_write = clipboard_order_write,
+			}, app, proc(app: ^App) {
+				w     := active_window(app)
+				field := ui.line_edit("###menu_test_address", &w.address)
+				w.own.address_key = field.box.key
+				if len(ui.line_edit_string(&w.address)) > 0 && ui.focus_key() != field.box.key {
+					ui.set_focus(field.box.key)
+					ui.line_edit_select_all(&w.address)
+				}
+			})
+	}
+
+	@(private = "file")
+	menu_test_copy_and_new_tab :: proc(t: ^testing.T, copy_first: bool) {
+		SOURCE_ADDRESS :: "https://source.example/"
+		NEW\  _ADDRESS :: "about:config"
+		PRIOR_TEXT :: "before the copy"
+		COPY_EVENTS :: 2 // The Edit selector emits one press and its release.
+		REVISION :: u64(1) // First installed menu model.
+		WINDOW_ID :: 1 // The only owner in the fixture.
+		BUILD_STEP :: 1 // The event slice must reach exactly one field build.
+		WORKER_LIMIT :: 5 * time.Second // Allow the Trame worker to prepare the write on a loaded host.
+		WORKER_WAIT_MS :: 10 // Recheck local posts without polling native input.
+		app       := test_app(t)
+		w         := active_window(app)
+		app.active = w
+		defer app.active = nil
+		app.cfg.homepage   = NEW_ADDRESS
+		app.loader.profile = &app.profile
+		source := tab_new_bare(app, w, SOURCE_ADDRESS)
+		native := platform.open_window_offscreen("menu batch test", MENU_ADDRESS_SIZE)
+		if !testing.expect(t, native != nil) do return
+		w.win, w.id = native, WINDOW_ID
+		defer {
+			native.offscreen = true
+			platform.set_clipboard(native, "")
+			platform.destroy_window(native)
+			w.win = nil
+		}
+		platform.set_clipboard(native, PRIOR_TEXT)
+		native.offscreen = false
+		_ = collections.append(&app.windows, w)
+		defer collections.destroy(&app.windows)
+		_ = ui.chores()
+		defer testing.expect(t, ui.chores_stop(WORKER_LIMIT))
+		font.init(&app.fonts)
+		defer font.destroy(&app.fonts)
+		theme: ui.Theme
+		ui.apply_palette(&theme, ui.palette_of("Graphite"))
+		defer ui.theme_destroy(&theme)
+		state := memory.new(ui.State, context.allocator) or {
+			testing.fail_now(t, "allocate UI state")
+			return
+		}
+		defer memory.free(state, context.allocator)
+		ui.init(state, &app.fonts, &theme)
+		defer ui.destroy(state)
+		w.ui = state
+		defer {
+			w.ui = nil
+			address_destroy(w)
+		}
+		ui.use(state)
+		defer ui.use(nil)
+		address_sync(app, w)
+		menu_test_build_address(app, nil)
+		w.menu.target, w.menu.items       = browser_menu_model(app, w, source)
+		w.menu.installed, w.menu.revision = true, REVISION
+		platform.inject_event(native, {kind = .Key_Press, key = .C, mods = {.Ctrl}, super = true})
+		platform.inject_event(native, {kind = .Key_Release, key = .C, mods = {.Ctrl}, super = true})
+		index := copy_first ?COPY_EVENTS: 0
+		if !menu_test_enqueue(t, w, "tab.new", index, REVISION) do return
+
+		batch := menu_test_poll(native)
+		if !testing.expect_value(t, len(batch), COPY_EVENTS) do return
+		if !testing.expect(t, browser_menu_batch_begin(w, batch)) do return
+		build_before := state.build_index
+		events       := browser_menu_batch_input(app, w)
+		if !testing.expect_value(t, len(events), COPY_EVENTS) do return
+		testing.expect(t, (current_tab(app) == source) == copy_first)
+		menu_test_build_address(app, events)
+		testing.expect_value(t, state.build_index, build_before + BUILD_STEP)
+		if !testing.expect(t, clipboard_order_editor_read_ticket(app, native) != 0, "The input build reserved a deferred editor write") do return
+
+		// Accept the worker result while retaining the borrowed native batch. Trame needs the live
+		// field until admission. The following tab command can replace it before publication.
+		for start := time.monotonic_now(); !clipboard_order_native_write(app, native) &&
+		time.monotonic_since(start) < WORKER_LIMIT; {
+			_ = host.loop_wait(&app.loop, WORKER_WAIT_MS)
+			if ui.posts_pending(state) { menu_test_build_address(app, nil) }
+		}
+
+		if !testing.expect(t, clipboard_order_native_write(app, native), "The captured selection reached native admission") do return
+
+		if copy_first {
+			testing.expect(t, !browser_menu_poll_allowed(w), "Keep the borrowed batch through the final index")
+			testing.expect_value(t, len(browser_menu_batch_input(app, w)), 0)
+		}
+		testing.expect(t, browser_menu_poll_allowed(w) && current_tab(app) != source)
+		testing.expect_value(t, current_tab(app).url, NEW_ADDRESS)
+		native.offscreen = true
+		testing.expect_value(t, platform.get_clipboard(native, context.temp_allocator), PRIOR_TEXT)
+		native.offscreen = false
+		reply := menu_test_poll(native)
+		ack   := clipboard_order_acknowledge(app, native, reply)
+		if !testing.expect(t, ack.kind == .Clipboard_Data && ack.clipboard.ok, "The private clipboard confirmed the admitted write") do return
+		menu_test_build_address(app, reply)
+		testing.expect(t, !clipboard_order_native_write(app, native), "The editor consumed its acknowledgement")
+		native.offscreen = true
+		actual := platform.get_clipboard(native, context.temp_allocator)
+		testing.expect_value(t, actual, copy_first ?SOURCE_ADDRESS: NEW_ADDRESS)
+	}
+
+	@(test)
+	wren_native_menu_copy_before_new_tab_uses_source :: proc(t: ^testing.T) {
+		menu_test_copy_and_new_tab(t, true)
+	}
+
+	@(test)
+	wren_native_menu_copy_after_new_tab_uses_destination :: proc(t: ^testing.T) {
+		menu_test_copy_and_new_tab(t, false)
+	}
+
+	@(test)
+	wren_native_menu_batch_retries_and_keeps_same_index_order :: proc(t: ^testing.T) {
+		REVISION :: u64(1)
+		TAIL_TEXT :: "text after the command"
+		app       := test_app(t)
+		w         := active_window(app)
+		app.active = w
+		defer app.active = nil
+		source := tab_new_bare(app, w)
+		native := platform.open_window_offscreen("menu batch retry test", MENU_BATCH_SIZE)
+		if !testing.expect(t, native != nil) do return
+		w.win = native
+		defer {
+			native.offscreen = true
+			platform.destroy_window(native)
+			w.win = nil
+		}
+		w.menu.target, w.menu.items       = browser_menu_model(app, w, source)
+		w.menu.installed, w.menu.revision = true, REVISION
+		first  := Command { run = proc(_: ^App, tab: ^Tab, _: ^Command) { tab.console_added = 1 } }
+		second := Command { run = proc(_: ^App, tab: ^Tab, _: ^Command) { tab.console_added += 1 } }
+		w.menu.commands[menu_test_index("tab.new")] = &first
+		w.menu.commands[menu_test_index("nav.focus_address")] = &second
+		platform.inject_event(native, {kind = .Key_Press, key = .A})
+		if !testing.expect(t, platform.clipboard_set_later(native, { text = TAIL_TEXT })) do return
+		reply := platform.clipboard_request(native, .Text)
+		if !testing.expect(t, reply != 0) do return
+		if !menu_test_enqueue(t, w, "tab.new", 0, REVISION) ||
+		!menu_test_enqueue(t, w, "nav.focus_address", 0, REVISION) ||
+		!menu_test_enqueue(t, w, "tab.new", 0, REVISION + 1) do return
+		batch := menu_test_poll(native)
+		if !testing.expect(t, browser_menu_batch_begin(w, batch)) do return
+
+		w.native_frame = true
+		testing.expect(t, !browser_menu_poll_allowed(w))
+		testing.expect_value(t, len(browser_menu_batch_input(app, w)), 0)
+		w.native_frame = false
+		empty_arena   := memory.arena_make(nil)
+		push_context (temp_allocator = memory.fixed_arena_allocator(&empty_arena)) {
+			testing.expect_value(t, len(browser_menu_batch_input(app, w)), 0)
+		}
+		testing.expect(t, w.menu.batch.active && source.console_added == 0)
+		events := browser_menu_batch_input(app, w)
+		EXPECTED_COMMAND_RESULT :: u64(2)
+		testing.expect_value(t, source.console_added, EXPECTED_COMMAND_RESULT)
+		if testing.expect_value(t, len(events), 2) {
+			key_received, reply_received := false, false
+
+			for event in events {
+				key_received   ||= event.kind == .Key_Press && event.key == .A
+				reply_received ||= event.kind == .Clipboard_Data && event.clipboard.id == reply && event.clipboard.text == TAIL_TEXT
+			}
+
+			testing.expect(t, key_received && reply_received, "A rejected token leaves both kinds of input in the suffix")
+		}
+		testing.expect(t, browser_menu_poll_allowed(w))
+	}
+
+	@(test)
+	wren_native_menu_batch_drops_commands_after_close :: proc(t: ^testing.T) {
+		REVISION :: u64(1)
+		AFTER_TEXT :: 1
+		app       := test_app(t)
+		w         := active_window(app)
+		app.active = w
+		defer app.active = nil
+		source := tab_new_bare(app, w)
+		app.favs.cfg.close_with_last_tab = true
+		windows    := [w]
+		app.windows = {data = raw_data(windows[:]), count = len(windows)}
+		defer app.windows = {}
+		native := platform.open_window_offscreen("menu batch close test", MENU_BATCH_SIZE)
+		if !testing.expect(t, native != nil) do return
+		w.win = native
+		defer {
+			native.offscreen = true
+			platform.destroy_window(native)
+			w.win = nil
+		}
+		w.menu.target, w.menu.items       = browser_menu_model(app, w, source)
+		w.menu.installed, w.menu.revision = true, REVISION
+		platform.inject_event(native, {kind = .Text, text = 'a'})
+		if !menu_test_enqueue(t, w, "tab.close", AFTER_TEXT, REVISION) ||
+		!menu_test_enqueue(t, w, "tab.new", AFTER_TEXT, REVISION) do return
+		if !testing.expect(t, browser_menu_batch_begin(w, menu_test_poll(native))) do return
+		// This activation is not handed out by the first poll.
+		if !menu_test_enqueue(t, w, "tab.new", 0, REVISION) do return
+		testing.expect_value(t, len(browser_menu_batch_input(app, w)), AFTER_TEXT)
+		testing.expect_value(t, len(browser_menu_batch_input(app, w)), 0)
+		testing.expect(t, w.closing && browser_menu_poll_allowed(w) && current_tab(app) == source)
+		testing.expect(t, platform.next_menu_index(native) < 0, "Reject the successor before a close can be refused")
+		w.closing = false // A refused browser close leaves the window and its tab alive.
+		testing.expect_value(t, platform.take_menu_command(native, context.temp_allocator), "")
+		testing.expect(t, !browser_menu_batch_begin(w, nil))
+		_ = menu_test_poll(native)
+		testing.expect(t, platform.is_closed(native))
+	}
+
+	@(test)
+	wren_native_menu_minimize_delivers_unread_web_clipboard_reply :: proc(t: ^testing.T) {
+		REVISION :: u64(1)
+		CLIPBOARD_TEXT :: "reply after the menu index"
+		// One worker reclaims the reply that the menu removes from the native batch.
+		CLIPBOARD_WORKERS :: 1
+		host.main_stack_ensure()
+		app := test_app(t)
+		if !testing.expect(t, page.register_imports()) do return
+		defer page.process_shutdown()
+		w       := active_window(app)
+		windows := [w]
+		app.windows = {data = raw_data(windows[:]), count = len(windows)}
+		defer app.windows = {}
+		app.active = w
+		defer app.active = nil
+		native := platform.open_window_offscreen("menu clipboard reply", MENU_BATCH_SIZE)
+		if !testing.expect(t, native != nil) do return
+		w.win = native
+		defer {
+			native.offscreen = true
+			platform.set_clipboard(native, "")
+			platform.destroy_window(native)
+			w.win = nil
+		}
+		host.blocking_init(&app.blocking, &app.loop, CLIPBOARD_WORKERS)
+		defer { clipboard_workers_shutdown(app); host.blocking_destroy(&app.blocking) }
+		clipboard_js_init(app)
+		defer clipboard_js_destroy(app)
+		settings := page.settings_default()
+		defer page.settings_destroy(&settings)
+		settings.threads.parse_html = false
+		scope := base.scope_make("menu clipboard reply")
+		defer base.scope_close(scope)
+		app.loader.loop = &app.loop
+		document       := page.page_create(&app.loop, &app.loader, &settings, scope, "https://clipboard.invalid/")
+		page.load_html(document, transmute([]u8) string("<body>test</body>"))
+		origin     := tab_new_bare(app, w)
+		origin.page = document
+		defer { origin.page = nil; page.page_close(document); host.loop_drain(&app.loop) }
+		other := tab_new_bare(app, w)
+		SCRIPT :: `navigator.clipboard.readText().then(text => document.body.setAttribute("data-read", text));`
+		if !testing.expect_value(t, page.js_run(document, transmute([]u8) string(SCRIPT), "menu-clipboard.js"), .Ok) do return
+		if !testing.expect(t, w.clipboard.awaiting == 1, "The original document has a pending read") do return
+		platform.set_clipboard(native, CLIPBOARD_TEXT)
+		tab_select(app, w.current + 1)
+		w.menu.target, w.menu.items       = browser_menu_model(app, w, other)
+		w.menu.installed, w.menu.revision = true, REVISION
+		if !menu_test_enqueue(t, w, "tab.new", 0, REVISION) do return
+		if !testing.expect(t, browser_menu_batch_begin(w, menu_test_poll(native))) do return
+
+		native.minimized = true
+		testing.expect_value(t, len(browser_menu_batch_input(app, w)), 0)
+		native.offscreen = true
+		_ = platform.poll_events(native, false)
+		host.loop_drain(&app.loop)
+		copied, _ := dom.get_attribute(document.doc, document.body, "data-read")
+		testing.expect_value(t, copied, CLIPBOARD_TEXT)
+		testing.expect_value(t, w.clipboard.awaiting, 0)
+		testing.expect(t, browser_menu_poll_allowed(w), "The borrowed batch has retired")
+		testing.expect(t, current_tab(app) == other, "The minimized window rejected the new-tab activation")
+	}
+
+	@(test)
+	wren_native_menu_batch_rejects_minimized_input_without_a_frame :: proc(t: ^testing.T) {
+		REVISION :: u64(1)
+		TEXT_EVENTS :: 1 // Only one event precedes the two commands at the same index.
+		app := finder_test_app()
+		defer finder_test_end(app)
+		front := window_open(app, MENU_BATCH_SIZE)
+		w     := window_open(app, MENU_BATCH_SIZE)
+		if !testing.expect(t, front != nil && w != nil) do return
+		native := w.win
+		defer native.offscreen = true
+		window_activate(app, w)
+		source := tab_new_bare(app, w)
+		w.menu.target, w.menu.items       = browser_menu_model(app, w, source)
+		w.menu.installed, w.menu.revision = true, REVISION
+		run := Command { run = proc(_: ^App, tab: ^Tab, _: ^Command) { tab.console_added += 1 } }
+		w.menu.commands[menu_test_index("nav.focus_address")] = &run
+
+		w.causes = {}
+		_        = platform.take_paint_request(native)
+		_        = menu_test_poll(native)
+		testing.expect(t, !platform.events_waiting(native))
+		testing.expect(t, .Input not_in window_causes(app, w))
+		if !menu_test_enqueue(t, w, "nav.focus_address", 0, REVISION) do return
+		testing.expect(t, .Input in window_causes(app, w), "A command alone wakes a secondary window")
+		platform.inject_event(native, {kind = .Text, text = 'a'})
+		if !menu_test_enqueue(t, w, "nav.focus_address", TEXT_EVENTS, REVISION) ||
+		!menu_test_enqueue(t, w, "nav.focus_address", TEXT_EVENTS, REVISION) do return
+		if !testing.expect(t, browser_menu_batch_begin(w, menu_test_poll(native))) do return
+		testing.expect_value(t, len(browser_menu_batch_input(app, w)), TEXT_EVENTS)
+		ONLY_VALID_ACTIVATION :: u64(1)
+		testing.expect_value(t, source.console_added, ONLY_VALID_ACTIVATION)
+
+		native.offscreen = true
+		platform.minimize(native)
+		platform.minimize(front.win)
+		if !menu_test_enqueue(t, w, "nav.focus_address", 0, REVISION) do return
+		platform.wake(front.win) // Bound the old loop even when it overlooks the secondary window's queue.
+		testing.expect(t, windows_pass(app))
+		testing.expect_value(t, app.rates.frames, 0)
+		testing.expect(t, browser_menu_poll_allowed(w) && platform.next_menu_index(native) < 0)
+		testing.expect_value(t, platform.take_menu_command(native, context.temp_allocator), "")
+
+		// A later activation has no handed batch. It still needs servicing before restoration.
+		if !menu_test_enqueue(t, w, "nav.focus_address", 0, REVISION) do return
+		platform.wake(front.win)
+		testing.expect(t, windows_pass(app))
+		testing.expect_value(t, app.rates.frames, 0)
+		testing.expect(t, browser_menu_poll_allowed(w) && platform.next_menu_index(native) < 0)
+		testing.expect_value(t, platform.take_menu_command(native, context.temp_allocator), "")
+
+		native.offscreen = false
+		native.minimized = false
+		window_activate(app, w)
+		if browser_menu_batch_begin(w, menu_test_poll(native)) { _ = browser_menu_batch_input(app, w) }
+		testing.expect_value(t, source.console_added, ONLY_VALID_ACTIVATION)
+
+		if !menu_test_enqueue(t, w, "nav.focus_address", 0, REVISION) do return
+		if !testing.expect(t, browser_menu_batch_begin(w, menu_test_poll(native))) do return
+		native.minimized = true
+		empty_arena     := memory.arena_make(nil)
+		push_context (allocator = memory.fixed_arena_allocator(&empty_arena)) {
+			testing.expect_value(t, len(browser_menu_batch_input(app, w)), 0)
+		}
+		testing.expect(t, browser_menu_poll_allowed(w), "Rejection does not need to allocate a copy of the token")
+		native.minimized = false
+		testing.expect_value(t, len(browser_menu_batch_input(app, w)), 0)
+		testing.expect(t, browser_menu_poll_allowed(w) && platform.next_menu_index(native) < 0)
+		testing.expect_value(t, source.console_added, ONLY_VALID_ACTIVATION)
+	}
+
+	@(test)
+	wren_native_menu_qr_before_new_window_stays_with_secondary :: proc(t: ^testing.T) {
+		REVISION :: u64(1)
+		SOURCE_ADDRESS :: "https://source.example/"
+		app := finder_test_app()
+		defer finder_test_end(app)
+		defer ui.views_destroy(&app.views)
+		app.cfg.homepage = "about:config"
+		first  := window_open(app, MENU_BATCH_SIZE)
+		source := window_open(app, MENU_BATCH_SIZE)
+		if !testing.expect(t, first != nil && source != nil) do return
+		views_register(app)
+		window_activate(app, source)
+		window_focus(app, source)
+		tab := tab_new_bare(app, source, SOURCE_ADDRESS)
+		source.menu.target, source.menu.items       = browser_menu_model(app, source, tab)
+		source.menu.installed, source.menu.revision = true, REVISION
+		if !menu_test_enqueue(t, source, "page.qr_code", 0, REVISION) ||
+		!menu_test_enqueue(t, source, "window.new", 0, REVISION) do return
+		if !testing.expect(t, browser_menu_batch_begin(source, menu_test_poll(source.win))) do return
+		testing.expect_value(t, len(browser_menu_batch_input(app, source)), 0)
+		source.win.offscreen = true
+		destination         := window_front(app)
+		if !testing.expect(t, destination != source && destination != first, "The second command opens a new front window") do return
+		window_activate(app, destination)
+		qr_build(app)
+		testing.expect(t, !ui.view_is_open(&app.views, QR_VIEW, window_view_instance(destination.id)))
+		window_activate(app, source)
+		qr_build(app)
+		instance := window_view_instance(source.id)
+		testing.expect(t, ui.view_is_open(&app.views, QR_VIEW, instance))
+		testing.expect_value(t, source.qr.address, SOURCE_ADDRESS)
+
+		platform.inject_event(source.win, {kind = .Key_Press, key = .A})
+		if !menu_test_enqueue(t, source, "window.new", 0, REVISION) do return
+		handed := browser_menu_batch_begin(source, menu_test_poll(source.win))
+		source.win.offscreen = true
+		if !testing.expect(t, handed) do return
+		// A profile worker's window borrow refuses the first close.
+		startup: Instance_Startup
+		startup.wake_busy.store(true)
+		app.profile_instance = &startup
+		window_close(app, source)
+		app.profile_instance = nil
+		if !testing.expect(t, startup.retry_window_close && window_by_id(app, source.id) == source) do return
+		testing.expect(t, ui.view_is_open(&app.views, QR_VIEW, instance))
+		testing.expect(t, !browser_menu_poll_allowed(source) && platform.next_menu_index(source.win) < 0)
+		events := browser_menu_batch_input(app, source)
+		if testing.expect_value(t, len(events), 1) {
+			testing.expect(t, events[0].kind == .Key_Press && events[0].key == .A)
+		}
+		testing.expect(t, browser_menu_poll_allowed(source))
+
+		window_close(app, source)
+		testing.expect(t, !ui.view_is_open(&app.views, QR_VIEW, instance))
+	}
 }
 
 @(test)
@@ -241,10 +692,16 @@ wren_native_menu_publishes_after_chrome_build :: proc(t: ^testing.T) {
 	// Watch delivery without starting a reload or touching the profile.
 	reload := Command { run = proc(_: ^App, tab: ^Tab, _: ^Command) { tab.console_added += 1 } }
 	w.menu.commands[reload_index] = &reload
-	menu_test_queue(app, fmt.temp("{}:{}:{}", w.id, first_revision, reload_index))
-	menu_test_queue(app, fmt.temp("{}:{}:{}", w.id, w.menu.revision, reload_index))
-	testing.expect(t, first.console_added == 0 && second.console_added == 0)
-	_ = shell_page_phase_end(app, nil)
+	testing.expect(t, !browser_menu_choose(app, w, fmt.temp("{}:{}:{}", w.id, first_revision, reload_index)))
+	testing.expect(t, browser_menu_choose(app, w, fmt.temp("{}:{}:{}", w.id, w.menu.revision, reload_index)))
 	ONLY_CURRENT_ACTIVATION :: 1
 	testing.expect(t, first.console_added == 0 && second.console_added == ONLY_CURRENT_ACTIVATION, "Only the new activation reaches the selected tab")
+
+	revision := w.menu.revision
+	w.own.palette.open = false
+	native.window      = nil
+	browser_menu_publish(app, w)
+	native.window = rawptr(&native)
+	testing.expect_value(t, w.menu.revision, revision)
+	testing.expect(t, w.menu.target.palette_keys && w.menu.items[reload_index].key == "", "A refused publication preserves the installed model")
 }

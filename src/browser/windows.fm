@@ -21,6 +21,7 @@
 //     frames goes to every window that shows (windows_spill);
 //   * a closed window closes its tabs; the last one ends the browser.
 
+#import "base:target"
 #import "std:slice"
 #import "std:strings"
 time :: #import "std:temporal"
@@ -61,15 +62,17 @@ Browser_Window :: struct {
 	surf:     render.Surface, // the window's swap chain, when it is not the primary one
 	primary:  bool, // its swap chain is the renderer's own (render.init)
 	headless_shared: bool, // a headless window with no Surface of its own: it renders into the primary offscreen target (window_activate resizes it to this window's size)
-	ui:   ^ui.State,
-	menu: Browser_Menu_State,
+	ui:        ^ui.State,
+	menu:      Browser_Menu_State,
+	clipboard: Clipboard_Window,
 	native_frame:  bool, // A system callback can run a full resize frame before its event pump returns.
 	using ctx:     Window_Ctx,
 	pacer:         Pacer, // its pacing (pacing.odin; the preferences and the timer are the process's: App.pacing)
 	minimized:     bool, // seen minimized by the last pass: no frames until it comes back
 	closing:       bool, // its last tab was closed: it closes at the end of the pass
 	closing_force: bool, // ... with the tabs it still has (a remote call asked)
-	finder:        Finder_Batch,
+	qr:     QR_Dialog,
+	finder: Finder_Batch,
 	installed_proof: Installed_Window_Proof,
 	zone:        Drop_Zone, // where its tabs were laid out (tab_drag.odin)
 	drop:        Drop_Slot, // a tab is carried over its tabs (`dropping`): where it would go, and its mark (tab_drag.odin)
@@ -195,6 +198,9 @@ window_focus :: proc(app: ^App, w: ^Browser_Window, raise: bool = false) {
 // window: forms_shell.odin).
 window_set_front :: proc(app: ^App, w: ^Browser_Window) {
 	if app.front == w do return
+	if previous := window_front(app); previous != nil && previous != w {
+		previous.clipboard.focus_revision += 1
+	}
 	urlbar_tabs_changed(app)
 	if app.front != nil && slice.contains(collections.to_slice(&app.windows), app.front) { window_invalidate(app.front, .Chrome) }
 	app.front = w
@@ -662,7 +668,12 @@ window_on_frame :: proc(user: rawptr) {
 // Whether the windows are shown to the user: neither --headless (no window at all) nor --hidden (made, never shown).
 windows_shown :: proc(app: ^App) -> bool { return !app.headless && !app.hidden }
 
-window_show :: proc(w: ^Browser_Window) { platform.show_window(w.win) }
+window_show :: proc(w: ^Browser_Window, activate: bool = true) {
+	#if target.OS == .Darwin {
+		if !activate { platform.show_without_activation(w.win); return }
+	}
+	platform.show_window(w.win)
+}
 
 // The outer rectangle of a window and whether it is maximized: what a session saves.
 window_placement :: proc(w: ^Browser_Window) -> (rect: [4]int, maximized: bool) {
@@ -674,7 +685,8 @@ window_placement :: proc(w: ^Browser_Window) -> (rect: [4]int, maximized: bool) 
 window_placement_set :: proc(w: ^Browser_Window, rect: [4]int, maximized: bool) { platform.set_placement(w.win, { rect, maximized }) }
 
 // A new window, empty (the caller puts a tab in it). `size` is in logical pixels; `at` is where its top left goes on the screen
-// (physical pixels), else the system centres it. nil when the system could not make the window or its swap chain.
+// (points on macOS, physical pixels elsewhere), else the system centres it.
+// nil when the system could not make the window or its swap chain.
 window_open :: proc(app: ^App, size: [2]int, at: Maybe([2]int) = nil, show: bool = true) -> ^Browser_Window {
 	fixed := app.wchrome.cfg.fixed_surface
 	bw    := (memory.new(Browser_Window, context.allocator) or_else nil)
@@ -737,21 +749,31 @@ window_close :: proc(app: ^App, w: ^Browser_Window, next_window: ^Browser_Window
 		// Native close has already revoked the owner. Keep its browser close pending.
 		if platform.is_closed(w.win) { w.closing, w.closing_force = true, true }
 		platform.cancel_close(w.win)
+		#if target.OS == .Darwin { browser_menu_reject_commands(w) }
 		finder_set_owner(w, true)
+		tab_drag_restore_parked(app, refusing = w)
 		return
 	}
 	if app.install.state == w.ui && !prefs_page.install_rebind(&app.install, successor.ui) {
 		// The old State still owns the controller and must keep accepting its replies.
 		w.closing, w.closing_force = false, false
 		platform.cancel_close(w.win)
+		#if target.OS == .Darwin { browser_menu_reject_commands(w) }
 		finder_set_owner(w, true)
+		tab_drag_restore_parked(app, refusing = w)
 		if w.tabs.count == 0 {
 			window_activate(app, w)
 			tab_open_new(app)
 		}
 		return
 	}
+	w.closing = true
+	tab_drag_window_closing(app, w)
+	ui.clipboard_cancel(w.ui)
+	clipboard_editor_discard_read(app, w)
+	#if target.OS == .Darwin { browser_menu_discard(app, w) }
 	ui.post_close(w.ui)
+	qr_window_destroy(app, w)
 	if app.finder_target == w {
 		successor.finder, w.finder = w.finder, {}
 		app.finder_target = successor
@@ -784,7 +806,6 @@ window_close :: proc(app: ^App, w: ^Browser_Window, next_window: ^Browser_Window
 	heir := app.windows.data[0]
 	// retarget app.licence before freeing w.ui and w.win so multi-window licence actions never use freed pointers
 	licence_retarget(app, w, heir)
-	if app.tab_drag.active && (app.tab_drag.source == w.id || app.tab_drag.window == w.id) { tab_drag_end(app) }
 	if w.primary {
 		if heir.headless_shared {
 			// headless: no surfaces, one offscreen target. The heir simply becomes the primary and keeps rendering into it.
@@ -803,6 +824,7 @@ window_close :: proc(app: ^App, w: ^Browser_Window, next_window: ^Browser_Window
 	memory.free(w.title, context.allocator); memory.free(w.title_page, context.allocator); memory.free(w.title_url, context.allocator)
 	window_chrome_forget(app, w.win)
 	platform.destroy_window(w.win)
+	clipboard_order_forget(app, w.win)
 	memory.free(w, context.allocator)
 	if was_front || app.front == w { app.front = nil }
 	wake_retarget(app)
@@ -818,8 +840,15 @@ window_close :: proc(app: ^App, w: ^Browser_Window, next_window: ^Browser_Window
 window_causes :: proc(app: ^App, w: ^Browser_Window) -> (causes: Loop_Causes) {
 	// A wake for this batch can already have been consumed by a native poll.
 	if finder_ready(app, w) { causes += { .Asked } }
+	#if target.OS == .Darwin {
+		if browser_menu_pending(w) || platform.events_waiting(w.win) { causes += { .Input } }
+	} else {
+		if (w.clipboard.awaiting != 0 || clipboard_order_native_write(app, w.win)) && platform.events_waiting(w.win) { causes += { .Input } }
+	}
 	if w.minimized || window_tabs(app, w).count == 0 do return
-	if w.win.events.count > w.win.returned || w.win.injected.count > 0 { causes += { .Input } }
+	#if target.OS != .Darwin {
+		if w.win.events.count > w.win.returned || w.win.injected.count > 0 { causes += { .Input } }
+	}
 	if window_has_request(w) { causes += { .Asked } }
 	if ui.needs_frame(w.ui) { causes += { .Interface_Animation } }
 	if ui.wake_due(w.ui) { causes += { .Interface_Wake } }
@@ -841,11 +870,12 @@ windows_pass :: proc(app: ^App) -> bool {
 
 	order, causes := collections.to_slice(&app.pass_order), collections.to_slice(&app.pass_causes)
 	any_cause     := view_windows_busy(app) // views_external.odin: a view in a window of its own has input, a wake or an animation
-	wake := 0
+	wake := clipboard_order_tick_views(app, 0)
 
 	for w, i in order {
 		window_activate(app, w)
 		w.minimized = app.windows.count > 1 && platform.is_minimized(w.win)
+		wake        = clipboard_editor_tick(app, w, wake)
 		causes[i]   = window_causes(app, w)
 		any_cause ||= causes[i] != {}
 		if ms := ui.wake_in_ms(w.ui); ms > 0 && !w.minimized && (wake == 0 || ms < wake) { wake = ms }
@@ -867,14 +897,29 @@ windows_pass :: proc(app: ^App) -> bool {
 		idled = true
 		app.rates.sleeps += 1
 	}
+	_ = clipboard_order_tick_views(app, 0)
 	frames_before := app.rates.frames
 	defer if idled && app.rates.frames == frames_before && the_app == app { loop_rates_barren(&app.rates, app.loop.last_quiet, loop_ms(app, time.monotonic_now())) }
 	app.pass_first = true
 
 	for w, i in order {
+		_ = clipboard_editor_tick(app, w, 0)
+		#if target.OS == .Darwin {
+			// A previous window can pump AppKit after the cause scan.
+			w.minimized ||= app.windows.count > 1 && platform.is_minimized(w.win)
+		}
 		if w.minimized {
 			window_activate(app, w)
-			platform.poll_events(w.win, false)
+			#if target.OS == .Darwin {
+				browser_menu_discard(app, w)
+				if browser_menu_poll_allowed(w) {
+					events := platform.poll_events(w.win, false)
+					platform.discard_menu_commands(w.win)
+					clipboard_events(app, w, events)
+				}
+			} else {
+				clipboard_events(app, w, clipboard_poll(app, w))
+			}
 			finder_after_poll(app, w)
 
 			for tab in collections.to_slice(&w.tabs) { if tab.page != nil { page.set_page_visible(tab.page, false) } }
@@ -890,6 +935,7 @@ windows_pass :: proc(app: ^App) -> bool {
 		if w.frames_requested > 0 { w.frames_requested -= 1 }
 	}
 
+	if app.pass_first && !app.quitting { _ = frame_tasks(app) }
 	app.pass_first = false
 	if app.quitting do return false
 	session_open_other_windows(app) // (windows Ctrl+Shift+T brought back)
@@ -900,11 +946,13 @@ windows_pass :: proc(app: ^App) -> bool {
 
 	for w in collections.to_slice(&app.windows) {
 		if platform.is_closed(w.win) {
+			ui.clipboard_cancel(w.ui)
 			if native_closed == nil { native_closed = w }
 			continue
 		}
 		if survivor == nil { survivor = w }
 		if shell_closed == nil && w.closing && (w.closing_force || window_tabs(app, w).count == 0) {
+			ui.clipboard_cancel(w.ui)
 			shell_closed = w
 		}
 	}
@@ -993,12 +1041,12 @@ tab_move :: proc(app: ^App, t: ^Tab, dest: ^Browser_Window, at := -1, devtools_f
 	return true
 }
 
-// Moves `t` to a window of its own, near `at` (the top left of the window, in screen pixels; else beside the one it comes from).
+// Moves `t` to a window of its own, at a screen position as in window_open, or beside its source.
 // nil when it is alone in its window (it already has one) or the system could not make the window.
-tab_detach :: proc(app: ^App, t: ^Tab, at: Maybe([2]int) = nil, focus: bool = true) -> ^Browser_Window {
+tab_detach :: proc(app: ^App, t: ^Tab, at: Maybe([2]int) = nil, focus: bool = true, devtools_follow: bool = true) -> ^Browser_Window {
 	src, _ := window_of_tab(app, t)
 	if src == nil || window_tabs(app, src).count < 2 do return nil
-	return tab_to_new_window(app, t, src, at, true, focus)
+	return tab_to_new_window(app, t, src, at, devtools_follow, focus)
 }
 
 // A new window with a home tab (Ctrl+N).
@@ -1023,9 +1071,12 @@ tab_to_new_window :: proc(app: ^App, t: ^Tab, src: ^Browser_Window, at: Maybe([2
 		off := int(40 * scale)
 		pos  = [2]int {r[0] + off, r[1] + off}
 	}
-	nw := window_open(app, size, pos)
+	// Showing a hidden AppKit window normally makes it key and takes the source's mouse capture.
+	show := focus || target.OS != .Darwin
+	nw   := window_open(app, size, pos, show)
 	if nw == nil do return nil
 	tab_move(app, t, nw, devtools_follow = devtools_follow)
+	if !show && windows_shown(app) { window_show(nw, activate = false) }
 	if focus { window_focus(app, nw, true) }
 	return nw
 }
@@ -1045,7 +1096,11 @@ window_label :: proc(app: ^App, w: ^Browser_Window) -> string {
 windows_shutdown_begin :: proc(app: ^App, storage: ^ui.Storage_Close) {
 	front := window_front(app)
 
+	for view in collections.to_slice(&app.view_windows) { ui.clipboard_cancel(&view.state) }
+
 	for w in collections.to_slice(&app.windows) {
+		ui.clipboard_cancel(w.ui)
+		clipboard_editor_discard_read(app, w)
 		if w == front do continue
 		window_activate(app, w)
 		window_own_destroy(app, &w.own, storage)
@@ -1065,6 +1120,7 @@ windows_forget_tabs :: proc(app: ^App) {
 // The toolkit states of every window, and their address fields.
 windows_destroy_ui :: proc(app: ^App) {
 	for w in collections.to_slice(&app.windows) {
+		qr_window_destroy(app, w)
 		licence_retarget(app, w, nil)
 		address_destroy(w)
 		prefs_page.standard_unwatch(&w.standard)
@@ -1090,6 +1146,7 @@ windows_destroy :: proc(app: ^App) {
 		tab_groups_destroy(&w.groups)
 		memory.free(w.ui, context.allocator)
 		platform.destroy_window(w.win)
+		clipboard_order_forget(app, w.win)
 		memory.free(w, context.allocator)
 	}
 

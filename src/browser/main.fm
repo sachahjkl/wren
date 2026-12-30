@@ -85,6 +85,7 @@ Doc_Load :: struct {
 	from_cache:  fetch.Cache_Outcome, // where the document came from (the status bar says so)
 	started\  _ns: i64, // the loop clock when the navigation began (Navigation Timing)
 	response\ _ns: i64, // ... and when the head of the answer arrived
+	eval_waits_for_document: bool, // The read can finish before the body arrives.
 }
 
 Load_Failure :: enum u8 { None, Other, Tls }
@@ -166,10 +167,12 @@ App :: struct {
 	loop:     host.Loop,
 	client:   net.Client,
 	blocking: host.Blocking_Pool,
-	writer:   host.File_Writer, // every file of the profile, the shell's and the pages' (profile_writes.odin)
-	dialogs:  host.Dialogs, // the system's modal dialogs, a thread each (a person answers them: no work of the blocking pool)
-	prefs:    config.Prefs, // every tunable of the browser (about:config)
-	cfg:      Settings, // the shell's own, derived from prefs
+	clipboard_workers: Clipboard_Workers,
+	clipboard_order:   Clipboard_Order_State,
+	writer:  host.File_Writer, // every file of the profile, the shell's and the pages' (profile_writes.odin)
+	dialogs: host.Dialogs, // the system's modal dialogs, a thread each (a person answers them: no work of the blocking pool)
+	prefs:   config.Prefs, // every tunable of the browser (about:config)
+	cfg:     Settings, // the shell's own, derived from prefs
 	page_settings:     page.Settings,
 	config\ _view:     Config_View,
 	settings_view:     prefs_page.Page, // about:settings (settings_page.odin)
@@ -298,8 +301,6 @@ App :: struct {
 	sa_view:    Window_View, // storage_access_shell.odin: the prompt of the head of sa_queue
 	ask_state:  Ask_State, // fs_shell.odin: a page's file system permission prompt
 	notes:      Notification_Shell, // notification_shell.odin: the pages' system notifications
-	qr_url:     string, // qr_shell.odin: the address whose QR code is shown ("": none), owned
-	qr_view:    Window_View, // qr_shell.odin: where it is shown
 	vault:      Vault_Shell, // vault_shell.odin: the Vault (src/vault) and its surfaces
 	key_pin:    Key_Pin_Dialog, // webauthn_shell.odin: the security key's PIN, asked while a ceremony runs
 	passkey_choice: Passkey_Choice, // passkey_choice.odin: a page's passkey request, from the Vault or the platform
@@ -499,7 +500,12 @@ tab_close_in :: proc(app: ^App, w: ^Browser_Window, index: int) {
 tab_close_by_user :: proc(app: ^App, t: ^Tab) {
 	w, _ := window_of_tab(app, t)
 	if w != nil && app.favs.cfg.close_with_last_tab && app.windows.count == 1 && window_tabs(app, w).count == 1 {
-		platform.request_close(w.win)
+		#if fm_target.OS == .Darwin {
+			// Reject later menu input as soon as the pump accepts the close request.
+			if platform.request_close(w.win) { w.closing = true }
+		} else {
+			platform.request_close(w.win)
+		}
 		return
 	}
 	tab_close_tab(app, t)
@@ -558,10 +564,18 @@ set_status :: proc(t: ^Tab, s: string) {
 // Navigation
 
 // What the user typed: a URL, a file path, or a bare host.
-normalize_address :: proc(input: string) -> string {
+@(nonblocking)
+normalize_address :: proc(input, home: string) -> string {
 	s := strings.trim_space(input)
-	if u, ok := local_path_url(s); ok { return u } // C:\dir\page.html, \\server\share, ~ (local_paths.odin)
+	if u, ok := local_path_url_with_home(local_path_input(s), home); ok { return u }
 	if s == "about:" do return ABOUT_URL
+	if strings.has_prefix(s, VIEW_SOURCE) {
+		// Check access to the same file URL that the loader will open.
+		if u, ok := local_path_url_with_home(local_path_input(s[len(VIEW_SOURCE):]), home); ok {
+			return strings.concatenate([]string {VIEW_SOURCE, u}, context.temp_allocator) or_else ""
+		}
+		return s
+	}
 	if !strings.contains(s, "://") && !strings.has_prefix(s, "about:") && !strings.has_prefix(s, "data:") && s != "" {
 		return (strings.concatenate([]string {"https://", s}, context.temp_allocator) or_else "")
 	}
@@ -580,13 +594,14 @@ navigate :: proc(app: ^App, t: ^Tab, address: string, from: ^page.Page = nil, us
 	// asked by the chrome during a chrome frame (shell_frames.odin): once the page holding the thread is done (a form's
 	// method and body come from page input, which is never handled there)
 	if shell_nested() { shell_defer({ kind = .Navigate, tab = t.id, text = (strings.clone(address, context.allocator) or_else ""), flag = user_activation, .record, .restore, .cache, .origin, .from }); return true }
-	target := (strings.clone(normalize_address(address), context.temp_allocator) or_else "")
+	home   := app.wchrome.address_home
+	target := (strings.clone(normalize_address(address, home), context.temp_allocator) or_else "")
 	origin := origin
 	if target == "" { target, origin = (strings.clone(app.cfg.homepage, context.temp_allocator) or_else ""), .User } // (the person's own setting)
 	verdict := nav_judge(origin, from != nil ? & from.env: nil, app.loader.profile.settings.file_access, target)
 	if words, searched := home_search_words(target); searched && verdict.acts {
 		// the start page's search box (about:home?q=...): what the address bar does with the same text
-		target  = strings.trim_space(words) == "" ?HOME_URL: (strings.clone(normalize_address(address_or_search(app, words)), context.temp_allocator) or_else "")
+		target  = strings.trim_space(words) == "" ?HOME_URL: (strings.clone(normalize_address(address_or_search(app, words), home), context.temp_allocator) or_else "")
 		verdict = nav_judge(origin, from != nil ? & from.env: nil, app.loader.profile.settings.file_access, target)
 	}
 	if verdict.refuse != "" { nav_refused(t, from, target, verdict.refuse); return false }
@@ -637,7 +652,7 @@ navigate :: proc(app: ^App, t: ^Tab, address: string, from: ^page.Page = nil, us
 	shown := target
 	if strings.has_prefix(target, VIEW_SOURCE) {
 		load.view_source = true
-		target = (strings.clone(normalize_address(target[len(VIEW_SOURCE):]), context.temp_allocator) or_else "")
+		target = (strings.clone(normalize_address(target[len(VIEW_SOURCE):], home), context.temp_allocator) or_else "")
 	}
 	// (a link of a built-in page opens as the address bar would: about:demos links to local files)
 	if from != nil && !verdict.trusted { load.initiator, load.has_initiator = fetch.environment_clone(from.env), true }
@@ -756,7 +771,7 @@ page_navigate :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
 		if navigate(app, t, (strings.clone(req.url, context.temp_allocator) or_else ""), p) && req.has_nav_state { page.session_set_nav_state(&t.session, req.nav_state, true) }
 	case .Replace:
 		// judged before the entry changes: a refused address (nav_trust.odin) must not replace the page's entry
-		v := nav_judge(.Page, &p.env, app.loader.profile.settings.file_access, normalize_address(req.url))
+		v := nav_judge(.Page, &p.env, app.loader.profile.settings.file_access, normalize_address(req.url, app.wchrome.address_home))
 		if v.refuse != "" {
 			nav_refused(t, p, req.url, v.refuse)
 			break
@@ -892,7 +907,8 @@ show_error_page :: proc(app: ^App, load: ^Doc_Load, e: Error_Text) {
 		nav_adopt(app, t, load.page)
 	}
 	load.failed = e.kind == .Tls ? .Tls: .Other
-	title      := error_tab_title(t.url)
+	load.eval_waits_for_document = false
+	title := error_tab_title(t.url)
 	page.load_html(load.page, transmute([]byte) error_page_html(e, t.url, title))
 	memory.free(t.title, context.allocator)
 	t.title = (strings.clone(title, context.allocator) or_else "")
@@ -964,6 +980,7 @@ document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 				status = r.status, from_cache = r.cache == .Hit, mime = load.mime, redirects = r.redirected ?1: 0,
 			})
 		nav_adopt(app, t, load.page)
+		load.eval_waits_for_document = page.storage_loading(load.page)
 		if !load.view_source && r.status < 400 { global_history_visit(app, t, r.url, "") }
 		csp\ _h := http.get_all(r.headers, "content-security-policy")
 		ro\  _h := http.get_all(r.headers, "content-security-policy-report-only")
@@ -986,20 +1003,52 @@ looks_like_wasm :: proc(data: []byte) -> bool {
 	return len(data) >= 4 && data[0] == 0 && data[1] == 'a' && data[2] == 's' && data[3] == 'm'
 }
 
+@(private)
+Pending_Document_Module :: struct { data: []byte, tag: u32, storage_waiter: page.Storage_Waiter }
+
+@(private)
+document_module_loaded :: proc(p: ^page.Page, data: []byte) {
+	t := (^Tab)(p.web.embedder.user)
+	t.load.eval_waits_for_document = false
+	_, ok, err := page.load_module(p, data, t.url)
+	if ok { set_status(t, fmt.temp("{}: running", t.url)) } else { set_status(t, err); tab_log(t, .Error, err) }
+	page.render_begin(p) // the document is what the module built
+}
+
+@(private)
+document_module_resume :: proc(p: ^page.Page, data: rawptr) {
+	pending := (^Pending_Document_Module)(data)
+	if p != nil && !p.close_pending && p.tag == pending.tag {
+		t := (^Tab)(p.web.embedder.user)
+		if t != nil && t.page == p && t.load != nil && !t.load.stopped {
+			if page.storage_wait(p, &pending.storage_waiter, document_module_resume, pending) do return
+			document_module_loaded(p, pending.data)
+			request_frames(the_app, 2)
+		}
+	}
+	memory.free_slice(pending.data, context.allocator)
+	memory.free_ptr(pending, context.allocator)
+}
+
 document_loaded :: proc(app: ^App, load: ^Doc_Load, data: []byte) {
-	t        := load.tab
 	p        := load.page
 	load.task = base.NIL_HANDLE
-	if load.view_source { show_source(app, load, data); return }
+	if load.view_source { load.eval_waits_for_document = false; show_source(app, load, data); return }
 	if looks_like_wasm(data) || load.action == .Wasm {
-		// the document is a module
-		_, ok, err := page.load_module(p, data, t.url)
-		if ok { set_status(t, fmt.temp("{}: running", t.url)) } else { set_status(t, err); tab_log(t, .Error, err) }
-		page.render_begin(p) // the document is what the module built
+		if page.storage_loading(p) {
+			pending     := (memory.new(Pending_Document_Module, context.allocator) or_else nil)
+			pending.data = (memory.make_slice(byte, len(data), context.allocator) or_else nil)
+			copy(pending.data, data)
+			pending.tag = p.tag
+			load.bytes  = len(data)
+			_ = page.storage_wait(p, &pending.storage_waiter, document_module_resume, pending)
+		} else {
+			document_module_loaded(p, data)
+		}
 		return
 	}
 	switch load.action {
-	case .Text: show_text(app, load, data); return
+	case .Text: load.eval_waits_for_document = false; show_text(app, load, data); return
 	case .Image: show_image_document(app, load); return
 	case .Download:
 		// (only an error status gets here: a successful one became a download)
@@ -1018,6 +1067,7 @@ document_parsed :: proc(p: ^page.Page, user: rawptr, d: ^page.Parsed_Document) {
 	load := (^Doc_Load)(user)
 	t    := load.tab
 	app  := the_app
+	if t.load != load || load.stopped || t.page != p do return
 	request_frames(app, 3)
 	if !d.decoded {
 		show_error_page(app, load, {kind = .Content, headline = "This page can't be shown", explain = "Its text could not be decoded.", detail = fmt.temp("encoding {:q}", load.charset)})
@@ -1035,6 +1085,7 @@ document_parsed :: proc(p: ^page.Page, user: rawptr, d: ^page.Parsed_Document) {
 	recovery_touch(app) // (the document is there: its title and, a moment later, where it is scrolled)
 	set_status(t, fmt.temp("HTTP {}{}, {} bytes ({}), {} nodes", load.status, cache_status_suffix(load.from_cache), load.bytes, d.encoding, r.nodes))
 	start_scripts(app, load)
+	load.eval_waits_for_document = false
 	page.scripts_start(p) // JavaScript (js_scripts.odin)
 }
 
@@ -1616,20 +1667,52 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	prof_end(.Wait)
 	prof_begin(.Events)
 	ui_cdp_frame(app, wnd) // ui_cdp.odin: the toolkit's endpoint, when TRAME_DEVTOOLS is set: its input goes into this poll
-	events := platform.poll_events(active_window(app).win, false)
-	browser_menu_poll(app, wnd)
-	tab_scale_follow(app, current_tab(app)) // zoom.odin: the window changed monitor, or the tab came from a window of another scale
+	events: []platform.Event
+	ordered_input := false
+	// Invalidate after the frame, since it consumes its current causes.
+	defer {
+		#if fm_target.OS == .Darwin {
+			if wnd.menu.batch.active && !wnd.native_frame { window_invalidate(wnd, .Input) }
+		}
+	}
+	#if fm_target.OS == .Darwin {
+		if browser_menu_poll_allowed(wnd) { events = platform.poll_events(wnd.win, false) }
+		ordered_input = browser_menu_batch_begin(wnd, events)
+	} else {
+		events = clipboard_poll(app, wnd)
+	}
 	platform.frame_gate_stage(gate, .Work) // the page phase (chrome frames may be made in it: shell_frames.odin)
+
+	#if fm_target.OS == .Darwin {
+		if ordered_input {
+			events = nil
+			if platform.is_minimized(wnd.win) {
+				// The poll can minimize the window before deferred shell actions run.
+				browser_menu_discard(app, wnd)
+			} else if shell_actions_run(app) {
+				events = browser_menu_batch_input(app, wnd)
+			}
+		}
+	}
+	clipboard_batch: Clipboard_Batch
+	defer clipboard_batch_free(&clipboard_batch)
+	clipboard_collect(app, wnd, events, &clipboard_batch)
+	tab_scale_follow(app, current_tab(app)) // zoom.odin: the window changed monitor, or the tab came from a window of another scale
 
 	// back from another window (the Windows settings, say): the desktop integration may have changed there
 	for e in events {
-		if e.kind == .Activate { desktop_note_activate() }
+		if e.kind == .Activate {
+			wnd.clipboard.focus_revision += 1
+			desktop_note_activate()
+		}
 		// the window the user is in is the one the process acts on outside a frame (windows.odin)
 		if (e.kind == .Activate && active_window(app).win.active) || e.kind == .Mouse_Press || e.kind == .Key_Press { window_set_front(app, app.active) }
 	}
 
-	shell_actions_run(app) // shell_frames.odin: what the last build asked of the list of tabs (a tab closed, a tab out of its bar)
-	finder_after_poll(app, wnd)
+	if !ordered_input {
+		shell_actions_run(app) // shell_frames.odin: what the last build asked of the list of tabs (a tab closed, a tab out of its bar)
+		if browser_menu_poll_allowed(wnd) { finder_after_poll(app, wnd) }
+	}
 	tab_drag_events(app, events) // tab_drag.odin: a tab carried by this window's press
 	remote_record_events(app, events) // remote_extras.odin: a recording of the input, when one runs
 	notification_events(app, events) // notification_shell.odin: a click on a page's notification, its end
@@ -1648,6 +1731,7 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	events = shell_after_loop(app, events) // (chrome frames made under the loop's scripts took the chrome's input)
 	// a window whose last tab just left (a move: the window closes at the end of the pass) has nothing to build
 	if wnd.tabs.count == 0 && app.windows.count > 1 {
+		ui.clipboard_cancel(wnd.ui)
 		shell_page_phase_end(app, nil)
 		memory.free_all(context.temp_allocator)
 		return
@@ -1669,7 +1753,8 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	if ui.needs_frame(wnd.ui) { why += { .Interface_Animation } }
 	if ui.wake_due(wnd.ui) { why += { .Interface_Wake } }
 	if platform.take_paint_request(wnd.win) { why += { .Repaint } }
-	if (idled && why == {}) || resize_echo_frame(app, events, ran, page_wants_frame) { // (pacing.odin: a copy of a resize step's picture is not presented)
+	// Deliver a collected reply even if the frame has no other work after a resize step.
+	if clipboard_batch.count == 0 && ((idled && why == {}) || resize_echo_frame(app, events, ran, page_wants_frame)) {
 		shell_page_phase_end(app, nil)
 		memory.free_all(context.temp_allocator)
 		return
@@ -1689,6 +1774,7 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	page_cursor_events(app, events) // page_cursor.odin: a press on the page keeps its cursor
 	dnd_events(app, events) // dnd_shell.odin: drags of other applications over the window
 	route_page_input(app, events)
+	clipboard_deliver_batch(app, wnd, &clipboard_batch)
 	events = forms_unconsumed_events(app, events) // keys the page used do not reach the chrome
 	events = history_tree_events(app, events) // the wheel and zoom keys of about:history's tree (history_tree.odin)
 	events = chrome_zoom_events(app, events) // Ctrl+wheel and Ctrl +, -, 0 for the interface itself (chrome_zoom.odin)
@@ -1739,9 +1825,12 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	#if fm_target.OS == .Darwin {
 		if wnd.installed_proof.enabled { chrome_page = installed_window_page_id(current_tab(app)) }
 	}
+	if wnd.closing { ui.clipboard_cancel(wnd.ui) }
+	editor_events, held_editor_read := clipboard_editor_events(wnd, events)
 	ui.build_frame(active_window(app).ui, {
-			window_size = size, .events, .dt, animations = os_animations_enabled(app),
+			window_size = size, events = editor_events, .dt, animations = os_animations_enabled(app),
 			dpi_scale = display_scale_of(app), base = base_style, clipboard_set = ui.window_clipboard_set, // (the toolkit adds the zoom: appearance.zoom)
+			clipboard_order = clipboard_order_editor, clipboard_write = clipboard_order_write,
 			disable_zoom = true, // Ctrl+Plus / Minus / 0 and Ctrl+wheel zoom the page (zoom.odin), not the chrome
 			window = active_window(app).win, frame_ms = wnd.pacer.frame_ms, // the integrated title bar's regions; scroll animations on the vblank clock
 			inactive = !window_is_front(app), // a window in the back shows no caret in its fields (windows.odin)
@@ -1749,6 +1838,7 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 			build_ui(app)
 			remote_notice(app)
 		})
+	if held_editor_read != nil { clipboard_retire(app, held_editor_read) }
 	window_layout_check(wnd) // schedules .Layout (or .Status_Bar for status-bar errand) when box rects or scroll bounds changed
 	licence_frame(app) // license_shell.odin: about:wren again after an answer of the licence's store
 	updates_frame(app) // updates.odin: update.auto as the install says, each change of the updater said once
@@ -1924,7 +2014,7 @@ app_start_rollback :: proc(app: ^App, done: Start_Cleanups, preload: ^Font_Prelo
 		base.scope_close(app.process)
 		page.shutdown_threads()
 	}
-	if .Dialogs_And_Loader in done { page.storage_manager_destroy(&app.storage) }
+	if .Dialogs_And_Loader in done { page.storage_manager_destroy(&app.storage, browser_idb_settle, app) }
 	if .Shell_State in done {
 		host.loop_drain(&app.loop)
 		page.images_shutdown()
@@ -1935,10 +2025,15 @@ app_start_rollback :: proc(app: ^App, done: Start_Cleanups, preload: ^Font_Prelo
 		page.timeline_shutdown()
 		http_cache_stop(app)
 		host.dialogs_destroy(&app.dialogs)
+		cookies.clear_all(&app.profile.jar)
+		profile_cookies_reclaim(app)
 		app_pools_end(app)
 	}
 	if .Net_Client in done { net.client_destroy(&app.client) }
-	if .Dialogs_And_Loader in done { fetch.profile_destroy(&app.profile) }
+	if .Dialogs_And_Loader in done {
+		profile_cookies_shutdown(app)
+		fetch.profile_destroy(&app.profile)
+	}
 	if .Appearance in done { appearance_destroy(app) }
 	if .Shell_State in done {
 		page.compile_shutdown()
@@ -2050,11 +2145,14 @@ app_start :: proc(raw: []string) -> ^App {
 		return nil
 	}
 	desktop_early_init() // the windows' AppUserModelID, before the first one exists
-	if !startup_profile_state(app, instance_owns_profile(app)) {
+	storage: page.Storage_Prepared
+	if !startup_profile_state(app, instance_owns_profile(app), &storage) {
 		start_error_report("cannot start the profile worker", headless_mode)
 		app_start_rollback(app, done, nil)
 		return nil
 	}
+	storage_pending := true
+	defer if storage_pending { startup_storage_discard(&storage) }
 	done += {.Profile_State}
 	if !app.ui_chores_prepared {
 		start_error_report("cannot prepare the toolkit workers", headless_mode)
@@ -2121,8 +2219,9 @@ app_start :: proc(raw: []string) -> ^App {
 	fetch.loader_init(&app.loader, &app.loop, &app.client, &app.blocking, &app.profile)
 	blocker_start(app) // blocker_shell.odin: the content blocker listens to the loader from here on
 	host.phase("storage")
-	page.storage_manager_init(&app.storage, &app.loop, &app.blocking, app.cfg.persist_profile ?app.profile_dir: "", &app.writer)
 	app.page_settings = page.settings_from_prefs(&app.prefs)
+	page.storage_manager_install(&app.storage, &app.loop, &app.blocking, &storage, &app.writer, &app.loader, &app.page_settings)
+	storage_pending = false
 	user_stylesheet_sync(app)
 	done += {.Dialogs_And_Loader}
 	host.phase("script runtime")
@@ -2233,7 +2332,7 @@ app_start :: proc(raw: []string) -> ^App {
 	notification_shell_init(app) // notification_shell.odin: system notifications of pages
 	ext_shell_start(app) // ext_shell.odin: browser extensions (their list and packages load off the loop thread)
 	storage_access_shell_init(app)
-	clipboard_js_init(app) // clipboard_win.odin: navigator.clipboard
+	clipboard_js_init(app)
 	drop_files_init(app) // local_paths.odin
 	app_commands_init(app) // app_commands.odin: the mouse's back / forward buttons
 	ui_cdp_start(app, initial_window)
@@ -2280,6 +2379,11 @@ app_turn :: proc(app: ^App) -> bool {
 	return true
 }
 
+@(private)
+browser_idb_settle :: proc(data: rawptr) {
+	browser_shutdown_settle((^App)(data), "IndexedDB completions")
+}
+
 // The browser ends: what it keeps is written, everything it holds is let go, the renderer's device above all, here and under the watchdog. A
 // process that ends holding its device leaves that to the system, inside the end of the process, where nothing can hurry or end it: with
 // every core busy the process stayed there 6 to 15 s (a `wren ctl quit` that waits for it, past 20 s), against 40 ms once it had let go.
@@ -2319,7 +2423,6 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	fs_shell_destroy(app)
 	notification_shell_destroy(app)
 	ext_shell_stop(app) // ext_shell.odin: backgrounds stopped, storage written (before the pages and the service workers go)
-	memory.free(app.qr_url, context.allocator); app.qr_url = ""
 	storage_access_shell_destroy(app)
 	host.shutdown_step("vault_shell_destroy")
 	vault_shell_destroy(app) // vault_shell.odin: a helper still at work is stopped (it holds keys: it never outlives the browser)
@@ -2374,7 +2477,7 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	images_shell_destroy(app)
 	canvas_shell_destroy(app)
 	host.shutdown_step("page.storage_manager_destroy")
-	page.storage_manager_destroy(&app.storage) // writes what is not saved yet
+	page.storage_manager_destroy(&app.storage, browser_idb_settle, app)
 	host.shutdown_step("page.shutdown_threads")
 	page.shutdown_threads() // the App's style threads
 	host.shutdown_step("page_thread_destroy")
@@ -2398,12 +2501,15 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	host.shutdown_step("host.dialogs_destroy")
 	host.dialogs_destroy(&app.dialogs) // (a dialog still open is let go: nobody waits for its answer)
 	host.shutdown_step("host.blocking_destroy")
+	cookies.clear_all(&app.profile.jar)
+	profile_cookies_reclaim(app)
 	app_pools_end(app)
 	host.shutdown_step("downloads_shutdown")
 	downloads_shutdown(app) // (no write or dialog of theirs is running any more)
 	host.shutdown_step("net.client_destroy")
 	net.client_destroy(&app.client)
 	host.shutdown_step("fetch.profile_destroy")
+	profile_cookies_shutdown(app)
 	fetch.profile_destroy(&app.profile)
 	host.shutdown_step("appearance_destroy")
 	appearance_destroy(app)

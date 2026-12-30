@@ -6,10 +6,16 @@
 
 DEFAULT_RESERVE_BYTES :: 0
 
-cell_block_open :: proc(rt: ^Runtime) {}
+Cell_Block :: struct {}
 
-cell_block_close :: proc(rt: ^Runtime) {}
+cell_block_size :: #force_inline proc "contextless" (_: ^Runtime) -> int { return 0 }
 
-cell_block_take :: proc(rt: ^Runtime, size: int) -> rawptr { return nil }
+cell_block_has :: #force_inline proc "contextless" (_: ^Runtime, _: rawptr) -> bool { return false }
 
-cell_block_spare :: proc(rt: ^Runtime, size: int) -> rawptr { return nil }
+cell_block_open :: proc(_: ^Runtime) {}
+
+cell_block_close :: proc(_: ^Runtime) {}
+
+cell_block_take :: proc(_: ^Runtime, _: int) -> rawptr { return nil }
+
+cell_block_spare :: proc(_: ^Runtime, _: int) -> rawptr { return nil }

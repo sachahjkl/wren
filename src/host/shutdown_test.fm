@@ -7,13 +7,61 @@ fmt :: #import "std:format"
 #import "std:sync"
 #import "std:testing"
 time :: #import "std:temporal"
-#import "wb:base"
 
 // The slow-report tests need only one watchdog tick before a warning is due.
 @(private = "file") WATCHDOG_WARN_MS :: 1
 @(private = "file") WATCHDOG_TICK :: time.Millisecond
 // Rounds of two teardowns ending at the same moment.
 @(private = "file") TEARDOWNS_AT_ONCE :: 50
+
+// Bound test handoffs without requiring either thread to consume time before it proceeds.
+@(private) HOST_TEST_HANDOFF :: 5 * time.Second
+
+@(private)
+Host_Test_Event :: struct {
+	mutex:   sync.Mutex,
+	changed: sync.Cond,
+	count:   int,
+}
+
+@(private)
+host_test_signal :: proc(event: ^Host_Test_Event) {
+	sync.mutex_lock(&event.mutex)
+	event.count += 1
+	sync.cond_signal(&event.changed)
+	sync.mutex_unlock(&event.mutex)
+}
+
+@(private)
+host_test_wait :: proc(event: ^Host_Test_Event, timeout: time.Duration, count := 1) -> bool {
+	sync.mutex_lock(&event.mutex)
+	defer sync.mutex_unlock(&event.mutex)
+	deadline := time.monotonic_advance(time.monotonic_now(), timeout)
+
+	for event.count < count {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 || !sync.cond_wait_with_timeout(&event.changed, &event.mutex, remaining) do break
+	}
+
+	return event.count >= count
+}
+
+@(private)
+Shutdown_Test_Log :: struct {
+	event: Host_Test_Event,
+	level: log.Level,
+	text:  string,
+}
+
+@(private)
+shutdown_test_logger :: proc(probe: ^Shutdown_Test_Log) -> Logger {
+	// The probe remains alive until shutdown_end joins the reporter.
+	return log.logger_make(proc(data: rawptr, call: log.Logger_Mode, level: log.Level, text: string, _: []log.Field, _: Source_Place) -> bool {
+			probe := (^Shutdown_Test_Log)(data)
+			if call == .Log && level == probe.level && strings.contains(text, probe.text) { host_test_signal(&probe.event) }
+			return true
+		}, probe)
+}
 
 @(test)
 shutdown_watchdog_names_what_waits :: proc(t: ^testing.T) {
@@ -22,15 +70,18 @@ shutdown_watchdog_names_what_waits :: proc(t: ^testing.T) {
 	defer _ = os.remove(directory)
 	path := fmt.temp("{}/shutdown.log", directory)
 	defer _ = os.remove(path)
-	stop: sync.Sema
-	th := thread_start(proc(data: rawptr) { sync.sema_wait((^sync.Sema)(data)) }, &stop, name = "test-stuck-thread")
-	testing.expect(t, th != nil)
+	stop: Host_Test_Event
+	th := thread_start(proc(data: rawptr) { _ = host_test_wait((^Host_Test_Event)(data), 2 * HOST_TEST_HANDOFF) }, &stop, name = "test-stuck-thread")
+	if !testing.expect(t, th != nil) do return
 
-	shutdown_begin(path, warn_ms = WATCHDOG_WARN_MS, force_ms = 0, tick = WATCHDOG_TICK)
-	shutdown_step("test step")
-	before := shutdown_reports()
-	testing.expect(t, base.await(&before, proc(b: ^int) -> bool { return shutdown_reports() > b^ }), "the watchdog reported")
-	sync.sema_post(&stop)
+	STEP :: "test step"
+	warning := Shutdown_Test_Log {level = .Warning, text = `step "test step"`}
+	push_context (logger = shutdown_test_logger(&warning)) {
+		shutdown_begin(path, warn_ms = WATCHDOG_WARN_MS, force_ms = 0, tick = WATCHDOG_TICK)
+		shutdown_step(STEP)
+	}
+	testing.expect(t, host_test_wait(&warning.event, HOST_TEST_HANDOFF), "the watchdog reported")
+	host_test_signal(&stop)
 	thread_join(th)
 	shutdown_end()
 
@@ -43,20 +94,27 @@ shutdown_watchdog_names_what_waits :: proc(t: ^testing.T) {
 
 	// Apps of the process that tear down at once share one watchdog, stopped and freed by the last of them: both ending
 	// together joined it twice (the tracking allocator of the test says a second free)
-	together: _Odin2fm_Barrier
+	Teardown_Handoff :: struct {
+		ready, finish:     Host_Test_Event,
+		finished_together: bool,
+	}
 
 	for _ in 0..<TEARDOWNS_AT_ONCE {
-		_odin2fm_barrier_init(&together, 2)
+		together: Teardown_Handoff
 		other := thread_start(proc(data: rawptr) {
+				together := (^Teardown_Handoff)(data)
 				shutdown_begin("", force_ms = 0, tick = WATCHDOG_TICK)
-				_odin2fm_barrier_wait((^_Odin2fm_Barrier)(data))
+				host_test_signal(&together.ready)
+				together.finished_together = host_test_wait(&together.finish, HOST_TEST_HANDOFF)
 				shutdown_end()
 			}, &together, name = "test-second-app")
 		if !testing.expect(t, other != nil, "the second teardown starts") do return
 		shutdown_begin("", force_ms = 0, tick = WATCHDOG_TICK)
-		_odin2fm_barrier_wait(&together)
+		ready := host_test_wait(&together.ready, HOST_TEST_HANDOFF)
+		host_test_signal(&together.finish)
 		shutdown_end()
 		thread_join(other)
+		if !testing.expect(t, ready && together.finished_together, "both teardowns reached the handoff") do return
 	}
 
 	shutdown_end() // (none under way: nothing happens)
@@ -77,13 +135,14 @@ shutdown_watchdog_exits_with_timeout_status :: proc(t: ^testing.T) {
 			shutdown_overlap_probe(t, CHILD_TIMEOUT)
 			return
 		}
-		logger_entered: sync.Sema
+		logger_entered: Host_Test_Event
 		push_context (logger = mode == "logger" ?log.logger_make(proc(data: rawptr, call: log.Logger_Mode, _: log.Level, _: string, _: []log.Field, _: Source_Place) -> bool {
 					if call == .Log {
 						_ = os.write_entire_file(LOGGER_ENTERED, {})
-						sync.sema_post((^sync.Sema)(data))
+						host_test_signal((^Host_Test_Event)(data))
 						blocked: sync.Sema
-						_ = sync.sema_wait_with_timeout(&blocked, STALL_TIMEOUT)
+						// The parent bounds this deliberate deadlock.
+						sync.sema_wait(&blocked)
 					}
 					return true
 				}, &logger_entered): log.nil_logger()) {
@@ -91,11 +150,9 @@ shutdown_watchdog_exits_with_timeout_status :: proc(t: ^testing.T) {
 			warn_ms := mode == "early" ?int(STALL_TIMEOUT / time.Millisecond): 0
 			shutdown_begin("", warn_ms = warn_ms, force_ms = FORCE_MS, tick = WATCHDOG_TICK)
 			if mode == "threads" { sync.mutex_lock(&live_mu) }
-			if mode == "logger" && sync.sema_wait_with_timeout(&logger_entered, STALL_TIMEOUT) { shutdown_end() }
+			if mode == "logger" && host_test_wait(&logger_entered, STALL_TIMEOUT) { shutdown_end() }
 			blocked: sync.Sema
-			_ = sync.sema_wait_with_timeout(&blocked, STALL_TIMEOUT)
-			// This exit means the watchdog failed to terminate the child.
-			process_end(1)
+			sync.sema_wait(&blocked) // The watchdog or the bounded parent ends the child.
 		}
 	}
 
@@ -136,16 +193,17 @@ shutdown_watchdog_exits_with_timeout_status :: proc(t: ^testing.T) {
 @(private = "file")
 shutdown_overlap_probe :: proc(t: ^testing.T, timeout: time.Duration) {
 	Probe :: struct {
-		retired, release: sync.Sema,
-		timeout: time.Duration,
+		retired, release: Host_Test_Event,
+		timeout:  time.Duration,
+		released: bool,
 	}
 	probe := Probe {.timeout}
 	worker := thread_start(proc(data: rawptr) {
 			push_context (logger = log.logger_make(proc(data: rawptr, call: log.Logger_Mode, level: log.Level, _: string, _: []log.Field, _: Source_Place) -> bool {
 						if call == .Log && level == .Info {
 							probe := (^Probe)(data)
-							sync.sema_post(&probe.retired)
-							_ = sync.sema_wait_with_timeout(&probe.release, probe.timeout)
+							host_test_signal(&probe.retired)
+							probe.released = host_test_wait(&probe.release, probe.timeout)
 						}
 						return true
 					}, data)) {
@@ -154,52 +212,23 @@ shutdown_overlap_probe :: proc(t: ^testing.T, timeout: time.Duration) {
 			}
 		}, &probe)
 	if !testing.expect(t, worker != nil, "the first teardown starts") do return
-	if !testing.expect(t, sync.sema_wait_with_timeout(&probe.retired, timeout), "the first teardown is writing its final report") {
-		sync.sema_post(&probe.release)
+	if !testing.expect(t, host_test_wait(&probe.retired, timeout), "the first teardown is writing its final report") {
+		host_test_signal(&probe.release)
 		thread_join(worker)
 		return
 	}
 
-	shutdown_begin("", warn_ms = WATCHDOG_WARN_MS, force_ms = 0, tick = WATCHDOG_TICK)
-	reported := base.await(t, proc(_: ^testing.T) -> bool { return shutdown_reports() > 0 }, timeout)
-	sync.sema_post(&probe.release)
-	thread_join(worker)
-	testing.expect(t, reported, "the new watchdog reports while the first is retiring")
-	testing.expect(t, shutdown_reports() > 0, "retiring the first watchdog leaves the new watchdog active")
-	shutdown_end()
-}
-
-@(private = "file")
-_Odin2fm_Barrier :: struct {
-	mutex: sync.Mutex,
-	cond:  sync.Cond,
-	index: int,
-	generation_id: int,
-	thread_count:  int,
-}
-
-@(private = "file")
-_odin2fm_barrier_init :: proc(b: ^_Odin2fm_Barrier, thread_count: int) {
-	b.index         = 0
-	b.generation_id = 0
-	b.thread_count  = thread_count
-}
-
-@(private = "file")
-_odin2fm_barrier_wait :: proc(b: ^_Odin2fm_Barrier) -> bool {
-	sync.mutex_lock(&b.mutex)
-	defer sync.mutex_unlock(&b.mutex)
-	local_gen := b.generation_id
-	b.index   += 1
-	if b.index < b.thread_count {
-		for local_gen == b.generation_id {
-			sync.cond_wait(&b.cond, &b.mutex)
-		}
-
-		return false
+	warning := Shutdown_Test_Log {level = .Warning}
+	push_context (logger = shutdown_test_logger(&warning)) {
+		shutdown_begin("", warn_ms = WATCHDOG_WARN_MS, force_ms = 0, tick = WATCHDOG_TICK)
 	}
-	b.index = 0
-	b.generation_id += 1
-	sync.cond_broadcast(&b.cond)
-	return true
+	reported := host_test_wait(&warning.event, timeout)
+	host_test_signal(&probe.release)
+	thread_join(worker)
+	testing.expect(t, reported && probe.released, "the new watchdog reports while the first is retiring")
+	// A second warning proves the first report returned before reading its count.
+	REPORTS_AFTER_RETIREMENT :: 2
+	still_reporting := reported && host_test_wait(&warning.event, timeout, REPORTS_AFTER_RETIREMENT)
+	testing.expect(t, still_reporting && shutdown_reports() > 0, "retiring the first watchdog leaves the new watchdog active")
+	shutdown_end()
 }

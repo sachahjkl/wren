@@ -285,7 +285,7 @@ status_cache_destroy :: proc(c: ^Status_Cache) {
 @(private = "file")
 cookie_count :: proc(app: ^App, c: ^Cookie_Count, host: string) -> int {
 	now     := ui.now_ms()
-	jar_len := app.profile.jar.cookies.count
+	jar_len := cookies.count(&app.profile.jar)
 	if host == c.host && jar_len == c.jar_len && now - c.at_ms < max(app.hud.cfg.refresh_ms, 1) { return c.n }
 	if host != c.host { memory.free(c.host, context.allocator); c.host = (strings.clone(host, context.allocator) or_else "") }
 	c.jar_len, c.at_ms = jar_len, now

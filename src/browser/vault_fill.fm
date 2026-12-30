@@ -16,6 +16,7 @@
 
 fmt :: #import "std:format"
 mem :: #import "std:memory"
+fm_target :: #import "base:target"
 #import "std:strings"
 #import "trame:draw"
 lucide :: #import "trame:lucide"
@@ -315,13 +316,21 @@ vault_hash :: proc(s: string) -> u64 {
 // it is still there then (docs/bitwarden.md 3.6).
 vault_copied :: proc(user: rawptr, what: vault.Copy_What, value: string, seconds_left: int) {
 	app := (^App)(user)
-	s   := &app.vault
 	if !vault_usable(app) do return
-	platform.set_clipboard(active_window(app).win, value)
-	s.clip_hash, s.clip_len = vault_hash(value), len(value)
-	if s.clip_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, s.clip_timer); s.clip_timer = base.NIL_HANDLE }
-	secs := s.v.settings.clear_seconds
-	if secs > 0 { s.clip_timer = host.set_timer(&app.loop, f64(secs) * 1000, 0, vault_clip_due, app) }
+	#if fm_target.OS == .Darwin {
+		vault_clip_write(app, active_window(app), what, value, seconds_left)
+	} else {
+		s := &app.vault
+		platform.set_clipboard(active_window(app).win, value)
+		s.clipboard = {hash = vault_hash(value), length = len(value)}
+		if s.clip_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, s.clip_timer); s.clip_timer = base.NIL_HANDLE }
+		secs := s.v.settings.clear_seconds
+		if secs > 0 { s.clip_timer = host.set_timer(&app.loop, f64(secs) * 1000, 0, vault_clip_due, app) }
+		vault_clip_announce(app, what, seconds_left, secs)
+	}
+}
+
+vault_clip_announce :: proc(app: ^App, what: vault.Copy_What, seconds_left, secs: int) {
 	words: string
 	switch what {
 	case .Username: words = i18n.tr("User name copied.")
@@ -338,15 +347,17 @@ vault_copied :: proc(user: rawptr, what: vault.Copy_What, value: string, seconds
 	}
 }
 
-@(private = "file")
-vault_clip_due :: proc(data: rawptr) {
-	app := (^App)(data)
-	s   := &app.vault
-	s.clip_timer = base.NIL_HANDLE
-	held        := clip_get()
-	if vault_clip_still_ours(held, s.clip_hash, s.clip_len) { platform.set_clipboard(active_window(app).win, "") }
-	if len(held) > 0 { mem.zero_explicit(raw_data(held), len(held)) } // (a temporary copy of what may be a password)
-	s.clip_hash, s.clip_len = 0, 0
+#if fm_target.OS != .Darwin {
+	@(private = "file")
+	vault_clip_due :: proc(data: rawptr) {
+		app := (^App)(data)
+		s   := &app.vault
+		s.clip_timer = base.NIL_HANDLE
+		held        := clip_get()
+		if vault_clip_still_ours(held, s.clipboard.hash, s.clipboard.length) { platform.set_clipboard(active_window(app).win, "") }
+		if len(held) > 0 { mem.zero_explicit(raw_data(held), len(held)) } // (a temporary copy of what may be a password)
+		s.clipboard = {}
+	}
 }
 
 ////////////////////////////////

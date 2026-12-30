@@ -122,6 +122,7 @@ Task :: struct {
 	scope:       ^base.Scope,
 	cleanup:     base.Cleanup_Id,
 	collect:     bool,
+	take_body:   bool,
 	collected:   collections.Array(byte),
 	peek:        bool, // Start_Desc.peek
 	follows:     ^Spec_Entry, // it makes no request: it gets what the one made ahead brings (speculative.odin)
@@ -160,7 +161,8 @@ start :: proc(l: ^Loader, d: Start_Desc) -> base.Handle {
 	t := Task {
 		loader = l, work = host.work_now(l.loop, answer_class(r.destination)), mode = r.mode, credentials = r.credentials, redirect = r.redirect, destination = r.destination,
 		referrer_policy = r.referrer_policy, no_referrer = r.no_referrer, user_activation = r.user_activation,
-		initiator = r.initiator, max_body = r.max_body, on_event = d.on_event, user = d.user, scope = d.scope, collect = d.collect,
+		initiator = r.initiator, max_body = r.max_body, on_event = d.on_event, user = d.user, scope = d.scope, collect = d.collect || d.take_body,
+		take_body = d.take_body,
 		script = r.script, parser_inserted = r.parser_inserted, ping = r.ping, skip_service_worker = r.skip_service_worker,
 		peek = d.peek, speculative = r.speculative,
 	}
@@ -188,6 +190,11 @@ start :: proc(l: ^Loader, d: Start_Desc) -> base.Handle {
 	}
 	if len(r.body) > 0 { t.body = (memory.make_slice(byte, len(r.body), context.allocator) or_else nil); copy(t.body, r.body) }
 	cache_task_init(&t, r)
+	if t.take_body {
+		t.cache.mode = .No_Store
+		t.collected.allocator = base.process_allocator()
+		t.filtered.allocator  = base.process_allocator()
+	}
 	if r.initiator != nil { t.origin = url.origin_clone(r.initiator.origin) } else { t.origin = url.new_opaque_origin() }
 	t.policy_origin = url.origin_clone(t.origin)
 	if r.initiator != nil { t.embedder_policy = r.initiator.embedder_policy }
@@ -196,7 +203,7 @@ start :: proc(l: ^Loader, d: Start_Desc) -> base.Handle {
 	tp.self     = h
 	l.next_obs += 1
 	tp.obs_id   = l.next_obs
-	if tp.early_error == .None { tp.follows = spec_claim(l, d) }
+	if tp.early_error == .None && !tp.take_body { tp.follows = spec_claim(l, d) }
 	if tp.follows != nil {
 		_ = collections.append(&tp.follows.followers, h)
 		tp.obs_done = true // (the row is the one of the request made ahead)
@@ -801,7 +808,7 @@ main_event :: proc(user: rawptr, _: base.Handle, ev: ^net.Event) {
 		data := ev.data
 		if t.filter.push != nil { collections.clear(&t.filtered); t.filter.push(t.filter.user, data, &t.filtered); data = collections.to_slice(&t.filtered) }
 		if t.collect {
-			_ = collections.append_slice(&t.collected, data)
+			if !append_collected(t, data) do return
 			if t.peek && t.on_event != nil {
 				// (not a piece of a body for the observers: they get the whole of it on Done)
 				out := Event {kind = .Data, data = collections.to_slice(&t.collected)}
@@ -814,11 +821,21 @@ main_event :: proc(user: rawptr, _: base.Handle, ev: ^net.Event) {
 	case .Done:
 		t.net_req = base.NIL_HANDLE
 		cache_on_done(t)
-		filter_finish(t)
-		out := Event {kind = .Done}
 		if t.obs_net { t.obs_timing.done = ev.timing.done }
-		if t.collect { out.data = collections.to_slice(&t.collected) }
+		if t.take_body {
+			collections.clear(&t.filtered)
+			if t.filter.push != nil && t.filter.finish != nil { t.filter.finish(t.filter.user, &t.filtered) }
+			if too_large(t, t.collected.count + t.filtered.count) {
+				fail(t, .Body_Too_Large, "filtered response body too large")
+				return
+			}
+			deliver_collected_body(t)
+			return
+		}
+		filter_finish(t)
 		h, l := t.self, t.loader
+		out  := Event {kind = .Done}
+		if t.collect { out.data = collections.to_slice(&t.collected) }
 		deliver(t, &out)
 		release(l, h)
 	case .Failed:
@@ -827,6 +844,49 @@ main_event :: proc(user: rawptr, _: base.Handle, ev: ^net.Event) {
 		if ev.error == net.ERROR_BODY_TOO_LARGE { kind = .Body_Too_Large }
 		fail(t, kind, net.error_text(ev.error, ev.secure_flags), ev.error, ev.secure_flags)
 	}
+}
+
+@(private)
+append_collected :: proc(t: ^Task, data: []byte) -> bool {
+	if t.take_body && too_large(t, t.collected.count + len(data)) {
+		fail(t, .Body_Too_Large, "collected response body too large")
+		return false
+	}
+	err := collections.append_slice(&t.collected, data)
+	if err != .None && t.take_body {
+		fail(t, .Transport, "cannot collect the response body")
+		return false
+	}
+	return true
+}
+
+@(private)
+deliver_collected_body :: proc(task: ^Task) {
+	t := task
+	loader, handle := t.loader, t.self
+	body := Collected_Body {content = t.collected, tail = t.filtered}
+	t.collected, t.filtered = {}, {}
+	defer {
+		collections.destroy(&body.content)
+		collections.destroy(&body.tail)
+		release(loader, handle)
+	}
+	event := Event {kind = .Done, data = collections.to_slice(&body.content), body = &body}
+	if observing(loader) && !t.obs_done {
+		t.obs_done = true
+		if loader.observer.body_limit > 0 {
+			for data in ([][]byte { event.data, collections.to_slice(&body.tail) }) {
+				if len(data) == 0 do continue
+				observe(t, Observed {kind = .Body, .data})
+				t = base.pool_get(&loader.tasks, handle)
+				if t == nil do return
+			}
+		}
+		observe(t, Observed {kind = .Done, bytes = body.content.count + body.tail.count, timing = t.obs_timing, has_timing = t.obs_net})
+		t = base.pool_get(&loader.tasks, handle)
+		if t == nil do return
+	}
+	if t.on_event != nil { answer(t, &event) }
 }
 
 // The end of a filtered body: what the filter still held goes out before Done.
@@ -1081,7 +1141,8 @@ synthetic :: proc(t: ^Task, status: int, mime: string, body: []byte, with_length
 	cur := base.pool_get(&l.tasks, h)
 	if cur == nil do return
 	if cur.collect {
-		_ = collections.append_slice(&cur.collected, body)
+		if !append_collected(cur, body) do return
+		if cur.take_body { deliver_collected_body(cur); return }
 	} else if len(body) > 0 {
 		ev := Event {kind = .Data, data = body}
 		deliver(cur, &ev)

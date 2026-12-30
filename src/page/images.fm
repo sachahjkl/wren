@@ -1839,6 +1839,7 @@ images_pixels_generation :: proc(p: ^Page) -> u64 { return (p.images.ready ?p.im
 // Pixels of the frame to show now.
 Frame_Pixels :: struct {
 	pixels: []u8, // RGBA8 straight alpha, sRGB; valid until the next call into this package
+	owner:  ^images.Image, // borrow; retain on the page thread before sharing pixels with a worker
 	width, height, stride: int,
 	texture:    u64, // the painter's texture key: the entry id, or an SVG raster's (one texture per size shown)
 	generation: u64, // changes when the decoded image changes (new size, new decode)
@@ -1862,14 +1863,14 @@ frame_pixels :: proc(id: u64, now_ms: f64, want_w, want_h: int, priority: i32 = 
 		r := svg_raster_for(e, want_w, want_h, priority)
 		if r == nil || r.image == nil || len(r.image.frames) == 0 do return {}
 		return Frame_Pixels {
-			pixels = r.image.frames[0].pixels, width = r.image.width, height = r.image.height, stride = r.image.stride,
+			pixels = r.image.frames[0].pixels, owner = r.image, width = r.image.width, height = r.image.height, stride = r.image.stride,
 			texture = r.id, generation = r.id, ok = true, next_ms = -1,
 		}
 	}
 	entry_want_pixels(e, want_w, want_h, priority)
 	img := e.image
 	if img == nil || len(img.frames) == 0 do return {}
-	fp := Frame_Pixels {width = img.width, height = img.height, stride = img.stride, texture = e.id, generation = e.generation, reduced = img.reduced, ok = true, next_ms = -1}
+	fp := Frame_Pixels {owner = img, width = img.width, height = img.height, stride = img.stride, texture = e.id, generation = e.generation, reduced = img.reduced, ok = true, next_ms = -1}
 	if img.info.animated && the_pages.image_cache.settings.animate && len(img.frames) > 1 {
 		if e.anim_start < 0 { e.anim_start = now_ms }
 		idx, next := images.animation_frame_at(img, now_ms - e.anim_start)

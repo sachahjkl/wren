@@ -1,0 +1,171 @@
+#module browser
+
+#import "base:target"
+#import "std:testing"
+#import "trame:platform"
+#import "trame:ui"
+
+@(private)
+Detached_View_Trace :: struct {
+	builds, replies:       int,
+	copy_and_paste, asked: bool,
+	copy_console: bool,
+	text:         string,
+	observe_commit: bool,
+	field:       ui.Line_Edit,
+	commits:     int,
+	commit_kind: Tab_Kind,
+}
+
+@(private = "file")
+DETACHED_CONSOLE_TEXT :: "text copied by the detached console"
+
+@(private)
+detached_view_fixture :: proc(t: ^testing.T, trace: ^Detached_View_Trace, console_menu: bool = false) -> (app: ^App, owner: ^Browser_Window, view: ^View_Window) {
+	VIEWPORT :: [2]int {320, 240}
+	VIEW :: "detached_event_trace"
+	app = test_app(t)
+	app.headless = true
+	_ = app_prefs_init(app)
+	app_fonts_init(app)
+	win := platform.open_window_offscreen("detached view owner", VIEWPORT)
+	if !testing.expect(t, win != nil) do return
+	owner = window_adopt_primary(app, win)
+	ui.init(owner.ui, &app.fonts, &app.theme)
+	owner.ui.window = win
+	app.made       += {.Ui}
+	if console_menu { ui.views_set_windows(&app.views, view_windows_backend(app)) }
+	else { views_start(app) }
+	views_attach(app, owner.ui)
+	ui.views_windows_follow(owner.ui, false)
+	view_id  := VIEW
+	instance := ""
+	if console_menu {
+		view_id, instance = DEVTOOLS_VIEW, window_view_instance(owner.id)
+		owner.own.devtools.visible, owner.own.devtools.panel = true, .Console
+	}
+	ui.view_register(&app.views, view_id, proc(_: ^ui.View, trace: ^Detached_View_Trace) {
+			trace.builds += 1
+			if trace.copy_console {
+				messages := [DETACHED_CONSOLE_TEXT]
+				tab      := Tab {console = {data = raw_data(messages[:]), count = len(messages)}}
+				rows     := [Con_Row {count = 1}]
+				console := Dev_Console {
+					list = {focused = true}, has_sel = true,
+					rows = {data = raw_data(rows[:]), count = len(rows)},
+				}
+				console_keys(the_app, &tab, &console, len(rows))
+			}
+			if trace.observe_commit {
+				edit := ui.line_edit("###detached_test_input", &trace.field)
+				if ui.focus_key() != edit.box.key { ui.set_focus(edit.box.key) }
+				if edit.committed {
+					trace.commits    += 1
+					trace.commit_kind = current_tab(the_app).kind
+				}
+			}
+			#if target.OS != .Windows {
+				PASTE_TARGET :: ui.Key(1)
+				if trace.copy_and_paste && !trace.asked {
+					ui.window_clipboard_set("copied from detached view")
+					trace.asked = ui.paste_request(PASTE_TARGET)
+				} else if answer, ok := ui.paste_answer(PASTE_TARGET); ok {
+					trace.replies += 1
+					trace.text     = answer.text
+				}
+			}
+		}, {title = "Detached event trace", home = .Panel})
+	ui.view_open(&app.views, view_id, trace, instance, owner = owner.ui)
+	ui.view_present(&app.views, view_id, .External, instance = instance)
+	ui.views_windows_step(owner.ui)
+	if testing.expect_value(t, app.view_windows.count, 1) { view = app.view_windows.data[0] }
+	return
+}
+
+@(test)
+wren_detached_view_native_close_is_delivered_once :: proc(t: ^testing.T) {
+	trace: Detached_View_Trace
+	app, owner, view := detached_view_fixture(t, &trace)
+	if view == nil do return
+	platform.minimize(owner.win)
+	if !testing.expect(t, platform.is_minimized(owner.win)) do return
+	owner_build := owner.ui.build_index
+	view_windows_after(app, owner, false)
+	platform.request_close(view.win)
+	if !testing.expect(t, view_windows_busy(app), "Queued close makes the detached window due") do return
+	owner.native_frame = true
+	view_windows_after(app, owner, false)
+	owner.native_frame = false
+	testing.expect(t, !platform.is_closed(view.win), "Native paint leaves queued commands for the outer pass")
+
+	before_close := trace.builds
+	view_windows_after(app, owner, false)
+	testing.expect(t, view.closing && platform.is_closed(view.win), "The poll delivers the close before the build")
+	testing.expect_value(t, trace.builds, before_close)
+	testing.expect_value(t, app.view_windows.count, 1)
+	testing.expect(t, view_windows_busy(app), "The pending close step does not depend on an owner frame")
+
+	view_windows_after(app, owner, false)
+	testing.expect_value(t, app.view_windows.count, 0)
+	view_windows_after(app, owner, false)
+	testing.expect(t, !view_windows_busy(app), "Retiring the window leaves no work in the loop")
+	testing.expect_value(t, owner.ui.build_index, owner_build)
+}
+
+#if target.OS == .Linux || target.OS == .Darwin {
+	@(test)
+	wren_detached_console_copies_with_hidden_owner :: proc(t: ^testing.T) {
+		trace := Detached_View_Trace {copy_console = true}
+		app, owner, view := detached_view_fixture(t, &trace, console_menu = true)
+		if view == nil do return
+		app.dtm.row = 1 // The synthetic row needs nonzero height for keyboard paging.
+		platform.hide_window(owner.win)
+		if !testing.expect(t, !platform.is_window_visible(owner.win)) do return
+		// Model a shown console without a drawable surface.
+		view.shown, view.win.size = true, {}
+		platform.set_clipboard(view.win, "previous clipboard text")
+		defer platform.set_clipboard(view.win, "")
+		_ = platform.poll_events(owner.win, false)
+		_ = platform.take_paint_request(owner.win)
+		platform.inject_event(view.win, {kind = .Key_Press, key = .C, mods = {.Ctrl}})
+		view_windows_after(app, owner, false)
+		testing.expect(t, !platform.events_waiting(owner.win), "The hidden owner has no copy to publish")
+		_ = platform.poll_events(view.win, false)
+		testing.expect_value(t, platform.get_clipboard(view.win, context.temp_allocator), DETACHED_CONSOLE_TEXT)
+	}
+
+	@(test)
+	wren_detached_view_clipboard_round_trip :: proc(t: ^testing.T) {
+		trace := Detached_View_Trace {copy_and_paste = true}
+		app, owner, view := detached_view_fixture(t, &trace)
+		if view == nil do return
+		owner_build := owner.ui.build_index
+		platform.hide_window(owner.win)
+		view_windows_after(app, owner, false)
+		testing.expect(t, trace.asked && trace.replies == 0, "The view queues the copy and the paste")
+		testing.expect(t, view_windows_busy(app), "Clipboard commands make the detached window due")
+
+		platform.minimize(view.win)
+		view_windows_after(app, owner, false)
+		testing.expect_value(t, trace.text, "copied from detached view")
+		testing.expect_value(t, trace.replies, 1)
+
+		view_windows_after(app, owner, true)
+		testing.expect(t, trace.replies == 1, "The next poll retires the clipboard reply")
+		testing.expect_value(t, owner.ui.build_index, owner_build)
+	}
+}
+
+@(test)
+wren_detached_view_title_follows_owner_without_owner_build :: proc(t: ^testing.T) {
+	trace: Detached_View_Trace
+	app, owner, view := detached_view_fixture(t, &trace)
+	if view == nil do return
+	testing.expect(t, !platform.is_integrated_title(view.win))
+	platform.set_integrated_title(owner.win, true)
+	view_windows_after(app, owner, false)
+	testing.expect(t, platform.is_integrated_title(view.win))
+	platform.set_integrated_title(owner.win, false)
+	view_windows_after(app, owner, false)
+	testing.expect(t, !platform.is_integrated_title(view.win))
+}

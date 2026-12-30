@@ -4,12 +4,13 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "std:collections"
 #import "std:memory"
+#import "wb:base"
 
 // Removing keys moves the last item into the gap: the index still names each item's position, and the area's size
 // in UTF-16 units follows.
 @(test)
 storage_area_remove_keeps_the_index :: proc(t: ^testing.T) {
-	a := (memory.new(Storage_Area, context.allocator) or_else nil)
+	a := (memory.new(Storage_Area, base.process_allocator()) or_else nil)
 	defer area_free(a)
 	N :: 1000
 

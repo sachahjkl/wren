@@ -90,8 +90,13 @@ web_audio_activated :: proc(p: ^Page) {
 	if p.media == nil do return
 
 	for a in collections.array_to_slice(&p.media.audio_graphs) {
-		if a.wants_run { webaudio.graph_resume(a.g, a.latency) }
+		if a.wants_run { web_audio_resume(a, p) }
 	}
+}
+
+@(private = "file")
+web_audio_resume :: proc(a: ^Web_Audio_Graph, p: ^Page) {
+	webaudio.graph_resume(a.g, a.latency, p.settings.media.player.audio_null)
 }
 
 @(private = "file")
@@ -183,7 +188,7 @@ api_host_web_audio_resume :: proc(c: ^Call, graph: u64) {
 	a := (^Web_Audio_Graph)(object_data(c.page, graph, &graph_vt))
 	if a == nil || a.offline do return
 	a.wants_run = true
-	if allowed_to_start(c.page) { webaudio.graph_resume(a.g, a.latency) }
+	if allowed_to_start(c.page) { web_audio_resume(a, c.page) }
 }
 
 api_host_web_audio_suspend :: proc(c: ^Call, graph: u64) -> bool {

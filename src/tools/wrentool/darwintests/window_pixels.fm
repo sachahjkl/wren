@@ -1,0 +1,231 @@
+#module darwintests
+
+cdp :: #import "trame:cdp"
+
+Window_Page :: enum { Home, Document }
+
+@(private = "file") Pixel :: [4]u8
+@(private = "file") PIXEL_BYTES :: size_of(Pixel)
+
+// The script paints four distinct sRGB colours over the neutral initial page.
+// Keep them in viewport order: top left, top right, bottom left, bottom right.
+@(private = "file") DOCUMENT_COLOURS :: [4]Pixel {
+	{235, 27, 128, 255}, {12, 207, 165, 255}, {112, 46, 234, 255}, {238, 165, 22, 255},
+}
+
+document_fixture :: proc() -> string {
+	return `<!doctype html>
+<meta charset="utf-8">
+<title>Installed window script proof</title>
+<style>
+html, body { margin: 0; background: #222; }
+/* Half the viewport in each direction puts one tile in each quadrant. */
+div { position: absolute; width: 50%; height: 50%; }
+</style>
+<body>
+<script>
+// Only script execution replaces the neutral background with these opaque colours.
+const colours = ['rgb(235,27,128)', 'rgb(12,207,165)', 'rgb(112,46,234)', 'rgb(238,165,22)'];
+const columns = 2;
+colours.forEach((colour, index) => {
+    const tile = document.createElement('div');
+    tile.style.left = index % columns === 0 ? '0' : '50%';
+    tile.style.top = index < columns ? '0' : '50%';
+    tile.style.backgroundColor = colour;
+    document.body.appendChild(tile);
+});
+</script>`
+}
+
+window_capture_error :: proc(path: string, page: Window_Page) -> string {
+	picture := cdp.png_read(path, context.allocator) or { return "cannot decode the WindowServer PNG" }
+	defer cdp.picture_destroy(&picture)
+	return window_pixel_error(picture, page)
+}
+
+@(private = "file")
+pixel_at :: proc(picture: cdp.Picture, x, y: int) -> Pixel {
+	offset := (y * picture.width + x) * PIXEL_BYTES
+	return {picture.pixels[offset], picture.pixels[offset + 1], picture.pixels[offset + 2], picture.pixels[offset + 3]}
+}
+
+@(private = "file")
+near_colour :: proc(actual, expected: Pixel, tolerance: int) -> bool {
+	for channel in 0..<len(actual) {
+		if abs(int(actual[channel]) - int(expected[channel])) > tolerance do return false
+	}
+
+	return true
+}
+
+// Five solid samples in a cross reject isolated matching pixels and tolerate colour conversion.
+@(private = "file")
+solid_colour :: proc(picture: cdp.Picture, x, y, radius: int, expected: Pixel, tolerance: int) -> bool {
+	if x < radius || y < radius || x + radius >= picture.width || y + radius >= picture.height do return false
+
+	for offset in ([5][2]int { { 0, 0 }, { -radius, 0 }, { radius, 0 }, { 0, -radius }, { 0, radius } }) {
+		if !near_colour(pixel_at(picture, x + offset.x, y + offset.y), expected, tolerance) do return false
+	}
+
+	return true
+}
+
+@(private = "file")
+document_pixels :: proc(picture: cdp.Picture) -> bool {
+	COLOUR_TOLERANCE :: 24 // Allow WindowServer conversion without accepting any other tile colour.
+	TILES_PER_ROW :: 2
+	// Quarter points are centred in the columns. Use two and four fifths vertically
+	// to clear the toolbar and the status bar without sampling the middle seam.
+	FIRST\  _COLUMN :: 1
+	SECOND\ _COLUMN :: 3
+	COLUMN_DENOMINATOR :: 4
+	UPPER_ROW :: 2
+	LOWER_ROW :: 4
+	ROW_DENOMINATOR :: 5
+	PROBE_WIDTH_DIVISOR :: 32 // A small cross rejects a speck without approaching a tile boundary.
+
+	for colour, index in DOCUMENT_COLOURS {
+		column := FIRST_COLUMN if index % TILES_PER_ROW == 0 else SECOND_COLUMN
+		row    := UPPER_ROW if index < TILES_PER_ROW else LOWER_ROW
+		if !solid_colour(picture, picture.width * column / COLUMN_DENOMINATOR, picture.height * row / ROW_DENOMINATOR,
+			picture.width / PROBE_WIDTH_DIVISOR, colour, COLOUR_TOLERANCE) do return false
+	}
+
+	return true
+}
+
+@(private = "file")
+Home_Palette :: struct { page, field, accent: Pixel }
+
+// In HOME_TEMPLATE these are the HTML background, the input background and the
+// development accent shared by the W and the button. Order: dark, then light.
+@(private = "file") HOME_PALETTES :: [2]Home_Palette {
+	{{13, 16, 23, 255}, {19, 24, 36, 255}, {127, 178, 255, 255}},
+	{{245, 246, 250, 255}, {255, 255, 255, 255}, {29, 90, 168, 255}},
+}
+
+@(private = "file")
+home_pixels :: proc(picture: cdp.Picture, scale: int) -> bool {
+	FIELD_HALF_WIDTH :: 340 // The form is up to 680 CSS pixels wide.
+	BODY_PADDING :: 20 // The body keeps this gutter even when the form narrows.
+	BUTTON_CENTRE_INSET :: 25 // The 6px right inset plus half the 38px button.
+	FIELD_SAMPLE_GAP :: 44 // Sample the input to the left of the search button and right of the placeholder.
+	BUTTON_ARROW_CLEARANCE :: 9 // Shift left of the centred arrow.
+	BUTTON_PROBE_RADIUS :: 7 // Check a solid patch without reaching the rounded left corners.
+	NEUTRAL\ _TOLERANCE :: 9 // Allow capture conversion but keep the dark input distinct from the page.
+	ACCENT\  _TOLERANCE :: 22 // Allow conversion and antialiasing while keeping the blue distinct from the neutrals.
+	// The search row follows the 14vh top padding, the 78px hero and its 32px gap.
+	// Search the middle band of the window, clear of the browser chrome and lower page links.
+	SEARCH_START :: 1
+	SEARCH_END :: 3
+	SEARCH_DENOMINATOR :: 5
+	// The 32px gap and the button centre below it put the W about 50–112px above the sample.
+	WORDMARK_MIN_RISE :: 50
+	WORDMARK_MAX_RISE :: 112
+	WORDMARK_HALF_SPAN :: 35 // The W is near the viewport centre, to the right of the separate logo image.
+	centre := picture.width / 2
+	right  := centre + min(FIELD_HALF_WIDTH * scale, centre - BODY_PADDING * scale)
+	button := right - BUTTON_CENTRE_INSET * scale
+
+	for palette in HOME_PALETTES {
+		for y := picture.height * SEARCH_START / SEARCH_DENOMINATOR; y < picture.height * SEARCH_END / SEARCH_DENOMINATOR; y += scale {
+			// The arrow occupies the centre. Probe the solid left section of the rounded button.
+			if !solid_colour(picture, button - BUTTON_ARROW_CLEARANCE * scale, y, BUTTON_PROBE_RADIUS * scale, palette.accent, ACCENT_TOLERANCE) do continue
+			if !solid_colour(picture, button - FIELD_SAMPLE_GAP * scale, y, scale, palette.field, NEUTRAL_TOLERANCE) do continue
+			// The middle of the body gutter stays outside the input and the rounded window edge.
+			if !solid_colour(picture, BODY_PADDING * scale / 2, y, scale, palette.page, NEUTRAL_TOLERANCE) do continue
+
+			// The coloured W is near the centre, above the search form. Reject a lone button in a blank page.
+			wordmark_left  := centre - WORDMARK_HALF_SPAN * scale
+			wordmark_right := centre + WORDMARK_HALF_SPAN * scale
+
+			for wordmark_y := max(0, y - WORDMARK_MAX_RISE * scale); wordmark_y < y - WORDMARK_MIN_RISE * scale; wordmark_y += scale {
+				for x := wordmark_left; x < wordmark_right; x += scale {
+					if solid_colour(picture, x, wordmark_y, scale, palette.accent, ACCENT_TOLERANCE) do return true
+				}
+			}
+		}
+	}
+
+	return false
+}
+
+@(private = "file")
+window_controls :: proc(picture: cdp.Picture, scale: int) -> bool {
+	// Match the active AppKit traffic lights in left-to-right order, with room for colour conversion.
+	COLOUR_TOLERANCE :: 36
+	CAPTION_COLOURS :: [3]Pixel {{255, 95, 87, 255}, {255, 189, 46, 255}, {40, 200, 64, 255}}
+	// The default tab strip contains the native caption. AppKit can vary the button inset and gap.
+	CAPTION_WIDTH :: 90
+	CAPTION_HEIGHT :: 36
+	CAPTION_TOP :: 4 // Skip the rounded window edge.
+	CLOSE_MIN_X :: 4
+	CLOSE_MAX_X :: 30
+	MIN_SPACING :: 14
+	MAX_SPACING :: 26
+	BUTTON_INTERIOR_RADIUS :: 2 // A filled patch excludes the thin antialiased edge.
+	caption := false
+
+	for y := CAPTION_TOP * scale; y < CAPTION_HEIGHT * scale; y += scale {
+		previous := -MAX_SPACING * scale
+
+		for colour, index in CAPTION_COLOURS {
+			first := CLOSE_MIN_X * scale if index == 0 else previous + MIN_SPACING * scale
+			last  := CLOSE_MAX_X * scale if index == 0 else min(previous + MAX_SPACING * scale, CAPTION_WIDTH * scale)
+			found := false
+
+			for x := first; x <= last; x += scale {
+				if !solid_colour(picture, x, y, BUTTON_INTERIOR_RADIUS * scale, colour, COLOUR_TOLERANCE) do continue
+				previous, found = x, true
+				break
+			}
+
+			if !found do break
+			if index == len(CAPTION_COLOURS) - 1 { caption = true }
+		}
+
+		if caption do break
+	}
+
+	return caption && address_text(picture, scale)
+}
+
+@(private = "file")
+address_text :: proc(picture: cdp.Picture, scale: int) -> bool {
+	// With the default 15-point font, the tab strip is 39 points and the toolbar is 42.
+	// Read around the address baseline without crossing into the tab strip or the page.
+	TEXT_TOP :: 46
+	TEXT_BOTTOM :: 72
+	// The centred field is at most 62 em (930 points). Its start moves right in wide windows.
+	// Skip navigation and the Wren/File chip, then sample the leading address or placeholder.
+	MAX_FIELD_WIDTH :: 930
+	AFTER_CHIP :: 80
+	AFTER_NAVIGATION :: 188
+	TEXT_WIDTH :: 210
+	TRAILING_CONTROLS :: 120 // Leave room for the bookmark, shield and menu at the right edge.
+	left  := max(AFTER_NAVIGATION * scale, (picture.width - MAX_FIELD_WIDTH * scale) / 2 + AFTER_CHIP * scale)
+	right := min(left + TEXT_WIDTH * scale, picture.width - TRAILING_CONTROLS * scale)
+	return cdp.text_bands(picture, {left, TEXT_TOP * scale}, {right, TEXT_BOTTOM * scale}) > 0
+}
+
+@(private)
+window_pixel_error :: proc(picture: cdp.Picture, page: Window_Page) -> string {
+	MIN_WIDTH :: 360 // Leave a band between the leading and trailing toolbar controls.
+	MIN_HEIGHT :: 320 // Leave page space below the toolbar for both document probes.
+	if picture.width < MIN_WIDTH || picture.height < MIN_HEIGHT ||
+	len(picture.pixels) % PIXEL_BYTES != 0 || len(picture.pixels) / PIXEL_BYTES % picture.width != 0 ||
+	len(picture.pixels) / PIXEL_BYTES / picture.width != picture.height do return "invalid WindowServer capture dimensions"
+
+	if page == .Document && !document_pixels(picture) do return "scripted page colours are missing from the WindowServer capture"
+	page_seen := page == .Document
+	CAPTURE_SCALES :: [1, 2] // WindowServer can return one or two pixels per logical point.
+
+	for scale in CAPTURE_SCALES {
+		if page == .Home && !home_pixels(picture, scale) do continue
+		page_seen = true
+		if window_controls(picture, scale) do return ""
+	}
+
+	if !page_seen do return "about:home search and wordmark are missing from the WindowServer capture"
+	return "active caption buttons or address text are missing from the WindowServer capture"
+}

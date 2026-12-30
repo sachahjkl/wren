@@ -18,6 +18,17 @@ the person reads.
   `<config>/Wren` this time and logs why; the next start tries again. Refused: starting on the new, empty folder, which
   would show a person an empty browser while their profile sits next to it.
 
+## Prepare page storage before opening the first window
+
+The startup profile worker creates the local storage directory and loads the service worker registry and its scripts.
+The result owns its data and does not touch the live registry or the loader hook. Once the browser has a loop and
+writer, it takes the prepared data and installs the hook before it opens any tab. Give the registry the loader and
+page settings at installation so an intercepted navigation can start a worker before any document exists.
+The worker also builds the registration links and inventory. Installation transfers their roots in constant time.
+A clear can find and forget a prepared registration before the first navigation.
+If startup stops before installation, a worker releases the unused result. A profile with persistence disabled
+prepares an empty registry. Headless tools and unit tests can prepare synchronously outside the event loop.
+
 ## Recovery during startup and shutdown
 
 Write the running marker before opening restored tabs. Delay automatic session and recovery writes until startup succeeds.

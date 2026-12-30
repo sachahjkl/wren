@@ -5,8 +5,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Portability: Linux (Wayland, X11), then macOS · Wren docs</title>
-<meta name="description" content="Portability: Linux (Wayland, X11), then macOS Where Wren depends on Windows, what is portable already, and the order of the work left.">
+<title>Portability · Wren docs</title>
+<meta name="description" content="Portability Apple Silicon Use the macOS build guide for the current toolchain and tests.">
 <link rel="icon" type="image/png" sizes="32x32" href="../../../img/logo-32.png">
 <link rel="stylesheet" href="../../classic.css">
 </head>
@@ -36,11 +36,13 @@
 <nav class="doc-crumbs" aria-label="Breadcrumb"><ol>
 <li><a href="../../docs/">Docs</a></li>
 <li>Platforms</li>
-<li aria-current="page">Portability: Linux (Wayland, X11), then macOS</li>
+<li aria-current="page">Portability</li>
 </ol></nav>
-<h1 id="portability-linux-wayland-x11-then-macos"><a class="anchor" href="#portability-linux-wayland-x11-then-macos" aria-hidden="true">#</a>Portability: Linux (Wayland, X11), then macOS</h1><nav class="doc-toc" aria-label="On this page">
+<h1 id="portability"><a class="anchor" href="#portability" aria-hidden="true">#</a>Portability</h1><nav class="doc-toc" aria-label="On this page">
 <p class="doc-toc-title">On this page</p>
 <ul>
+<li><a href="#apple-silicon">Apple Silicon</a></li>
+<li><a href="#original-linux-port">Original Linux port</a></li>
 <li><a href="#how-a-package-is-made-portable">How a package is made portable</a></li>
 <li><a href="#slice-2-2026-10-27-later-before-after">Slice 2 (2026-10-27, later): before / after</a></li>
 <li><a href="#slice-3-2026-10-27-night-what-it-adds">Slice 3 (2026-10-27, night): what it adds</a></li>
@@ -58,6 +60,12 @@
 </ul>
 </nav>
 
+<h2 id="apple-silicon"><a class="anchor" href="#apple-silicon" aria-hidden="true">#</a>Apple Silicon</h2>
+<p>Use the <a href="https://github.com/sachahjkl/wren/blob/master/CONTRIBUTING.md#build-on-apple-silicon">macOS build guide</a> for the current toolchain and tests.
+The browser uses Trame's AppKit windows and Metal renderer. A separate GPU process draws WebGL content.
+The JavaScript engine runs as a WebAssembly guest. Build its snapshot and ARM64 code on macOS.
+The development image targets macOS 13. The automated tests run on macOS 26.</p>
+<h2 id="original-linux-port"><a class="anchor" href="#original-linux-port" aria-hidden="true">#</a>Original Linux port</h2>
 <p>Where Wren depends on Windows, what is portable already, and the order of the work left. Measured with
 <code>wrentool portability</code> (<code>odin check &lt;package&gt; -target:linux_amd64 -no-entry-point</code> for every package of <code>src\</code> and of
 the toolkit, the errors counted in the package's own files), and with the unit tests run on Linux (NixOS in WSL, Odin
@@ -351,8 +359,6 @@ behind the toolkit's platform API as it grows. Three to five slices.</li>
 <li><strong>Build and CI</strong>: a <code>build.sh</code> beside <code>build.bat</code>, the Linux CI job widened from <code>odin check</code> and the engine's unit
 tests to the headless tools.</li>
 </ol>
-<p>macOS after Linux: most of slices 1 and 2 is POSIX already (<code>*_unix.odin</code>); <code>base.process_memory</code>, the time zone, the
-thread priorities and <code>instance</code> have a Linux-only file to extend.</p>
 <h2 id="risks"><a class="anchor" href="#risks" aria-hidden="true">#</a>Risks</h2>
 <ul>
 <li><code>cargo check -p wren_media --profile quick</code> without NASM on PATH leaves rav1d's build script output without its

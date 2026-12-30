@@ -1,91 +1,401 @@
 #module page
 
-#import "std:os"
-#import "std:strings"
+#import "base:intrinsics"
 #import "std:collections"
 #import "std:memory"
-
-// localStorage as whole-file images, to put it back later (the checkpoints of `wren ctl`, src/browser/remote_state.odin):
-// storage_local_images copies what every origin holds now (the open areas from memory, the others from their files),
-// storage_restore_local makes the profile hold exactly that. sessionStorage belongs to tabs, which a restore closes;
-// IndexedDB is not part of an image.
+#import "std:os"
+#import "std:strings"
+#import "wb:base"
 
 Storage_Image :: struct {
-	key:  string, // the storage key (owned)
-	data: []byte, // the file's content (owned)
-}
-
-storage_images_destroy :: proc(images: []Storage_Image, allocator: Allocator = context.allocator) {
-	for i in images { memory.free_string(i.key, allocator); memory.free_slice(i.data, allocator) }
-
-	memory.free_slice(images, allocator)
+	key:  string,
+	data: []byte,
 }
 
 @(private)
 EMPTY_LOCAL_IMAGE :: "WLS1\x00\x00\x00\x00"
 
-storage_local_images :: proc(m: ^Storage_Manager, allocator: Allocator = context.allocator) -> []Storage_Image {
-	if m == nil || !m.ready do return nil
-	out  := collections.array_make(Storage_Image, 0, allocator)
-	seen := collections.map_make(string, bool, 0, context.temp_allocator)
-
-	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value;
-		if a.kind != .Local || a.state != .Loaded do continue
-		_ = collections.map_set(&seen, a.origin, true)
-		if a.items.count == 0 do continue
-		_ = collections.array_append(&out, Storage_Image {(strings.clone(a.origin, allocator) or_else ""), area_serialize(a, allocator)})
-	}
-
-	if m.dir != "" {
-		if files, err := os.read_directory(storage_dir(m), context.temp_allocator); err == .None {
-			for f in files {
-				k, ok := key_of_file(f.name, ".wls")
-				if !ok || (collections.map_get(&seen, k) or_else {}) || f.size <= i64(len(EMPTY_LOCAL_IMAGE)) { continue }
-				data := os.read_entire_file(area_path(m, k), allocator) or_continue
-				_     = collections.array_append(&out, Storage_Image {(strings.clone(k, allocator) or_else ""), data})
-			}
-		}
-	}
-	return collections.array_to_slice(&out)
+// Only the loop changes the list. While a worker borrows its prefix, the loop can append
+// after the captured last path but cannot unlink paths or release their mutations.
+@(private)
+Storage_Journal :: struct {
+	key:        string,
+	base_image: ^Storage_Backing,
+	head:       ^Storage_Update,
+	previous, next, next_finished: ^Storage_Journal,
+	finished: u64,
 }
 
-// Every origin's localStorage becomes `images` (what storage_local_images returned). Pages must be closed: the open areas are
-// dropped. The new areas are made in memory from the images, and an origin that held something and has no image gets an
-// empty one; with a profile folder each is handed to the writer, and a page reads it from memory, never a file being written.
-storage_restore_local :: proc(m: ^Storage_Manager, images: []Storage_Image) {
-	if m == nil || !m.ready do return
-	keys := collections.map_make(string, bool, 0, context.temp_allocator)
-
-	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value; if a.kind == .Local { _ = collections.map_set(&keys, (strings.clone(a.origin, context.temp_allocator) or_else ""), true) } }
-
-	if m.dir != "" {
-		if files, err := os.read_directory(storage_dir(m), context.temp_allocator); err == .None {
-			for f in files { if k, ok := key_of_file(f.name, ".wls"); ok { _ = collections.map_set(&keys, k, true) } }
+@(private)
+storage_journal_reserve :: proc(area: ^Storage_Area, update: ^Storage_Update) -> bool {
+	allocator := base.process_allocator()
+	if area.journal == nil || (area.manager.dir == "" && update.mutation == .Replace) {
+		update.unpublished     = memory.new(Storage_Journal, allocator) or { return false }
+		update.unpublished.key = strings.clone(area.origin, allocator) or { return false }
+	}
+	if area.manager.dir != "" {
+		if journal := area.journal; journal != nil {
+			update.output = intrinsics.atomic_load(&journal.head).output
+			intrinsics.atomic_add(&update.output.references, 1)
+		} else {
+			update.output = memory.new(Storage_Write_Output, allocator) or { return false }
+			update.output.references = 1
 		}
 	}
-	doomed := collections.array_make(string, 0, context.temp_allocator)
+	return true
+}
 
-	for _me1 in m.areas.entries { if _me1.state != .Occupied do continue; id := _me1.key; a := _me1.value; if a.kind == .Local { _ = collections.array_append(&doomed, id) } }
+@(private)
+storage_journal_append :: proc(area: ^Storage_Area, update: ^Storage_Update) {
+	manager := area.manager
+	if journal := update.unpublished; journal != nil {
+		// A memory-only replacement supersedes the older journal without a writer to acknowledge it.
+		if area.journal != nil { storage_journal_close(area) }
+		update.unpublished = nil
+		if area.journal_base != nil {
+			journal.base_image, area.journal_base = area.journal_base, nil
+		} else {
+			journal.base_image = area.backing
+			storage_backing_retain(journal.base_image)
+		}
+		journal.previous = manager.last_journal
+		if manager.last_journal == nil { manager.first_journal = journal } else { manager.last_journal.next = journal }
+		manager.last_journal, area.journal = journal, journal
+	}
+	journal := area.journal
+	manager.capture_sequence += 1
+	intrinsics.atomic_add(&update.references, 1)
+	update.sequence = manager.capture_sequence
+	update.previous = intrinsics.atomic_load(&journal.head)
+	intrinsics.atomic_store(&journal.head, update)
+}
 
-	for id in collections.array_to_slice(&doomed) {
-		a := (collections.map_get(&m.areas, id) or_else {})
-		collections.map_remove(&m.areas, id)
-		area_free(a)
+@(private)
+storage_journal_saved :: proc(area: ^Storage_Area) {
+	journal := area.journal
+	if journal == nil do return
+	head := intrinsics.atomic_load(&journal.head)
+	area.journal_base    = head.output.prepared
+	head.output.prepared = nil
+	storage_journal_close(area)
+}
+
+@(private)
+storage_journal_close :: proc(area: ^Storage_Area) {
+	manager     := area.manager
+	journal     := area.journal
+	area.journal = nil
+	manager.capture_sequence += 1
+	intrinsics.atomic_store(&journal.finished, manager.capture_sequence)
+	journal.next_finished    = manager.journal_finished
+	manager.journal_finished = journal
+	storage_schedule_write(manager, 0)
+}
+
+@(private)
+storage_journal_free :: proc(data: rawptr) {
+	journal := (^Storage_Journal)(data)
+
+	for update := journal.head; update != nil; {
+		previous := update.previous
+		storage_release_update(update)
+		update = previous
 	}
 
-	for i in images {
-		a := area_new(m, i.key, i.key, .Local)
-		area_parse(a, i.data)
-		a.state = .Loaded
-		if m.dir != "" { area_write(m, a) }
+	allocator := base.process_allocator()
+	storage_backing_release(journal.base_image)
+	memory.free_string(journal.key, allocator)
+	memory.free_ptr(journal, allocator)
+}
+
+@(private)
+storage_journal_prune :: proc(manager: ^Storage_Manager) {
+	if manager.capture_active do return
+	// Use a consecutive subset of completed paths so reclamation cannot delay a frame.
+	PATHS_PER_TURN :: 16
+
+	for _ in 0..<PATHS_PER_TURN {
+		journal := manager.journal_finished
+		if journal == nil do break
+		manager.journal_finished = journal.next_finished
+		if journal.previous == nil { manager.first_journal = journal.next } else { journal.previous.next = journal.next }
+		if journal.next == nil { manager.last_journal = journal.previous } else { journal.next.previous = journal.previous }
+		storage_retire(manager, storage_journal_free, journal)
+	}
+}
+
+@(private)
+storage_journal_shutdown :: proc(manager: ^Storage_Manager) {
+	for journal := manager.first_journal; journal != nil; {
+		next := journal.next
+		storage_journal_free(journal)
+		journal = next
+	}
+}
+
+Local_Images :: struct {
+	images:      collections.Array(Storage_Image),
+	arena:       memory.Growing_Arena,
+	profile:     string,
+	first, last: ^Storage_Journal,
+	sequence:    u64,
+}
+
+storage_local_snapshot :: proc(manager: ^Storage_Manager) -> ^Local_Images {
+	if manager.capture_active do return nil
+	snapshot        := memory.new(Local_Images, base.process_allocator()) or { return nil }
+	snapshot.profile = manager.dir
+	snapshot.first, snapshot.last = manager.first_journal, manager.last_journal
+	snapshot.sequence      = manager.capture_sequence
+	manager.capture_active = true
+	return snapshot
+}
+
+storage_local_capture_end :: proc(manager: ^Storage_Manager) {
+	manager.capture_active = false
+	if manager.first_dirty != nil || manager.journal_finished != nil { storage_schedule_write(manager, 0) }
+}
+
+storage_local_images_retire :: proc(manager: ^Storage_Manager, snapshot: ^Local_Images) {
+	if snapshot == nil do return
+	storage_retire(manager, proc(data: rawptr) {
+			snapshot := (^Local_Images)(data)
+			memory.destroy(&snapshot.arena)
+			memory.free_ptr(snapshot, base.process_allocator())
+		}, snapshot)
+}
+
+@(private)
+storage_journal_image :: proc(journal: ^Storage_Journal, sequence: u64, allocator: Allocator) -> (data: []byte, ok: bool) {
+	updates := collections.array_make(^Storage_Update, 0, context.temp_allocator)
+
+	for update := intrinsics.atomic_load(&journal.head); update != nil; update = update.previous {
+		if update.sequence > sequence do continue
+		if collections.append(&updates, update) != .None do return nil, false
+		if update.mutation == .Replace do break
 	}
 
-	if m.dir == "" do return
-
-	for _me2 in keys.entries { if _me2.state != .Occupied do continue; k := _me2.key;
-		if _, made := collections.map_get(&m.areas, k); made { continue }
-		a      := area_new(m, k, k, .Local)
-		a.state = .Loaded
-		area_write(m, a)
+	image := Storage_Area {
+		items = collections.array_make(Storage_Item, 0, context.temp_allocator),
+		index = collections.map_make(string, int, 0, context.temp_allocator),
 	}
+	if updates.count == 0 do return nil, false
+	if updates.data[updates.count - 1].mutation != .Replace && journal.base_image != nil {
+		if !area_parse(&image, journal.base_image.data, borrowed = true) do return nil, false
+	}
+
+	for index := updates.count - 1; index >= 0; index -= 1 {
+		if !storage_apply_update(&image, updates.data[index]) do return nil, false
+	}
+
+	if image.items.count == 0 do return nil, true
+	data = area_serialize(&image, allocator)
+	return data, len(data) != 0
+}
+
+storage_local_read :: proc(snapshot: ^Local_Images) -> bool {
+	snapshot.arena  = memory.growing_arena_make(os.page_allocator())
+	allocator      := memory.allocator(&snapshot.arena)
+	snapshot.images = collections.array_make(Storage_Image, 0, allocator)
+	covered        := collections.map_make(string, bool, 0, context.temp_allocator)
+
+	for journal := snapshot.first; journal != nil; journal = journal.next {
+		finished := intrinsics.atomic_load(&journal.finished)
+		if finished == 0 || finished > snapshot.sequence {
+			if collections.set(&covered, journal.key, true) != .None do return false
+			data := storage_journal_image(journal, snapshot.sequence, allocator) or_return
+			if len(data) != 0 {
+				key := strings.clone(journal.key, allocator) or { return false }
+				if collections.append(&snapshot.images, { key, data }) != .None do return false
+			}
+		}
+		if journal == snapshot.last do break
+	}
+
+	if snapshot.profile == "" do return true
+	folder       := strings.concatenate([]string { snapshot.profile, "/storage" }, context.temp_allocator) or { return false }
+	files, error := os.read_directory(folder, context.temp_allocator)
+	if error != .None do return false
+
+	for entry in files {
+		key, valid := key_of_file(entry.name, ".wls")
+		if !valid || entry.type == .Directory || entry.size <= i64(len(EMPTY_LOCAL_IMAGE)) do continue
+		if collections.get(&covered, key) or_else false do continue
+		path := strings.concatenate([]string { folder, "/", entry.name }, context.temp_allocator) or { return false }
+		data := os.read_entire_file(path, allocator) or { return false }
+		if len(data) <= len(EMPTY_LOCAL_IMAGE) do continue
+		owned_key := strings.clone(key, allocator) or { return false }
+		if collections.append(&snapshot.images, { owned_key, data }) != .None do return false
+	}
+
+	return true
+}
+
+Local_Restore :: struct {
+	profile:       string,
+	first, last:   ^Storage_Journal,
+	holds_capture: bool,
+	entries:       collections.Map(string, int),
+	areas:         collections.Array(^Storage_Area),
+	next: int,
+	live: ^Storage_Area, // only the loop accesses it after commit
+	deferring_session_drops: bool,
+	closed_tabs: collections.Map(string, bool),
+}
+
+@(private)
+storage_restore_add :: proc(plan: ^Local_Restore, key: string, data: []byte = nil) -> bool {
+	allocator := base.process_allocator()
+	area      := memory.new(Storage_Area, allocator) or { return false }
+	keep      := false
+	defer { if !keep { area_free(area) } }
+	area.origin = strings.clone(key, allocator) or { return false }
+	area.items  = collections.array_make(Storage_Item, 0, allocator)
+	area.index  = collections.map_make(string, int, 0, allocator)
+	if len(data) != 0 {
+		bytes := memory.make_slice(byte, len(data), allocator) or { return false }
+		copy(bytes, data)
+		area.backing = storage_backing_take(bytes)
+		if area.backing == nil {
+			memory.free_slice(bytes, allocator)
+			return false
+		}
+		if !area_parse(area, bytes, borrowed = true) do return false
+	}
+	if collections.set(&plan.entries, area.origin, plan.areas.count) != .None do return false
+	if collections.append(&plan.areas, area) != .None do return false
+	keep = true
+	return true
+}
+
+storage_local_restore_new :: proc(manager: ^Storage_Manager) -> ^Local_Restore {
+	if manager.capture_active do return nil
+	plan        := memory.new(Local_Restore, base.process_allocator()) or { return nil }
+	plan.profile = manager.dir
+	plan.first, plan.last = manager.first_journal, manager.last_journal
+	plan.holds_capture, manager.capture_active = true, true
+	return plan
+}
+
+storage_local_restore_prepare :: proc(plan: ^Local_Restore, images: []Storage_Image) -> bool {
+	allocator       := base.process_allocator()
+	plan.entries     = collections.map_make(string, int, 0, allocator)
+	plan.areas       = collections.array_make(^Storage_Area, len(images), allocator)
+	plan.closed_tabs = collections.map_make(string, bool, 0, allocator)
+
+	for image in images {
+		if !storage_restore_add(plan, image.key, image.data) do return false
+	}
+
+	for journal := plan.first; journal != nil; journal = journal.next {
+		if _, exists := collections.get(&plan.entries, journal.key); !exists {
+			if !storage_restore_add(plan, journal.key) do return false
+		}
+		if journal == plan.last do break
+	}
+
+	if plan.profile == "" do return true
+	folder       := strings.concatenate([]string { plan.profile, "/storage" }, context.temp_allocator) or { return false }
+	files, error := os.read_directory(folder, context.temp_allocator)
+	if error == .Not_Found do return true
+	if error != .None do return false
+
+	for entry in files {
+		key, valid := key_of_file(entry.name, ".wls")
+		if !valid || entry.type == .Directory do continue
+		if _, exists := collections.get(&plan.entries, key); exists do continue
+		if !storage_restore_add(plan, key) do return false
+	}
+
+	return true
+}
+
+storage_local_restore_retire :: proc(manager: ^Storage_Manager, plan: ^Local_Restore) {
+	if plan == nil do return
+	if plan.holds_capture { storage_local_capture_end(manager) }
+	storage_retire(manager, proc(data: rawptr) {
+			plan := (^Local_Restore)(data)
+
+			for area in collections.to_slice(&plan.areas) { area_free(area) }
+
+			collections.destroy(&plan.areas)
+			collections.destroy(&plan.entries)
+
+			for entry in plan.closed_tabs.entries {
+				if entry.state == .Occupied { memory.free_string(entry.key, base.process_allocator()) }
+			}
+
+			collections.destroy(&plan.closed_tabs)
+			memory.free_ptr(plan, base.process_allocator())
+		}, plan)
+}
+
+// Install on first access after commit so a document sees the new generation even
+// when the background sweep has not reached that key.
+@(private)
+storage_restore_touch :: proc(area: ^Storage_Area) {
+	manager := area.manager
+	plan    := manager.restore
+	if plan == nil || area.restore_version == manager.restore_version do return
+	area.restore_version = manager.restore_version
+	if area.kind == .Session {
+		storage_clear_area(area)
+		return
+	}
+	prepared: ^Storage_Area
+	if index, exists := collections.get(&plan.entries, area.origin); exists {
+		prepared = plan.areas.data[index]
+		if prepared.state == .Loaded do return
+	}
+	storage_replace_area(area, prepared)
+	if prepared != nil {
+		prepared.state = .Loaded
+	}
+}
+
+storage_local_restore_begin :: proc(manager: ^Storage_Manager, plan: ^Local_Restore) {
+	assert(manager.restore == nil, "local restores must commit in site request order")
+	manager.restore = plan
+	manager.restore_version += 1
+	plan.live = manager.first_area
+	plan.deferring_session_drops = true
+	plan.holds_capture = false
+	storage_local_capture_end(manager)
+}
+
+storage_local_restore_tabs_done :: proc(plan: ^Local_Restore) {
+	plan.deferring_session_drops = false
+}
+
+// Bound the number of replacements on a turn. Already accessed areas count toward the bound.
+storage_local_restore_step :: proc(manager: ^Storage_Manager) -> bool {
+	plan := manager.restore
+	AREAS_PER_TURN :: 16
+
+	for _ in 0..<AREAS_PER_TURN {
+		if area := plan.live; area != nil {
+			plan.live = area.next_area
+			if area.kind == .Session {
+				if collections.get(&plan.closed_tabs, area.session_tab.bucket.key) or_else false {
+					storage_unlink_area(manager, area)
+					storage_retire_area(manager, area)
+					continue
+				}
+			}
+			storage_restore_touch(area)
+		} else if plan.next < plan.areas.count {
+			prepared  := plan.areas.data[plan.next]
+			plan.next += 1
+			if prepared.state == .Loaded do continue
+			target := collections.get(&manager.areas, prepared.origin) or_else nil
+			if target == nil { target = area_new(manager, prepared.origin, prepared.origin, .Local) }
+			storage_restore_touch(target)
+		} else {
+			manager.restore = nil
+			if manager.restore_evictions != nil { storage_schedule_write(manager, 0) }
+			return true
+		}
+	}
+
+	return false
 }

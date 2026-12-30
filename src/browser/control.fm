@@ -9,7 +9,6 @@
 fmt :: #import "std:format"
 mem :: #import "std:memory"
 #import "std:slice"
-#import "std:sync"
 #import "std:strings"
 #import "trame:draw"
 #import "trame:platform"
@@ -20,7 +19,6 @@ config :: #import "trame:config"
 #import "wb:cookies"
 #import "wb:fetch"
 #import "wb:host"
-#import "wb:httpcache"
 i18n :: #import "trame:i18n"
 #import "wb:js"
 #import "wb:page"
@@ -45,6 +43,9 @@ Control_Outcome :: struct {
 	// of a capture with no file
 	rgba: []u8,
 	size: [2]int,
+	// A typed statistics reply for the in-process test driver.
+	stats: ^api.Stats,
+	stats_allocator: Allocator,
 }
 
 control_outcome_free :: proc(o: ^Control_Outcome) {
@@ -60,7 +61,7 @@ control_begin :: proc(app: ^App) {
 	r.timer  = base.NIL_HANDLE
 	r.cfg.poll_ms      = CONTROL_POLL_MS
 	app.frames_at_once = true
-	remote_take_baseline(app)
+	_ = remote_take_baseline(app)
 }
 
 // Runs the loop until the call has its answer. false: the browser was told to end meanwhile.
@@ -181,26 +182,56 @@ op_finish_eval :: proc(op: ^Remote_Op, obj: json.Object) {
 	op_finish(op, eval_reply(obj))
 }
 
-// Runs `expression` in the tab's page; its answer comes at once or, for a promise it waits for, later.
+@(private)
+EVAL_NO_PAGE :: "the tab has no page, or JavaScript is off for it (javascript.* preferences)"
+
+@(private)
+eval_waits_for_document :: proc(t: ^Tab) -> bool {
+	return page.storage_loading(t.page) || (t.load != nil && t.load.page == t.page && t.load.eval_waits_for_document)
+}
+
+// Runs `expression` in the tab's root document. It can wait for delivery of that document or for a promise.
 control_eval :: proc(app: ^App, c: ^Call, t: ^Tab, expression: string, await: bool, timeout_ms: int = 0) -> Reply {
-	r := &app.remote
-	mem.free(r.stash_text, context.allocator); r.stash_text, r.stash_id = "", 0
-	id, ran := eval_start(t, expression, await)
-	if !ran { return fail(remote.ERR_FAILED, "the tab has no page, or JavaScript is off for it (javascript.* preferences)") }
-	if r.stash_id == id {
-		text := r.stash_text
-		defer { mem.free(text, context.allocator); r.stash_text, r.stash_id = "", 0 }
-		if c.local != nil {
-			v, err  := json.parse(text, {}, context.temp_allocator)
-			obj, ok := v.(json.Object)
-			if err.kind != .None || !ok { return fail(remote.ERR_FAILED, "unreadable script answer") }
-			eval_into_outcome(c.local, obj)
+	if t == nil || t.page == nil || t.kind != .Web do return fail(remote.ERR_FAILED, EVAL_NO_PAGE)
+	r   := &app.remote
+	now := host.now_ns(&app.loop)
+	milliseconds := timeout_ms if timeout_ms > 0 else r.cfg.timeout_ms
+	nanoseconds_per_millisecond := i64(NS_PER_MS)
+	deadline := now + min(i64(milliseconds), (max(i64) - now) / nanoseconds_per_millisecond) * nanoseconds_per_millisecond
+	window   := 0
+	if owner, _ := window_of_tab(app, t); owner != nil { window = owner.id }
+	tab, document, tag := t.id, page.page_id(t.page), t.page.tag
+	waiting := eval_waits_for_document(t)
+	id: int
+	if !waiting {
+		ran: bool
+		id, ran = eval_start(t, expression, await)
+		defer eval_stash_clear(r)
+		if !ran do return fail(remote.ERR_FAILED, EVAL_NO_PAGE)
+		if r.stash_id == id {
+			if c.local == nil do return eval_reply_text(r.stash_text)
+			value, err := json.parse(r.stash_text, {}, context.temp_allocator)
+			answer, ok := value.(json.Object)
+			if err.kind != .None || !ok do return fail(remote.ERR_FAILED, "unreadable script answer")
+			eval_into_outcome(c.local, answer)
 			return Reply {deferred = true}
 		}
-		return eval_reply_text(text)
 	}
-	op := op_new(app, c, .Eval, timeout_ms, "script")
-	op.eval_id, op.tab = id, t.id // (its answer counts from this tab only)
+	UNQUEUED :: "the script request could not be queued"
+	op       := mem.new(Remote_Op, context.allocator) or { return fail(remote.ERR_FAILED, UNQUEUED) }
+	admitted := false
+	defer if !admitted { op_free(op) }
+	op^ = {
+		kind = .Eval, conn = c.conn, local = c.local, .window, .tab, .deadline,
+		eval_document = document, eval_tag = tag, eval_id = id, eval_await = await,
+	}
+	op.id = strings.clone(c.id, context.allocator) or { return fail(remote.ERR_FAILED, UNQUEUED) }
+	if waiting {
+		op.arg = strings.clone(expression, context.allocator) or { return fail(remote.ERR_FAILED, UNQUEUED) }
+	}
+	if collections.append(&r.ops, op) != .None do return fail(remote.ERR_FAILED, UNQUEUED)
+	admitted = true
+	remote_arm(app)
 	return Reply {deferred = true}
 }
 
@@ -806,9 +837,9 @@ control_history_restoring :: proc(app: ^App) -> bool {
 	return t != nil && t.nav_state.restore.active
 }
 
-// Every number of a window (Wren.stats): control_stats, and what takes a look at the process, a sort or a walk of a store.
-control_stats_all :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> api.Stats {
-	st    := control_stats(app, allocator)
+// Take the window's part of an expanded sample on the thread that owns it.
+control_stats_live :: proc(app: ^App, sample: api.Stats, allocator: Allocator) -> api.Stats {
+	st    := control_stats_window_sample(app, sample.pid, sample.uptime_ms, allocator)
 	wnd   := active_window(app)
 	n     := &app.hud.nums
 	gaps  := frame_log_intervals(app)
@@ -848,28 +879,50 @@ control_stats_all :: proc(app: ^App, allocator: Allocator = context.temp_allocat
 	ds := ui.damage_stats(active_window(app).ui) // (the toolkit's automatic partial redraw, rendering.partial_redraw)
 	st.ui_px_drawn, st.ui_px_window, st.ui_whole = ds.px_drawn, ds.px_window, fmt.to_string("{}", (proc "contextless" (_v: draw.Damage_Whole) -> string { #partial switch _v { case .No: return "No"; case .First: return "First"; case .Environment: return "Environment"; case .Asked: return "Asked"; case .Reads_Itself: return "Reads_Itself"; case .Plane: return "Plane"; case .Order: return "Order"; }; return "" })(ds.whole), allocator = allocator)
 	if t := current_tab(app); t != nil && t.page != nil { st.layout_items = t.layout.items.count }
-	st.cpu_time_ms, st.cpu_user_ms, st.cpu_kernel_ms = process_cpu_ms()
-	st.window_thread     = sync.current_thread_id()
+	st.cpu_time_ms, st.cpu_user_ms, st.cpu_kernel_ms = sample.cpu_time_ms, sample.cpu_user_ms, sample.cpu_kernel_ms
+	st.window_thread     = app.loop.thread.load(.Acquire)
 	st.js_first_realm_ms = page.js_first_realm_ms()
-	pc := process_counters()
-	st.threads, st.handles, st.gdi_objects, st.user_objects = process_thread_count(), int(pc.handles), int(pc.gdi), int(pc.user)
-	st.cookies, st.storage_sites = cookies.count(&app.profile.jar), len(page.storage_sites(&app.storage))
-	if app.profile.cache != nil { st.cache_entries = int(httpcache.summary(app.profile.cache).entries) }
-	st.memory = control_memory(app)
+	st.threads, st.handles, st.gdi_objects, st.user_objects = sample.threads, sample.handles, sample.gdi_objects, sample.user_objects
+	if sample.working_set_bytes > 0 { st.working_set_bytes = sample.working_set_bytes }
+	if sample.private_bytes > 0 { st.private_bytes = sample.private_bytes }
+	st.cookies, st.storage_sites = cookies.count(&app.profile.jar), sample.storage_sites
+	if cache := app.profile.cache; cache != nil { st.cache_entries = cache.entries.count }
+	st.memory = control_memory_live(app, sample.memory)
 	st.history_visits, st.closed_tabs, st.downloads_active, st.checkpoints = app.ghist.visits.count, len(closed_items(app)), downloads_active(app), app.remote.checkpoints.count
 	return st
 }
 
-// Where the private bytes are (Wren.stats).
-control_memory :: proc(app: ^App) -> (m: api.Memory_Stats) {
+// Sample process-wide counters without borrowing any window or page.
+control_stats_process :: proc() -> (sample: api.Stats) {
+	times := base.process_times()
+	sample.pid, sample.uptime_ms = int(current_pid()), times.uptime_ms
+	sample.cpu_user_ms, sample.cpu_kernel_ms = times.user_ms, times.kernel_ms
+	sample.cpu_time_ms = times.user_ms + times.kernel_ms
+	counters := process_counters()
+	sample.working_set_bytes, sample.private_bytes = int(counters.working_set), int(counters.private_bytes)
+	sample.threads, sample.handles, sample.gdi_objects, sample.user_objects = process_thread_count(), int(counters.handles), int(counters.gdi), int(counters.user)
+	sample.memory = control_memory_process()
+	return
+}
+
+@(private = "file")
+control_memory_process :: proc() -> (m: api.Memory_Stats) {
 	sp := memory_split()
 	m.heap_allocated, m.heap_committed, m.vm_rw, m.vm_exec = int(sp.heap_allocated), int(sp.heap_committed), int(sp.vm_rw), int(sp.vm_exec)
-	wc, jc, is_ := wasm.cache_stats(), js.cache_stats(), page.images_stats(nil)
+	wc, jc := wasm.cache_stats(), js.cache_stats()
 	m.wasm_modules, m.wasm_code_bytes, m.wasm_instances = wc.entries, wc.code_bytes, wasm.instances_alive()
-	m.wasm_compiles, m.wasm_shipped_hits, m.wasm_shipped_refused         = wc.compiles, wc.shipped_hits, wc.shipped_refused
-	m.js_cache_entries, m.js_cache_bytes, m.image_entries, m.image_bytes = jc.entries, jc.bytes, is_.entries, is_.bytes
-	_, _, m.font_entries, m.font_bytes = webfont.decoded_cache_stats()
-	if app.profile.cache != nil { m.http_resident_bytes = int(httpcache.summary(app.profile.cache).resident_bytes) }
+	m.wasm_compiles, m.wasm_shipped_hits, m.wasm_shipped_refused = wc.compiles, wc.shipped_hits, wc.shipped_refused
+	m.js_cache_entries, m.js_cache_bytes = jc.entries, jc.bytes
+	_, _, m.font_entries, m.font_bytes   = webfont.decoded_cache_stats()
+	return
+}
+
+@(private = "file")
+control_memory_live :: proc(app: ^App, process: api.Memory_Stats) -> (m: api.Memory_Stats) {
+	m       = process
+	images := page.images_page_stats(nil)
+	m.image_entries, m.image_bytes = images.entries, images.bytes
+	if cache := app.profile.cache; cache != nil { m.http_resident_bytes = int(cache.resident_bytes) }
 	tm := render.texture_memory(&app.r)
 	m.gpu_images, m.gpu_glyphs, m.gpu_targets, m.gpu_outlines = tm.images, tm.glyphs, tm.targets, tm.slug
 
@@ -892,15 +945,20 @@ control_stats_reset :: proc(app: ^App, frames, latency: bool) {
 	}
 }
 
-// What a window's numbers say to a test, cheap enough for a poll (control_stats_all says more).
+// What a window's numbers say to a test, cheap enough for a poll.
 control_stats :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> api.Stats {
+	return control_stats_window_sample(app, int(current_pid()), process_uptime_ms(), allocator)
+}
+
+@(private = "file")
+control_stats_window_sample :: proc(app: ^App, pid: int, uptime_ms: f64, allocator: Allocator) -> api.Stats {
 	wnd := active_window(app)
 	g   := platform.frame_gate()
 	fv  := forms_view(app)
 	lp  := app.dnd_last_picture
 	st := api.Stats {
-		pid = int(current_pid()), frames_drawn = app.rates.frames, loop = loop_rates_stats(&app.rates, allocator), pending_ops = app.remote.ops.count, input_events = app.remote.inputs,
-		requests_in_flight = int(fetch.in_flight(&app.loader)), tabs = wnd.tabs.count, uptime_ms = process_uptime_ms(), frame_period_ms = wnd.pacer.period_ms,
+		.pid, frames_drawn = app.rates.frames, loop = loop_rates_stats(&app.rates, allocator), input_events = app.remote.inputs,
+		requests_in_flight = int(fetch.in_flight(&app.loader)), tabs = wnd.tabs.count, .uptime_ms, frame_period_ms = wnd.pacer.period_ms,
 		frame_gate = {int(g.begun), int(g.nested), int(g.deferred), int(g.violations), (strings.clone(g.last_violation, allocator) or_else "")},
 		menu_open = ui.menu_any_open(), devtools = dev().visible, front_window = window_is_front(app),
 		caret_blinking = fv.blink_timer != base.NIL_HANDLE, caret_shown = fv.blink_on, drop_target = platform.drop_target_enabled(wnd.win),
@@ -908,6 +966,9 @@ control_stats :: proc(app: ^App, allocator: Allocator = context.temp_allocator) 
 		prefs_net_applied = int(app.prefs_apply_counts[.Net]), bfcache = control_bfcache(app, allocator),
 		workers_running = page.workers_running(), shared_workers = page.shared_workers_live(), history_restoring = control_history_restoring(app),
 	}
+
+	for op in collections.to_slice(&app.remote.ops) { if op.kind != .Stats { st.pending_ops += 1 } }
+
 	if lp.size.x > 0 {
 		st.drag_picture = fmt.to_string("{}x{}@{},{} rgba={},{},{},{}", lp.size.x, lp.size.y, lp.hot.x, lp.hot.y, lp.middle[0], lp.middle[1], lp.middle[2], lp.middle[3], allocator = allocator)
 	}

@@ -7,6 +7,4 @@ browser_menu_installed :: proc(_: ^Browser_Window) -> bool { return false }
 
 browser_menu_publish :: proc(_: ^App, _: ^Browser_Window) {}
 
-browser_menu_poll :: proc(_: ^App, _: ^Browser_Window) {}
-
-browser_menu_run :: proc(_: ^App, _: int, _: string) {}
+browser_menu_poll_allowed :: proc(_: ^Browser_Window) -> bool { return true }

@@ -1,25 +1,7 @@
-#+build !windows
+#+build !windows !linux
 #module jscapi_check
 
-#import "base:intrinsics"
-#import "base:target"
-#import "std:sys/linux"
+// Darwin ARM64 reserves the low 4 GiB for its page-zero guard.
+low_memory_reserve :: proc(_: uintptr, _: uint) -> rawptr { return nil }
 
-low_memory_reserve :: proc(addr: uintptr, size: uint) -> rawptr {
-	#if target.OS == .Linux {
-		mapped := i64(intrinsics.syscall(
-				linux.SYS_MMAP,
-				addr,
-				uintptr(size),
-				uintptr(u32(linux.PROT_READ | linux.PROT_WRITE)),
-				uintptr(u32(linux.MAP_PRIVATE | linux.MAP_ANONYMOUS)),
-				uintptr(i64(-1)),
-				0,
-			))
-		if mapped < 0 && mapped >= -4095 do return nil
-		return rawptr(uintptr(mapped))
-	} else {
-		_ = addr; _ = size
-		return nil
-	}
-}
+low_memory_release :: proc(_: rawptr, _: uint) -> bool { return false }

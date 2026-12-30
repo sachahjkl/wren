@@ -1,0 +1,578 @@
+#module idb
+
+endian :: #import "std:bytes"
+fmt :: #import "std:format"
+#import "base:target"
+#import "std:collections"
+#import "std:os"
+#import "std:strings"
+#import "std:testing"
+
+@(private = "file")
+expect_file_bytes :: proc(t: ^testing.T, path: string, expected: []byte) -> bool {
+	bytes, status := os.read_entire_file(path, context.temp_allocator)
+	return testing.expectf(t, status == .None && string(bytes) == string(expected), "preserved {}", path)
+}
+
+@(private = "file")
+path_missing :: proc(path: string) -> bool {
+	_, status := os.lstat(path, context.temp_allocator)
+	return status == .Not_Found
+}
+
+@(private = "file")
+test_origin_parts :: proc(origin: ^Origin) -> (string, string) {
+	slash := strings.last_index_byte(origin.stem, '/')
+	return origin.stem[:slash], origin.stem[slash + 1:]
+}
+
+@(test)
+journal_safety_exclusive_publication :: proc(t: ^testing.T) {
+	source      := temp_path("publish-source")
+	destination := temp_path("publish-destination")
+	defer _ = os.remove(source)
+	defer _ = os.remove(destination)
+	image    := transmute([]byte)("new journal")
+	occupant := transmute([]byte)("occupied destination")
+	if !testing.expect(t, os.write_entire_file(source, image) == .None &&
+		os.write_entire_file(destination, occupant) == .None) do return
+	testing.expect(t, !file_publish_new(source, destination))
+	_ = expect_file_bytes(t, source, image)
+	_ = expect_file_bytes(t, destination, occupant)
+	if !testing.expect(t, os.remove(destination) == .None) do return
+	testing.expect(t, file_publish_new(source, destination))
+	testing.expect(t, path_missing(source))
+	_ = expect_file_bytes(t, destination, image)
+}
+
+@(test)
+journal_safety_clear_preserves_foreign_entries :: proc(t: ^testing.T) {
+	harness: Harness
+	harness_init(&harness, "clear-owned-journal-files", async = true)
+	defer harness_destroy(&harness)
+	client := new_client(&harness)
+	defer client_destroy(client)
+	connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+	if !testing.expect(t, connection != 0) do return
+	close_connection(client, connection)
+	origin := collections.get(&harness.m.origins, client.origin) or_else nil
+	maybe_checkpoint(&harness.m, origin, true)
+	if !testing.expect_value(t, run_jobs(), 1) do return // The current checkpoint publication.
+
+	journal    := origin_file(origin, origin.jgen)
+	checkpoint := origin_file(origin, origin.jgen, ".widx")
+	// The clear must recognize an interrupted creation as well as a torn append.
+	INTERRUPTED_GENERATION :: 1 // The published name contains only a creation prefix.
+	TORN\      _GENERATION :: 2 // A later temporary name contains an incomplete frame.
+	FOREIGN\   _GENERATION :: 3 // These names contain bytes from outside IndexedDB.
+	DIRECTORY\ _GENERATION :: 4 // A directory occupies a journal name.
+	LINK\      _GENERATION :: 5 // A link occupies a journal name and points outside the origin.
+	interrupted := origin_file(origin, INTERRUPTED_GENERATION)
+	torn        := origin_file(origin, TORN_GENERATION, ".widb.tmp")
+	header      := file_header()
+	if !testing.expect(t, os.write_entire_file(interrupted, header[:1]) == .None) do return
+	image := collections.array_make(byte, 0, context.temp_allocator)
+	if !testing.expect(t, collections.append_slice(&image, header) == .None && collections.append(&image, 0) == .None) do return
+	if !testing.expect(t, os.write_entire_file(torn, collections.to_slice(&image)) == .None) do return
+
+	other_key  := fmt.temp("{}-other", client.origin)
+	other_path := fmt.temp("{}.widb", origin_stem(&harness.m, other_key))
+	// The neighbouring stem starts with this origin's stem and has a valid journal.
+	if !testing.expect(t, write_test_generation(other_path, 1)) do return
+	other, status := os.read_entire_file(other_path, context.temp_allocator)
+	if !testing.expect(t, status == .None) do return
+	dir, stem     := test_origin_parts(origin)
+	other_stem, _ := storage_file_stem(other_path[strings.last_index_byte(other_path, '/') + 1:])
+	// Escaping the literal 'h' would make the inventory decode this alias to the same origin.
+	ESCAPED_INITIAL :: "_68" // The noncanonical spelling of the stem's initial 'h'.
+	alias := fmt.temp("{}/idb/{}{}.widb", harness.dir, ESCAPED_INITIAL, stem[1:])
+	if !testing.expect(t, os.write_entire_file(alias, other) == .None) do return
+	foreign_paths := []string {
+		origin_file(origin, FOREIGN_GENERATION),
+		origin_file(origin, FOREIGN_GENERATION, ".widx"),
+		origin_file(origin, FOREIGN_GENERATION, ".widx.tmp"),
+	}
+	foreign := transmute([]byte)("abc")
+
+	for path in foreign_paths {
+		if !testing.expect(t, os.write_entire_file(path, foreign) == .None) do return
+	}
+
+	directory := origin_file(origin, DIRECTORY_GENERATION)
+	if !testing.expect(t, os.make_directory(directory) == .None) do return
+	link := origin_file(origin, LINK_GENERATION)
+	#if target.OS != .Windows {
+		if !testing.expect(t, os.symlink(other_path, link) == .None) do return
+	}
+
+	files, listed := storage_files(harness.dir)
+	testing.expect(t, listed)
+	current_count, other_count := 0, 0
+
+	for entry in files {
+		if entry.stem == stem { current_count += 1 }
+		if entry.stem == other_stem { other_count += 1 }
+	}
+
+	CURRENT\ _COUNT :: 2 // The current journal and checkpoint.
+	NEIGHBOUR_COUNT :: 1 // The journal from the other origin.
+	testing.expect_value(t, len(files), CURRENT_COUNT + NEIGHBOUR_COUNT)
+	testing.expect_value(t, current_count, CURRENT_COUNT)
+	testing.expect_value(t, other_count, NEIGHBOUR_COUNT)
+
+	request, error := client_clear_bucket(client, client.origin)
+	testing.expect_value(t, error, Error.None)
+	testing.expect_value(t, run_jobs(), 1) // One clear job for this origin.
+	result := last_of(drain(&harness, client), .Bucket_Delete)
+	testing.expect_value(t, result.req, request)
+	testing.expect_value(t, result.err, Error.None)
+
+	for path in ([]string { journal, checkpoint, interrupted, torn }) { testing.expectf(t, path_missing(path), "removed {}", path) }
+
+	for path in foreign_paths { _ = expect_file_bytes(t, path, foreign) }
+
+	_ = expect_file_bytes(t, other_path, other)
+	_ = expect_file_bytes(t, alias, other)
+	info, directory_status := os.lstat(directory, context.temp_allocator)
+	testing.expect(t, directory_status == .None && info.type == .Directory)
+	#if target.OS != .Windows {
+		link_info, link_status := os.lstat(link, context.temp_allocator)
+		testing.expect(t, link_status == .None && link_info.type == .Symlink)
+	}
+	reopened := load_origin(dir, stem, context.allocator)
+	defer data_destroy(&reopened.data)
+	defer file_close(&reopened.jfile)
+	testing.expect(t, !reopened.alien && !reopened.failed && !file_valid(reopened.jfile))
+	testing.expect_value(t, reopened.data.dbs.count, 0)
+}
+
+@(test)
+journal_safety_clear_reports_unsupported_version :: proc(t: ^testing.T) {
+	harness: Harness
+	harness_init(&harness, "clear-unsupported-journal", async = true)
+	defer harness_destroy(&harness)
+	client := new_client(&harness)
+	defer client_destroy(client)
+	connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+	if !testing.expect(t, connection != 0) do return
+	origin := collections.get(&harness.m.origins, client.origin) or_else nil
+	path   := origin_file(origin, origin.jgen + 1)
+	header := file_header()
+	endian.put_u32(header[len(FILE_MAGIC):], FILE_FORMAT + 1, .Little)
+	if !testing.expect(t, os.write_entire_file(path, header) == .None) do return
+
+	request, error := client_clear_bucket(client, client.origin)
+	testing.expect_value(t, error, Error.None)
+	testing.expect_value(t, run_jobs(), 1) // The clear refuses the unsupported file.
+	result := last_of(drain(&harness, client), .Bucket_Delete)
+	testing.expect_value(t, result.req, request)
+	testing.expect_value(t, result.err, Error.Io)
+	testing.expect(t, origin.clear_pending && !origin.writing)
+	_ = expect_file_bytes(t, path, header)
+	files, listed := storage_files(harness.dir)
+	testing.expect(t, listed)
+	if testing.expect_value(t, len(files), 1) { testing.expect_value(t, files[0].size, i64(HEADER_SIZE)) }
+	_ = list_databases(client)
+	testing.expect_value(t, last_of(drain(&harness, client), .List).err, Error.Io)
+
+	// A compatible owner can remove the file. The next clear must finish the pending operation.
+	if !testing.expect(t, os.remove(path) == .None) do return
+	manager_tick(&harness.m)
+	testing.expect_value(t, run_jobs(), 1)
+	testing.expect(t, !origin.clear_pending && path_missing(origin_file(origin, origin.jgen)))
+}
+
+@(test)
+journal_safety_checkpoint_refuses_occupied_path :: proc(t: ^testing.T) {
+	Occupant :: enum { Foreign_Temporary, Foreign_Destination, Directory_Destination, Link_Temporary, Link_Destination }
+
+	for occupant in ([]Occupant { .Foreign_Temporary, .Foreign_Destination, .Directory_Destination, .Link_Temporary, .Link_Destination }) {
+		link := occupant == .Link_Temporary || occupant == .Link_Destination
+		if target.OS == .Windows && link do continue // Windows needs a profile with symlink privileges for this case.
+		harness: Harness
+		harness_init(&harness, "checkpoint-occupied", async = true)
+		defer harness_destroy(&harness)
+		client := new_client(&harness)
+		defer client_destroy(client)
+		connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+		if !testing.expect(t, connection != 0) do return
+		transaction := txn(client, connection, {test_store}, .Read_Write)
+		testing.expect_value(t, put(client, transaction, test_store, str_key("key"), "saved"), Error.None)
+		testing.expect_value(t, tx_commit(client, transaction), Error.None)
+		testing.expect_value(t, run_jobs(), 1) // Commit the record before trying the checkpoint.
+		origin       := collections.get(&harness.m.origins, client.origin) or_else nil
+		checkpoint   := origin_file(origin, origin.jgen, ".widx")
+		temporary    := fmt.temp("{}.tmp", checkpoint)
+		target_path  := fmt.temp("{}/other-file", harness.dir)
+		foreign      := transmute([]byte)("abc")
+		at_temporary := occupant == .Foreign_Temporary || occupant == .Link_Temporary
+		occupied     := temporary if at_temporary else checkpoint
+
+		if at_temporary {
+			maybe_checkpoint(&harness.m, origin, true)
+			if !testing.expect_value(t, run_jobs(), 1) do return // An older checkpoint exists when staging the replacement fails.
+			transaction = txn(client, connection, {test_store}, .Read_Write)
+			testing.expect_value(t, put(client, transaction, test_store, str_key("key"), "latest"), Error.None)
+			testing.expect_value(t, tx_commit(client, transaction), Error.None)
+			if !testing.expect_value(t, run_jobs(), 1) do return
+		}
+		previous := origin.ck_len
+		defer { if link { _ = os.remove(target_path) } }
+		if link {
+			if !testing.expect(t, os.write_entire_file(target_path, foreign) == .None &&
+				os.symlink(target_path, occupied) == .None) do return
+		} else if occupant == .Directory_Destination {
+			if !testing.expect(t, os.make_directory(occupied) == .None) do return
+		} else {
+			if !testing.expect(t, os.write_entire_file(occupied, foreign) == .None) do return
+		}
+		maybe_checkpoint(&harness.m, origin, true)
+		if !testing.expect_value(t, run_jobs(), 1) do return // The refused checkpoint has no publication.
+		testing.expect_value(t, origin.ck_len, previous)
+		if link || occupant == .Directory_Destination {
+			info, status := os.lstat(occupied, context.temp_allocator)
+			testing.expect(t, status == .None && info.type == (.Symlink if link else os.File_Type.Directory))
+			if link { _ = expect_file_bytes(t, target_path, foreign) }
+		} else {
+			_ = expect_file_bytes(t, occupied, foreign)
+		}
+		if !at_temporary { testing.expect(t, path_missing(temporary)) }
+		dir, stem := test_origin_parts(origin)
+		reopened  := load_origin(dir, stem, context.allocator)
+		defer data_destroy(&reopened.data)
+		defer file_close(&reopened.jfile)
+		testing.expect(t, !reopened.failed && !reopened.alien)
+		testing.expect_value(t, reopened.ck_len, previous)
+		testing.expect_value(t, reopened.good_len, origin.file_len)
+		testing.expect(t, find_db(&reopened.data, "db") != nil)
+
+		if !testing.expect(t, os.remove(occupied) == .None) do return
+		maybe_checkpoint(&harness.m, origin, true)
+		testing.expect_value(t, run_jobs(), 1) // The next checkpoint can publish.
+		testing.expect_value(t, origin.ck_len, origin.file_len)
+	}
+}
+
+@(test)
+journal_safety_first_commit_never_opens_late_file :: proc(t: ^testing.T) {
+	for valid in ([]bool { false, true }) {
+		harness: Harness
+		harness_init(&harness, "journal-late-file", async = true)
+		defer harness_destroy(&harness)
+		client := new_client(&harness)
+		defer client_destroy(client)
+		request := open_database(client, "db", 1, true)
+		if !testing.expect_value(t, run_jobs(), 1) do return // Load the empty origin, without a write.
+		upgrade := last_of(drain(&harness, client), .Open_Upgrade)
+		if !testing.expect(t, upgrade.kind == .Open_Upgrade) do return
+		origin := collections.get(&harness.m.origins, client.origin) or_else nil
+		path   := origin_file(origin, origin.jgen)
+		if !testing.expect(t, path_missing(path) && !file_valid(origin.jfile)) do return
+		make_store(client, upgrade.tx)
+		_ = drain(&harness, client)
+		testing.expect_value(t, tx_commit(client, upgrade.tx), Error.None)
+		if !testing.expect_value(t, jobs.count, 1) do return
+
+		if !testing.expect(t, os.make_directory_all(fmt.temp("{}/idb", harness.dir)) == .None) do return
+		LATE_VERSION :: 2 // The complete journal belongs to the writer that won creation.
+		if valid {
+			if !testing.expect(t, write_test_generation(path, LATE_VERSION)) do return
+		} else {
+			if !testing.expect(t, os.write_entire_file(path, transmute([]byte)("abc")) == .None) do return
+		}
+		before, status := os.read_entire_file(path, context.temp_allocator)
+		if !testing.expect(t, status == .None) do return
+		testing.expect_value(t, run_jobs(), 1) // Exclusive creation refuses the occupied name.
+		events := drain(&harness, client)
+		testing.expect_value(t, last_of(events, .Tx_Aborted).err, Error.Io)
+		testing.expect_value(t, last_of(events, .Open_Error).req, request)
+		testing.expect(t, !file_valid(origin.jfile) && origin.file_len == 0)
+		_ = expect_file_bytes(t, path, before)
+		dir, stem := test_origin_parts(origin)
+		if valid {
+			expect_test_generation(t, dir, stem, 0, LATE_VERSION)
+		} else {
+			result := load_origin(dir, stem, context.allocator)
+			defer data_destroy(&result.data)
+			defer file_close(&result.jfile)
+			testing.expect(t, result.alien && !result.failed)
+		}
+		if !testing.expect(t, os.remove(path) == .None) do return
+		connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+		testing.expect(t, connection != 0 && file_valid(origin.jfile))
+		expect_test_generation(t, dir, stem, 0, 1)
+	}
+}
+
+@(test)
+journal_safety_compaction_refuses_replaced_source :: proc(t: ^testing.T) {
+	harness: Harness
+	harness_init(&harness, "compaction-replaced-source", async = true)
+	defer harness_destroy(&harness)
+	client := new_client(&harness)
+	defer client_destroy(client)
+	OLD\ _VERSION :: 1 // The committed version has a retained journal handle.
+	OTHER_VERSION :: 2 // The replacement is a different file with a valid header and batch.
+	connection, _ := open_and_upgrade(&harness, client, "db", OLD_VERSION, true, make_store)
+	if !testing.expect(t, connection != 0) do return
+	close_connection(client, connection)
+	origin := collections.get(&harness.m.origins, client.origin) or_else nil
+	path   := origin_file(origin, origin.jgen)
+	parked := fmt.temp("{}/parked-journal", harness.dir)
+	// Force one copy job without adding unrelated records.
+	harness.m.settings.compact_min_bytes = 0
+	harness.m.settings.compact_ratio     = 0
+	manager_compact(&harness.m, client.origin)
+	if !testing.expect_value(t, jobs.count, 1) do return
+	if !testing.expect(t, file_rename(path, parked) && write_test_generation(path, OTHER_VERSION)) do return
+	testing.expect_value(t, run_jobs(), 1) // The copy refuses the substituted journal before publication.
+	testing.expect(t, origin.compact_retry > 0 && !origin.hold_writes)
+	testing.expect(t, path_missing(origin_file(origin, origin.jgen + 1)))
+	dir, stem := test_origin_parts(origin)
+	expect_test_generation(t, dir, stem, 0, OTHER_VERSION)
+	if !testing.expect(t, file_rename(parked, path)) do return
+	expect_test_generation(t, dir, stem, 0, OLD_VERSION)
+}
+
+@(test)
+journal_safety_compaction_preserves_foreign_retired_checkpoint :: proc(t: ^testing.T) {
+	harness: Harness
+	harness_init(&harness, "compaction-retired-checkpoint", async = true)
+	defer harness_destroy(&harness)
+	client := new_client(&harness)
+	defer client_destroy(client)
+	connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+	if !testing.expect(t, connection != 0) do return
+	close_connection(client, connection)
+	origin := collections.get(&harness.m.origins, client.origin) or_else nil
+	maybe_checkpoint(&harness.m, origin, true)
+	if !testing.expect_value(t, run_jobs(), 1) do return
+	journal        := origin_file(origin, origin.jgen)
+	checkpoint     := origin_file(origin, origin.jgen, ".widx")
+	new_generation := origin.jgen + 1
+	// The copy can finish before the old checkpoint name changes.
+	harness.m.settings.compact_min_bytes = 0
+	harness.m.settings.compact_ratio     = 0
+	manager_compact(&harness.m, client.origin)
+	if !testing.expect(t, run_next_job()) || !testing.expect_value(t, jobs.count, 1) do return
+	foreign := transmute([]byte)("abc")
+	if !testing.expect(t, os.write_entire_file(checkpoint, foreign) == .None) do return
+	testing.expect_value(t, run_jobs(), 2) // Publish the replacement, then retire the previous generation.
+	testing.expect_value(t, origin.jgen, new_generation)
+	testing.expect(t, path_missing(journal))
+	_ = expect_file_bytes(t, checkpoint, foreign)
+	dir, stem := test_origin_parts(origin)
+	expect_test_generation(t, dir, stem, new_generation, 1)
+	_ = expect_file_bytes(t, checkpoint, foreign)
+}
+
+@(test)
+journal_safety_cleanup_refusal_keeps_both_journals :: proc(t: ^testing.T) {
+	harness: Harness
+	harness_init(&harness, "compaction-refused-cleanup", async = true)
+	defer harness_destroy(&harness)
+	client := new_client(&harness)
+	defer client_destroy(client)
+	defer _ = run_jobs()
+	connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+	if !testing.expect(t, connection != 0) do return
+	close_connection(client, connection)
+	origin     := collections.get(&harness.m.origins, client.origin) or_else nil
+	old_path   := origin_file(origin, origin.jgen)
+	old_handle := origin.jfile
+	old_parity := origin.jgen & 1
+	// Force compaction without unrelated writes.
+	harness.m.settings.compact_min_bytes = 0
+	harness.m.settings.compact_ratio     = 0
+	manager_compact(&harness.m, client.origin)
+	if !testing.expect(t, run_next_job()) do return // Copy.
+	if !testing.expect(t, run_next_job()) do return // Publish and queue cleanup.
+	if !testing.expect_value(t, jobs.count, 1) do return
+	current_path := origin_file(origin, origin.jgen)
+	cleanup      := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	cleanup.discard(cleanup.data)
+	testing.expect(t, !file_valid(origin.vsrc.files[old_parity]))
+	testing.expect(t, file_exists(old_path) && file_exists(current_path))
+	_, still_owned := file_size(old_handle)
+	testing.expect(t, still_owned)
+	if !testing.expect(t, origin.compaction == nil) do return
+
+	// Bypass backoff without a clock or unrelated writes. The tail worker can now release the handle.
+	origin.compact_retry = 0
+	manager_compact(&harness.m, client.origin)
+	if !testing.expect(t, run_next_job()) do return // Copy.
+	if !testing.expect_value(t, jobs.count, 1) do return
+	tail := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	tail.work(tail.data)
+	_, still_owned = file_size(old_handle)
+	testing.expect(t, !still_owned)
+	tail.done(tail.data)
+	testing.expect(t, file_exists(old_path))
+}
+
+@(test)
+journal_safety_clear_owns_the_published_tail :: proc(t: ^testing.T) {
+	harness: Harness
+	harness_init(&harness, "clear-published-tail", async = true)
+	defer harness_destroy(&harness)
+	client := new_client(&harness)
+	defer client_destroy(client)
+	defer _ = run_jobs()
+	connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+	if !testing.expect(t, connection != 0) do return
+	close_connection(client, connection)
+	origin   := collections.get(&harness.m.origins, client.origin) or_else nil
+	old_path := origin_file(origin, origin.jgen)
+	new_path := origin_file(origin, origin.jgen + 1)
+	// Force compaction without unrelated writes.
+	harness.m.settings.compact_min_bytes = 0
+	harness.m.settings.compact_ratio     = 0
+	manager_compact(&harness.m, client.origin)
+	if !testing.expect(t, run_next_job()) || !testing.expect_value(t, jobs.count, 1) do return
+	tail := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	tail.work(tail.data)
+	published := ((^Compact_Job)(tail.data)).newfile
+	_, opened := file_size(published)
+	testing.expect(t, opened)
+	_, error := client_clear_bucket(client, client.origin)
+	testing.expect_value(t, error, Error.None)
+	testing.expect_value(t, jobs.count, 0) // The clear waits for the tail reply.
+	tail.done(tail.data)
+	_, opened = file_size(published)
+	testing.expect(t, opened) // A reply cannot close the handle before the clear worker runs.
+	if !testing.expect_value(t, jobs.count, 1) do return
+	clear := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	clear.discard(clear.data)
+	_, opened = file_size(published)
+	testing.expect(t, opened && file_exists(old_path) && file_exists(new_path))
+	testing.expect_value(t, last_of(drain(&harness, client), .Bucket_Delete).err, Error.Io)
+
+	manager_tick(&harness.m)
+	if !testing.expect_value(t, jobs.count, 1) do return
+	clear = jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	clear.work(clear.data)
+	_, opened = file_size(published)
+	testing.expect(t, !opened)
+	clear.done(clear.data)
+	testing.expect(t, path_missing(old_path) && path_missing(new_path))
+	testing.expect(t, !origin.clear_pending)
+	connection, _ = open_and_upgrade(&harness, client, "db", 1, true, make_store)
+	testing.expect(t, connection != 0 && file_valid(origin.jfile))
+}
+
+@(test)
+journal_safety_idle_close_keeps_ownership_until_reopen_or_shutdown :: proc(t: ^testing.T) {
+	saved_clock := clock
+	defer clock = saved_clock
+
+	for shutdown in ([]bool { false, true }) {
+		harness: Harness
+		harness_init(&harness, "idle-close-retired-journal", async = true)
+		defer { if harness.m.life != nil { harness_destroy(&harness) } }
+		defer _ = run_jobs()
+		IDLE_START :: 1 // The test clock must start above the idle sentinel.
+		clock   = IDLE_START
+		client := new_client(&harness)
+		key    := client.origin
+		connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+		if !testing.expect(t, connection != 0) { client_destroy(client); return }
+		close_connection(client, connection)
+		origin     := collections.get(&harness.m.origins, key) or_else nil
+		old_path   := origin_file(origin, origin.jgen)
+		old_handle := origin.jfile
+		// Force compaction without unrelated writes.
+		harness.m.settings.compact_min_bytes = 0
+		harness.m.settings.compact_ratio     = 0
+		manager_compact(&harness.m, key)
+		client_destroy(client)
+		if !testing.expect(t, run_next_job() && run_next_job()) do return // Copy and publish.
+		if !testing.expect_value(t, jobs.count, 1) do return
+		cleanup := jobs.data[0]
+		collections.ordered_remove(&jobs, 0)
+		cleanup.discard(cleanup.data)
+		current_path   := origin_file(origin, origin.jgen)
+		current_handle := origin.jfile
+		key = (strings.clone(origin.key, context.temp_allocator) or_else "")
+
+		clock += harness.m.settings.idle_unload_ms
+		manager_tick(&harness.m)
+		if !testing.expect_value(t, jobs.count, 1) do return
+		unload := jobs.data[0]
+		collections.ordered_remove(&jobs, 0)
+		unload.discard(unload.data)
+		_, old_open     := file_size(old_handle)
+		_, current_open := file_size(current_handle)
+		testing.expect(t, old_open && current_open)
+		testing.expect(t, file_exists(old_path) && file_exists(current_path))
+
+		if shutdown {
+			testing.expect(t, !manager_shutdown_pending(&harness.m))
+			harness_destroy(&harness)
+			_, old_open     = file_size(old_handle)
+			_, current_open = file_size(current_handle)
+			testing.expect(t, !old_open && !current_open)
+			testing.expect(t, file_exists(old_path) && file_exists(current_path))
+			continue
+		}
+
+		manager_tick(&harness.m)
+		if !testing.expect_value(t, jobs.count, 1) do return
+		client = new_client(&harness, key)
+		defer client_destroy(client)
+		request := open_database(client, "db", 1, false)
+		testing.expect(t, client_busy(client))
+		testing.expect_value(t, jobs.count, 1) // Unload still owns the handles. No load has started.
+		unload = jobs.data[0]
+		collections.ordered_remove(&jobs, 0)
+		unload.work(unload.data)
+		_, old_open     = file_size(old_handle)
+		_, current_open = file_size(current_handle)
+		testing.expect(t, !old_open && !current_open)
+		testing.expect(t, file_exists(old_path) && file_exists(current_path))
+		unload.done(unload.data)
+		testing.expect_value(t, run_jobs(), 1) // The new client loads after the unload reply.
+		result := last_of(drain(&harness, client), .Open_Done)
+		testing.expect_value(t, result.req, request)
+		testing.expect_value(t, result.err, Error.None)
+	}
+}
+
+@(test)
+journal_safety_store_section_requires_the_saved_checkpoint :: proc(t: ^testing.T) {
+	harness: Harness
+	harness_init(&harness, "store-checkpoint-length")
+	defer harness_destroy(&harness)
+	client := new_client(&harness)
+	defer client_destroy(client)
+	connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+	if !testing.expect(t, connection != 0) do return
+	transaction := txn(client, connection, {test_store}, .Read_Write)
+	testing.expect_value(t, put(client, transaction, test_store, str_key("key"), "saved"), Error.None)
+	testing.expect_value(t, tx_commit(client, transaction), Error.None)
+	origin := collections.get(&harness.m.origins, client.origin) or_else nil
+	maybe_checkpoint(&harness.m, origin, true)
+	database := find_db(&origin.data, "db")
+	store    := find_store(database, test_store)
+	if !testing.expect(t, store.has_section && store.section.len > 0) do return
+	store_contents_free(&origin.data, store)
+	store.resident = false
+
+	path := origin_file(origin, origin.jgen, ".widx")
+	image, status := os.read_entire_file(path, context.temp_allocator)
+	if !testing.expect(t, status == .None && len(image) >= CK_HEADER) do return
+	// Change only the covered length. The header has the current format and the old section still decodes.
+	endian.put_u64(image[HEADER_SIZE:], u64(origin.ck_len + 1), .Little)
+	if !testing.expect(t, os.write_entire_file(path, image) == .None) do return
+	file, opened := ck_open_for_sections(path, origin.ck_len)
+	defer file_close(&file)
+	testing.expect(t, !opened)
+	ready, ok := store_load_start(origin, database, store)
+	testing.expect(t, ready && ok && store.resident)
+	testing.expect_value(t, store.records.count, 1)
+	_ = expect_file_bytes(t, path, image)
+}

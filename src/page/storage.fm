@@ -6,8 +6,8 @@
 //     tab and origin (sessionStorage: the shell's tab key; it survives the tab's navigations and is dropped with
 //     storage_drop_session when the tab closes). Opaque origins get a SecurityError.
 //   * Sizes are counted in UTF-16 code units of keys and values against storage.local.quota / storage.session.quota.
-//   * localStorage persists in <profile>/storage/, one file per origin. Areas load lazily: a page that connects starts a
-//     background read (storage_prefetch); the first access before it finished reads the file itself. Changes are written
+//   * localStorage persists in <profile>/storage/, one file per key. A document starts the read when it connects.
+//     The parsed document waits for the worker result before its scripts can start. Changes are written
 //     storage.local.write_delay_ms later, by the profile's writer (host.File_Writer): on the blocking pool, atomically,
 //     one write of a file at a time, so an older snapshot never replaces a newer one.
 //   * A change fires "storage" at the Window of every *other* live page using the same area, from a task of each page.
@@ -17,17 +17,22 @@ endian :: #import "std:bytes"
 #import "std:strings"
 #import "std:sync"
 #import "wb:base"
+#import "wb:fetch"
 #import "wb:host"
+#import "wb:inventory"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
 
 Storage_Kind :: enum u8 { Local, Session }
 
-Storage_Item :: struct { key, value: string } // owned
+Storage_Item :: struct {
+	key, value: string,
+	key_borrowed, value_borrowed: bool, // strings in the area's backing file image
+}
 
 @(private)
-Load_State :: enum u8 { Unloaded, Loading, Loaded }
+Load_State :: enum u8 { Unloaded, Loading, Loaded, Failed }
 
 Storage_Area :: struct {
 	id:      string, // map key (owned)
@@ -39,92 +44,193 @@ Storage_Area :: struct {
 	state:   Load_State,
 	dirty:   bool,
 	changes: u64, // bumped by every change
+	backing: ^Storage_Backing,
+	owned_items: int,
+	load:        ^Storage_Load,
+	pins:        int,
+	manager:     ^Storage_Manager,
+	write_base:  bool,
+	write_file:  ^host.Profile_File,
+	first_update, last_update: ^host.Profile_Update,
+	next_dirty:   ^Storage_Area,
+	journal:      ^Storage_Journal,
+	journal_base: ^Storage_Backing,
+	previous_area, next_area: ^Storage_Area,
+	restore_version: u64,
+	next_eviction:   ^Storage_Area,
+	eviction_queued: bool,
+	inventory_slot:  u64,
+	session_origin, session_tab: Storage_Session_Link,
 }
 
 Storage_Manager :: struct {
-	dir:         string, // "" = localStorage is not persisted
-	loop:        ^host.Loop,
-	blocking:    ^host.Blocking_Pool,
-	writer:      ^host.File_Writer, // the profile's (nil: written at once, on the calling thread)
-	areas:       collections.Map(string, ^Storage_Area),
+	dir:      string, // "" = localStorage is not persisted
+	loop:     ^host.Loop,
+	blocking: ^host.Blocking_Pool,
+	writer:   ^host.File_Writer, // the profile writer shared by other stores
+	local_writer: host.File_Writer, // persistent loop-based tools that do not supply a writer
+	areas:        collections.Map(string, ^Storage_Area),
+	session_origins, session_tabs: collections.Map(string, ^Storage_Session_Areas),
+	site_clear:  Site_Clear,
 	write_timer: base.Handle,
-	ready:       bool,
-	idb:         ^Idb_Host, // IndexedDB of the profile, made on first use (idb_host.odin)
-	idb_mu:      sync.Mutex, // guards the making of idb (a worker's thread may be the first to need it)
+	first_dirty, last_dirty: ^Storage_Area,
+	retired, last_retired:   ^Storage_Disposal,
+	reclaim: ^Storage_Reclaim_Owner,
+	first_journal, last_journal, journal_finished: ^Storage_Journal,
+	capture_sequence: u64,
+	capture_active:   bool,
+	first_area:       ^Storage_Area,
+	restore:         ^Local_Restore,
+	restore_version: u64,
+	restore_evictions: ^Storage_Area,
+	closing:   bool,
+	ready:     bool,
+	idb_pool:  host.Blocking_Pool, // private worker for a persistent profile without a shared pool
+	idb:       ^Idb_Host, // IndexedDB of the profile, made on first use (idb_host.odin)
+	idb_mu:    sync.Mutex, // guards the making of idb (a worker's thread may be the first to need it)
+	inventory: inventory.Index(Storage_Area_Usage),
 }
 
-// `dir` is the profile directory ("" = memory only). `blocking` may be nil (reads then happen on the loop thread);
-// `writer` nil: the files are written on the calling thread (unit tests, tools).
-storage_manager_init :: proc(m: ^Storage_Manager, loop: ^host.Loop, blocking: ^host.Blocking_Pool, dir: string, writer: ^host.File_Writer = nil) {
+Storage_Prepared :: struct {
+	@(private) dir: string,
+	@(private) workers: Sw_Prepared,
+}
+
+@(private)
+STORAGE_DIRECTORY_SUFFIX :: "/storage"
+
+// Reads the profile without a bound Pages or loop. The receiving thread owns the result after the worker returns.
+storage_manager_prepare :: proc(dir: string) -> Storage_Prepared {
+	prepared: Storage_Prepared
+	if dir == "" do return prepared
+	prepared.dir = strings.clone(dir, context.allocator) or { return prepared }
+	_ = os.make_directory_all(strings.concatenate([]string {dir, STORAGE_DIRECTORY_SUFFIX}, context.temp_allocator) or_else "")
+	sw_registry_prepare(&prepared.workers, prepared.dir)
+	return prepared
+}
+
+// Releases an unused result without a bound Pages or loop.
+storage_prepared_destroy :: proc(prepared: ^Storage_Prepared) {
+	sw_prepared_destroy(&prepared.workers)
+	memory.free_string(prepared.dir, context.allocator)
+	prepared^ = {}
+}
+
+// Takes the prepared profile and binds it to the loop. A loop needs a pool to retire storage.
+storage_manager_install :: proc(m: ^Storage_Manager, loop: ^host.Loop, blocking: ^host.Blocking_Pool, prepared: ^Storage_Prepared, writer: ^host.File_Writer = nil, loader: ^fetch.Loader = nil, settings: ^Settings = nil) {
 	m.loop, m.blocking, m.writer = loop, blocking, writer
-	m.dir   = (strings.clone(dir, context.allocator) or_else "") if dir != "" else ""
+	m.dir   = prepared.dir
 	m.areas = collections.map_make(string, ^Storage_Area, 0, context.allocator)
+	if m.dir != "" && loop != nil && (writer == nil || !writer.ready) {
+		host.file_writer_init(&m.local_writer, loop, storage_load_pool(m))
+		m.writer = &m.local_writer
+	}
 	m.ready = true
-	if m.dir != "" { _ = os.make_directory_all(storage_dir(m)) }
-	sw_registry_load(m.dir, writer) // service_worker.odin: the profile's registrations, the loader's hook
+	sw_registry_install(&prepared.workers, m, loader, settings)
+	prepared^ = {}
+}
+
+@(private)
+storage_writer :: proc(m: ^Storage_Manager) -> ^host.File_Writer {
+	return m.writer
+}
+
+// Synchronous setup for headless tools and unit tests outside the browser loop.
+storage_manager_init :: proc(m: ^Storage_Manager, loop: ^host.Loop, blocking: ^host.Blocking_Pool, dir: string, writer: ^host.File_Writer = nil) {
+	prepared := storage_manager_prepare(dir)
+	if loop != nil && blocking == nil {
+		// A memory-only profile still needs a worker to retire areas and journals.
+		host.blocking_init(&m.idb_pool, loop, workers = 1)
+	}
+	storage_manager_install(m, loop, blocking, &prepared, writer)
 }
 
 // Hands what is not saved yet to the writer (at exit it is closing: written at once) and frees everything. Pages using the
 // manager must be closed first.
-storage_manager_destroy :: proc(m: ^Storage_Manager) {
+storage_manager_destroy :: proc(m: ^Storage_Manager, idb_settle: host.Task_Proc = nil, user: rawptr = nil) {
 	if !m.ready do return
+	m.site_clear = {}
 	shared_workers_shutdown() // shared_worker.odin: their host pages use this manager too
 	sw_registry_shutdown() // service_worker.odin: the workers' host pages use this manager
 	storage_access_reset() // storage_access.odin: the session's grants
 	mse_tokens_shutdown() // mse_worker.odin: MediaSourceHandles of messages never received
 	offscreen_tokens_shutdown() // canvas_offscreen.odin: OffscreenCanvases of messages never received
+	m.closing = true
 	storage_flush(m)
-	idb_host_destroy(m)
+	if m.local_writer.ready {
+		host.file_writer_flush(&m.local_writer)
+	}
+	idb_host_destroy(m, idb_settle, user)
+	if m.idb_pool.loop != nil { host.blocking_destroy(&m.idb_pool) }
 	buckets_destroy()
 	if m.write_timer != base.NIL_HANDLE { host.clear_timer(m.loop, m.write_timer) }
 
-	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value; area_free(a) }
+	for slot in m.areas.entries {
+		if slot.state != .Occupied do continue
+		a := slot.value
+		if a.write_file != nil && m.writer != nil && m.writer.closing && !m.local_writer.ready {
+			host.profile_file_flush(a.write_file)
+		}
+		if a.load != nil { a.load.area = nil }
+		if a.write_file != nil { host.profile_update_watch(a.write_file, nil, nil) }
+		area_free(a)
+	}
+
+	if m.local_writer.ready { host.file_writer_destroy(&m.local_writer) }
+	storage_reclaim_shutdown(m)
+	storage_journal_shutdown(m)
 
 	collections.map_destroy(&m.areas)
+	inventory.destroy(&m.inventory)
+	storage_session_destroy(&m.session_origins)
+	storage_session_destroy(&m.session_tabs)
 	memory.free_string(m.dir, context.allocator)
 	m^ = {}
 }
 
 // Hands every dirty localStorage area to the writer now.
 storage_flush :: proc(m: ^Storage_Manager) {
-	if m.dir == "" do return
+	if m.dir == "" || m.capture_active do return
 
-	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value;
-		if a.kind != .Local || !a.dirty do continue
-		a.dirty = false
-		area_write(m, a)
-	}
+	for m.first_dirty != nil { storage_write_next(m) }
 }
 
 // Forgets the sessionStorage of a tab (call when the tab closes).
 storage_drop_session :: proc(m: ^Storage_Manager, tab_key: string) {
 	if m == nil || !m.ready do return
-	prefix := (strings.concatenate([]string {tab_key, "\x00"}, context.temp_allocator) or_else "")
-	doomed := collections.array_make(string, 0, context.temp_allocator)
+	if plan := m.restore; plan != nil && plan.deferring_session_drops {
+		if collections.get(&plan.closed_tabs, tab_key) or_else false do return
+		key   := strings.clone(tab_key, base.process_allocator()) or { panic("Cannot copy a closed session key.") }
+		error := collections.set(&plan.closed_tabs, key, true)
+		assert(error == .None, "Cannot track a closed session during restore.")
+		return
+	}
+	bucket := collections.map_get(&m.session_tabs, tab_key) or_else nil
+	if bucket == nil do return
 
-	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; k := _me0.key; a := _me0.value; if a.kind == .Session && strings.has_prefix(k, prefix) { _ = collections.array_append(&doomed, k) } }
-
-	for k in collections.array_to_slice(&doomed) {
-		a := (collections.map_get(&m.areas, k) or_else {})
-		collections.map_remove(&m.areas, k)
-		area_free(a)
+	for link := bucket.first; link != nil; {
+		area := link.area
+		link  = link.next
+		storage_unlink_area(m, area)
+		storage_retire_area(m, area)
 	}
 }
 
 @(private)
 area_free :: proc(a: ^Storage_Area) {
-	for it in collections.array_to_slice(&a.items) { memory.free_string(it.key, context.allocator); memory.free_string(it.value, context.allocator) }
-
+	allocator := base.process_allocator()
+	area_items_release(a)
+	storage_backing_release(a.journal_base)
 	collections.array_destroy(&a.items)
 	collections.map_destroy(&a.index)
-	memory.free_string(a.id, context.allocator)
-	memory.free_string(a.origin, context.allocator)
-	memory.free_ptr(a, context.allocator)
+	memory.free_string(a.id, allocator)
+	memory.free_string(a.origin, allocator)
+	memory.free_ptr(a, allocator)
 }
 
 @(private)
 storage_dir :: proc(m: ^Storage_Manager) -> string {
-	return (strings.concatenate([]string {m.dir, "/storage"}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {m.dir, STORAGE_DIRECTORY_SUFFIX}, context.temp_allocator) or_else "")
 }
 
 // <profile>/storage/<origin with every byte outside [a-z0-9.-] as _XX>.wls
@@ -155,7 +261,7 @@ area_serialize :: proc(a: ^Storage_Area, allocator: Allocator) -> []byte {
 
 	for it in collections.array_to_slice(&a.items) { size += 8 + len(it.key) + len(it.value) }
 
-	out := (memory.make_slice(byte, size, allocator) or_else nil)
+	out := memory.make_slice(byte, size, allocator) or { return nil }
 	copy(out, STORAGE_MAGIC)
 	endian.put_u32(out[4:], u32(a.items.count), .Little)
 	o := 8
@@ -170,39 +276,65 @@ area_serialize :: proc(a: ^Storage_Area, allocator: Allocator) -> []byte {
 	return out
 }
 
-// Fills an empty area from a file image; a damaged file gives what could be read before the damage.
+// A worker can index strings directly in the owned file image. Checkpoint images remain owned by the checkpoint.
 @(private)
-area_parse :: proc(a: ^Storage_Area, data: []byte) {
-	if len(data) < 8 || string(data[:4]) != STORAGE_MAGIC do return
+area_parse :: proc(a: ^Storage_Area, data: []byte, borrowed: bool = false) -> bool {
+	if len(data) < 8 || string(data[:4]) != STORAGE_MAGIC do return false
 	count, _ := endian.get_u32(data[4:], .Little)
 	o        := 8
 
 	for _ in 0..<count {
-		if o + 4 > len(data) do return
+		if o + 4 > len(data) do return false
 		kl, _ := endian.get_u32(data[o:], .Little); o += 4
-		if int(kl) > len(data) - o do return
+		if int(kl) > len(data) - o do return false
 		key := string(data[o:][:kl]); o += int(kl)
-		if o + 4 > len(data) do return
+		if o + 4 > len(data) do return false
 		vl, _ := endian.get_u32(data[o:], .Little); o += 4
-		if int(vl) > len(data) - o do return
+		if int(vl) > len(data) - o do return false
 		value := string(data[o:][:vl]); o += int(vl)
-		area_put(a, key, value)
+		if !area_put_raw(a, key, value, borrowed) do return false
 	}
+
+	return true
 }
 
 @(private)
-area_put :: proc(a: ^Storage_Area, key, value: string) {
+area_put :: proc(a: ^Storage_Area, key, value: string, borrowed: bool = false) -> bool {
+	if !area_put_raw(a, key, value, borrowed) do return false
+	storage_area_inventory_update(a)
+	return true
+}
+
+@(private)
+area_put_raw :: proc(a: ^Storage_Area, key, value: string, borrowed: bool) -> bool {
+	allocator := base.process_allocator()
+	v         := value
+	if !borrowed { v = strings.clone(value, allocator) or { return false } }
 	if i, ok := collections.map_get(&a.index, key); ok {
 		it     := &a.items.data[i]
 		a.used += utf16_length(value) - utf16_length(it.value)
-		memory.free_string(it.value, context.allocator)
-		it.value = (strings.clone(value, context.allocator) or_else "")
-		return
+		if it.key_borrowed && it.value_borrowed && !borrowed { a.owned_items += 1 }
+		if !it.value_borrowed { memory.free_string(it.value, allocator) }
+		it.value, it.value_borrowed = v, borrowed
+		return true
 	}
-	k      := (strings.clone(key, context.allocator) or_else "")
-	_       = collections.array_append(&a.items, Storage_Item {k, (strings.clone(value, context.allocator) or_else "")})
-	_       = collections.map_set(&a.index, k, a.items.count - 1)
+	k := key
+	if !borrowed {
+		k = strings.clone(key, allocator) or { memory.free_string(v, allocator); return false }
+	}
+	item := Storage_Item {key = k, value = v, key_borrowed = borrowed, value_borrowed = borrowed}
+	if collections.array_append(&a.items, item) != .None {
+		storage_item_release(item)
+		return false
+	}
+	if collections.map_set(&a.index, k, a.items.count - 1) != .None {
+		_ = collections.array_pop(&a.items)
+		storage_item_release(item)
+		return false
+	}
 	a.used += utf16_length(key) + utf16_length(value)
+	if !borrowed { a.owned_items += 1 }
+	return true
 }
 
 @(private)
@@ -210,6 +342,7 @@ area_remove :: proc(a: ^Storage_Area, key: string) -> bool {
 	i      := collections.map_get(&a.index, key) or_return
 	it     := a.items.data[i]
 	a.used -= utf16_length(it.key) + utf16_length(it.value)
+	if !it.key_borrowed || !it.value_borrowed { a.owned_items -= 1 }
 	collections.map_remove(&a.index, it.key)
 	// the last item takes its place: O(1), where shifting the later ones and indexing each again made clearing an area
 	// key by key quadratic. Web Storage leaves the order of keys to the browser while their number does not change;
@@ -220,109 +353,304 @@ area_remove :: proc(a: ^Storage_Area, key: string) -> bool {
 		_ = collections.map_set(&a.index, a.items.data[i].key, i)
 	}
 	(collections.array_pop(&a.items) or_else {})
-	memory.free_string(it.key, context.allocator); memory.free_string(it.value, context.allocator)
+	storage_item_release(it)
+	storage_area_inventory_update(a)
 	return true
 }
 
 @(private)
-area_clear :: proc(a: ^Storage_Area) {
-	for it in collections.array_to_slice(&a.items) { memory.free_string(it.key, context.allocator); memory.free_string(it.value, context.allocator) }
+storage_item_release :: proc(item: Storage_Item) {
+	allocator := base.process_allocator()
+	if !item.key_borrowed { memory.free_string(item.key, allocator) }
+	if !item.value_borrowed { memory.free_string(item.value, allocator) }
+}
 
+@(private)
+area_items_release :: proc(a: ^Storage_Area) {
+	if a.owned_items > 0 {
+		for item in collections.array_to_slice(&a.items) { storage_item_release(item) }
+	}
+	a.owned_items = 0
+	storage_backing_release(a.backing)
+	a.backing = nil
+}
+
+@(private)
+area_clear :: proc(a: ^Storage_Area) {
+	area_items_release(a)
 	collections.array_clear(&a.items)
 	collections.map_clear(&a.index)
 	a.used = 0
 }
 
 ////////////////////////////////
-// Writing: through the profile's writer (host.Profile_File: one write of a file at a time, the newest text wins)
-
-// The area's file is to hold what the area holds now. Loop thread. The area stays in memory while its write is out: a
-// page reads it there, never the file being written.
-@(private)
-area_write :: proc(m: ^Storage_Manager, a: ^Storage_Area) {
-	if m.dir == "" do return // (memory only)
-	host.profile_write(m.writer, area_path(m, a.origin), string(area_serialize(a, context.temp_allocator)))
-}
-
-@(private)
-schedule_write :: proc(m: ^Storage_Manager, delay_ms: f64) {
-	if m.dir == "" || m.write_timer != base.NIL_HANDLE do return
-	m.write_timer = host.set_timer(m.loop, delay_ms, 0, proc(data: rawptr) {
-			mgr := (^Storage_Manager)(data)
-			mgr.write_timer = base.NIL_HANDLE
-			storage_flush(mgr)
-		}, m)
-}
-
-////////////////////////////////
 // Loading
 
-@(private)
-Load_Job :: struct {
-	path:  string,
-	id:    string,
-	data:  []byte,
-	m:     ^Storage_Manager,
-	alive: ^bool,
+Storage_Waiter :: struct {
+	next:   ^Storage_Waiter,
+	page:   u64,
+	resume: Page_Task_Proc,
+	data:   rawptr,
 }
 
-// Starts reading the localStorage of `origin` in the background, so that the page's first access finds it loaded.
-storage_prefetch :: proc(m: ^Storage_Manager, origin: string) {
-	if m == nil || !m.ready || m.dir == "" || m.blocking == nil do return
-	if _, ok := collections.map_get(&m.areas, origin); ok { return }
-	a       := area_new(m, origin, origin, .Local)
-	a.state  = .Loading
-	job     := (memory.new(Load_Job, base.process_allocator()) or_else nil)
-	job.path = (strings.clone(area_path(m, origin), base.process_allocator()) or_else "")
-	job.id   = (strings.clone(origin, base.process_allocator()) or_else "")
-	job.m    = m
-	host.run_blocking(m.blocking, proc(data: rawptr) {
-			j := (^Load_Job)(data)
-			bytes, err := os.read_entire_file(j.path, base.process_allocator())
-			if err == .None { j.data = bytes }
-		}, proc(data: rawptr) {
-			j := (^Load_Job)(data)
-			defer {
-				memory.free_string(j.path, base.process_allocator()); memory.free_string(j.id, base.process_allocator())
-				memory.free_slice(j.data, base.process_allocator()); memory.free_ptr(j, base.process_allocator())
+@(private)
+Storage_Load :: struct {
+	path:        string,
+	manager:     ^Storage_Manager,
+	area:        ^Storage_Area, // only the loop accesses this link
+	waiters:     ^Storage_Waiter,
+	last_waiter: ^Storage_Waiter,
+	image:       Storage_Area, // worker owns this until it posts the result
+}
+
+@(private)
+storage_load_pool :: proc(m: ^Storage_Manager) -> ^host.Blocking_Pool {
+	return m.blocking if m.blocking != nil else &m.idb_pool
+}
+
+// A result owns its file bytes, so an obsolete result takes no per-item work to release.
+@(private)
+storage_load_work :: proc(data: rawptr) {
+	job        := (^Storage_Load)(data)
+	allocator  := base.process_allocator()
+	image      := &job.image
+	image.items = collections.array_make(Storage_Item, 0, allocator)
+	image.index = collections.map_make(string, int, 0, allocator)
+	bytes, err := os.read_entire_file(job.path, allocator)
+	switch err {
+	case .Not_Found:
+		image.state = .Loaded
+	case .None:
+		image.backing = storage_backing_take(bytes)
+		if image.backing == nil {
+			memory.free_slice(bytes, allocator)
+			image.state = .Failed
+			return
+		}
+		image.state = .Loaded if area_parse(image, bytes, borrowed = true) else .Failed
+	case:
+		image.state = .Failed
+	}
+}
+
+@(private)
+storage_load_done :: proc(data: rawptr) {
+	job := (^Storage_Load)(data)
+	if area := job.area; area != nil {
+		storage_restore_touch(area)
+		area.load = nil
+		if area.state == .Loading {
+			area.state = job.image.state
+			if area.state == .Loaded {
+				collections.array_destroy(&area.items)
+				collections.map_destroy(&area.index)
+				area.items, area.index, area.used, area.backing = job.image.items, job.image.index, job.image.used, job.image.backing
+				area.write_base = true
+				job.image       = {}
+				storage_area_inventory_update(area)
 			}
-			if !j.m.ready do return
-			a, ok := collections.map_get(&j.m.areas, j.id)
-			if !ok || a.state != .Loading do return // read synchronously meanwhile, or dropped
-			area_parse(a, j.data)
-			a.state = .Loaded
+		}
+		storage_evict_unused_area(job.manager, area)
+	}
+
+	for waiter := job.waiters; waiter != nil; {
+		next := waiter.next
+		p    := page_by_id(waiter.page)
+		waiter.resume(p, waiter.data)
+		waiter = next
+	}
+
+	storage_retire(job.manager, proc(data: rawptr) {
+			job       := (^Storage_Load)(data)
+			allocator := base.process_allocator()
+			collections.array_destroy(&job.image.items)
+			collections.map_destroy(&job.image.index)
+			storage_backing_release(job.image.backing)
+			memory.free_string(job.path, allocator)
+			memory.free_ptr(job, allocator)
 		}, job)
 }
 
 @(private)
+storage_load_refused :: proc(data: rawptr) {
+	job := (^Storage_Load)(data)
+	job.image.state = .Failed
+	storage_load_done(job)
+}
+
+@(private)
+storage_load_discard_posted :: proc(data: rawptr) {
+	job := (^Storage_Load)(data)
+
+	for waiter := job.waiters; waiter != nil; waiter = waiter.next { waiter.page = 0 }
+
+	storage_load_refused(data)
+}
+
+@(private)
+storage_begin_load :: proc(m: ^Storage_Manager, a: ^Storage_Area) {
+	if a.load != nil || a.state == .Loaded do return
+	a.state    = .Failed
+	allocator := base.process_allocator()
+	job       := memory.new(Storage_Load, allocator) or { return }
+	job.path   = strings.clone(area_path(m, a.origin), allocator) or { memory.free_ptr(job, allocator); return }
+	job.manager, job.area = m, a
+	a.load, a.state       = job, .Loading
+	host.run_blocking(storage_load_pool(m), storage_load_work, storage_load_done, job, storage_load_refused)
+}
+
+// Connects the keys that this document can reach before it yields to the loop.
+@(private)
+storage_page_connect :: proc(p: ^Page, previous: ^Storage_Manager) {
+	old := p.web.storage_areas
+	p.web.storage_areas = {}
+	m := p.web.embedder.storage
+	if m != nil && m.ready && m.loop != nil && m.dir != "" && !p.env.origin.opaque {
+		unpartitioned := url.origin_serialize(p.env.origin, context.temp_allocator)
+		partition     := storage_key_of(p.env.origin, p.env.site, p.env.top_level_site, sa_third_party(p), true, .None)
+		keys := [partition, unpartitioned]
+
+		for key, i in keys {
+			if i != 0 && key == partition do break
+			area := collections.map_get(&m.areas, key) or_else nil
+			if area == nil { area = area_new(m, key, key, .Local) }
+			area.pins += 1
+			p.web.storage_areas[i] = area
+			storage_restore_touch(area)
+			storage_begin_load(m, area)
+		}
+	}
+	storage_page_unpin(previous, old)
+}
+
+@(private)
+storage_page_unpin :: proc(m: ^Storage_Manager, areas: [2]^Storage_Area) {
+	for area in areas {
+		if area == nil do continue
+		area.pins -= 1
+		storage_evict_unused_area(m, area)
+	}
+}
+
+@(private)
+storage_evict_unused_area :: proc(m: ^Storage_Manager, area: ^Storage_Area) {
+	if m.closing || area.pins > 0 || area.load != nil || area.dirty do return
+	if area.journal != nil do return
+	if host.profile_pending(m.writer, area_path(m, area.origin)) do return
+	if area.eviction_queued do return
+	if m.restore != nil {
+		area.next_eviction, area.eviction_queued = m.restore_evictions, true
+		m.restore_evictions = area
+		return
+	}
+	storage_unlink_area(m, area)
+	storage_retire_area(m, area)
+}
+
+@(private)
+storage_resume_evictions :: proc(m: ^Storage_Manager) {
+	if m.restore != nil do return
+	EVICTIONS_PER_TURN :: 16
+
+	for _ in 0..<EVICTIONS_PER_TURN {
+		area := m.restore_evictions
+		if area == nil do break
+		m.restore_evictions, area.eviction_queued = area.next_eviction, false
+		storage_evict_unused_area(m, area)
+	}
+}
+
+@(private)
+storage_unlink_area :: proc(m: ^Storage_Manager, area: ^Storage_Area) {
+	collections.map_remove(&m.areas, area.id)
+	inventory.remove(&m.inventory, area.inventory_slot)
+	if area.kind == .Session {
+		if m.site_clear.session == &area.session_origin { m.site_clear.session = area.session_origin.next }
+		storage_session_unlink(&m.session_tabs, &area.session_tab)
+		storage_session_unlink(&m.session_origins, &area.session_origin)
+	}
+	if m.restore != nil && m.restore.live == area { m.restore.live = area.next_area }
+	if area.previous_area == nil { m.first_area = area.next_area } else { area.previous_area.next_area = area.next_area }
+	if area.next_area != nil { area.next_area.previous_area = area.previous_area }
+}
+
+// True when a read took ownership of the continuation. A real failure still lets the document run.
+storage_wait :: proc(p: ^Page, waiter: ^Storage_Waiter, resume: Page_Task_Proc, data: rawptr) -> bool {
+	for area in p.web.storage_areas {
+		if area != nil { storage_restore_touch(area) }
+		if area == nil || area.state != .Loading do continue
+		job    := area.load
+		waiter^ = {page = page_id(p), .resume, .data}
+		if job.last_waiter == nil { job.waiters = waiter } else { job.last_waiter.next = waiter }
+		job.last_waiter = waiter
+		return true
+	}
+
+	return false
+}
+
+storage_loading :: proc(p: ^Page) -> bool {
+	for area in p.web.storage_areas {
+		if area == nil do continue
+		storage_restore_touch(area)
+		if area.state == .Loading do return true
+	}
+
+	return false
+}
+
+@(private)
 area_new :: proc(m: ^Storage_Manager, id, origin: string, kind: Storage_Kind) -> ^Storage_Area {
-	a := (memory.new(Storage_Area, context.allocator) or_else nil)
-	a.id, a.origin, a.kind = (strings.clone(id, context.allocator) or_else ""), (strings.clone(origin, context.allocator) or_else ""), kind
-	a.index = collections.map_make(string, int, 0, context.allocator)
+	allocator := base.process_allocator()
+	a         := (memory.new(Storage_Area, allocator) or_else nil)
+	a.manager  = m
+	a.id, a.origin, a.kind = (strings.clone(id, allocator) or_else ""), (strings.clone(origin, allocator) or_else ""), kind
+	a.items = collections.array_make(Storage_Item, 0, allocator)
+	a.index = collections.map_make(string, int, 0, allocator)
 	_       = collections.map_set(&m.areas, a.id, a)
+	a.next_area = m.first_area
+	if a.next_area != nil { a.next_area.previous_area = a }
+	m.first_area = a
+	if kind == .Session {
+		tab, _, _ := strings.partition(a.id, "\x00")
+		storage_session_link(&m.session_tabs, tab, &a.session_tab, a)
+		storage_session_link(&m.session_origins, a.origin, &a.session_origin, a)
+	}
 	return a
 }
 
 @(private)
 area_load_now :: proc(m: ^Storage_Manager, a: ^Storage_Area) {
 	if a.state == .Loaded do return
+	if m.loop != nil && a.kind == .Local && m.dir != "" do return
 	a.state = .Loaded
+	defer storage_area_inventory_update(a)
 	if a.kind != .Local || m.dir == "" do return
 	data, err := os.read_entire_file(area_path(m, a.origin), context.temp_allocator)
-	if err != .None do return
-	area_parse(a, data)
+	if err == .Not_Found do return
+	if err != .None || !area_parse(a, data) {
+		a.state = .Failed
+		area_clear(a)
+	}
 }
 
 ////////////////////////////////
 // Page side
 
-// The area a page's script reaches as localStorage / sessionStorage, or a SecurityError.
+// The storage bindings only reach authoritative areas while the loop is active.
 storage_area_of :: proc(p: ^Page, kind: Storage_Kind) -> (^Storage_Area, i32) {
 	m, origin, id := storage_area_identity(p, kind)
 	if m == nil do return nil, WEB_ERR_SECURITY
 	a, ok := collections.map_get(&m.areas, id)
+	if kind == .Local && m.loop != nil && m.dir != "" {
+		if ok { storage_restore_touch(a) }
+		if !ok || a.state != .Loaded do return nil, WEB_ERR_INVALID_STATE
+		return a, 0
+	}
 	if !ok { a = area_new(m, id, origin, kind) }
+	storage_restore_touch(a)
 	area_load_now(m, a)
+	if a.state != .Loaded do return nil, WEB_ERR_INVALID_STATE
 	return a, 0
 }
 
@@ -370,9 +698,14 @@ storage_set_item :: proc(p: ^Page, kind: Storage_Kind, key, value: string) -> i3
 	quota := p.settings.web.storage_quota if kind == .Local else p.settings.web.session_quota
 	next  := a.used + utf16_length(value) + (utf16_length(key) if !had else -utf16_length(old))
 	if next > quota do return WEB_ERR_QUOTA
-	old_copy := (strings.clone(old, context.temp_allocator) or_else "")
-	area_put(a, key, value)
-	area_changed(p, a)
+	old_copy      := (strings.clone(old, context.temp_allocator) or_else "")
+	update, ready := storage_new_update(a, .Set, key, value)
+	if !ready do return WEB_ERR_QUOTA
+	if !area_put(a, key, value) {
+		storage_release_updates(update)
+		return WEB_ERR_QUOTA
+	}
+	area_changed(p, a, update)
 	storage_broadcast(p, a, key, old_copy, value, had ?0: 2)
 	return 0
 }
@@ -383,8 +716,10 @@ storage_remove_item :: proc(p: ^Page, kind: Storage_Kind, key: string) -> i32 {
 	i, ok := collections.map_get(&a.index, key)
 	if !ok do return 0
 	old := (strings.clone(a.items.data[i].value, context.temp_allocator) or_else "")
+	update, ready := storage_new_update(a, .Remove, key)
+	if !ready do return WEB_ERR_QUOTA
 	area_remove(a, key)
-	area_changed(p, a)
+	area_changed(p, a, update)
 	storage_broadcast(p, a, key, old, "", 4)
 	return 0
 }
@@ -393,18 +728,19 @@ storage_clear :: proc(p: ^Page, kind: Storage_Kind) -> i32 {
 	a, err := storage_area_of(p, kind)
 	if a == nil do return err
 	if a.items.count == 0 do return 0
-	area_clear(a)
-	area_changed(p, a)
+	update, ready := storage_new_update(a, .Replace)
+	if !ready do return WEB_ERR_QUOTA
+	storage_clear_area(a)
+	if kind == .Local { storage_area_inventory_update(a) }
+	area_changed(p, a, update)
 	storage_broadcast(p, a, "", "", "", 1 | 2 | 4)
 	return 0
 }
 
 @(private)
-area_changed :: proc(p: ^Page, a: ^Storage_Area) {
+area_changed :: proc(p: ^Page, a: ^Storage_Area, update: ^host.Profile_Update) {
 	a.changes += 1
-	if a.kind != .Local do return
-	a.dirty = true
-	schedule_write(p.web.embedder.storage, p.settings.web.storage_write_delay_ms)
+	if a.kind == .Local { storage_queue_write(a, update, p.settings.web.storage_write_delay_ms) }
 }
 
 @(private)
@@ -439,22 +775,20 @@ storage_broadcast :: proc(src: ^Page, a: ^Storage_Area, key, old_value, new_valu
 	}
 }
 
-// web_destroy: a localStorage area nobody else uses and with nothing to save is unloaded.
 @(private)
 storage_page_closed :: proc(p: ^Page) {
 	m := p.web.embedder.storage
-	// (a worker has no localStorage, closes on its own thread, and the manager belongs to the pages' thread: two closes at once freed
-	// one area twice)
+	storage_page_unpin(m, p.web.storage_areas)
 	if p.worker != nil || m == nil || !m.ready || p.env.origin.opaque do return
-	origin := storage_origin_key(p)
-	a, ok  := collections.map_get(&m.areas, origin)
-	if !ok || a.dirty || a.state != .Loaded do return
-	if m.dir != "" && host.profile_pending(m.writer, area_path(m, origin)) do return // a write in flight: the file is older than memory
+	if m.loop != nil && m.dir != "" do return
 
-	for q in live_page_list() {
-		if q != p && q.web.embedder.storage == m && !q.env.origin.opaque && url.same_origin(q.env.origin, p.env.origin) && storage_origin_key(q) == origin { return }
+	key  := storage_origin_key(p)
+	area := collections.map_get(&m.areas, key) or_else nil
+	if area == nil || area.dirty || area.state != .Loaded do return
+
+	for other in live_page_list() {
+		if other != p && other.web.embedder.storage == m && url.same_origin(p.env.origin, other.env.origin) && storage_origin_key(other) == key do return
 	}
 
-	collections.map_remove(&m.areas, origin)
-	area_free(a)
+	storage_evict_unused_area(m, area)
 }

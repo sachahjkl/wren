@@ -1,0 +1,38 @@
+#module test_all
+
+#import "std:collections"
+#import "std:testing"
+
+@(test)
+aligned_global_names_match_formula_identifiers :: proc(t: ^testing.T) {
+	source := `#module fixture
+plain := 1
+@(thread_local) per\  _thread: int
+#if true {
+	branch\   _global: int
+} else {
+	other\ _branch: int
+}
+aligned\  _owner :: proc() {
+	@(static) saved\   _value: int
+	@(static, rodata) ignored\ _constant := 2
+	local\ _value := 1
+}
+CONSTANT :: 3
+`
+	a, parsed := parse_formula_temp(source)
+	testing.expect(t, parsed)
+	if !parsed do return
+	globals: collections.Array(Global)
+	collect_globals(&globals, &a, a.nodes[a.root].a, "fixture.fm", context.temp_allocator)
+	expected := []string {"plain", "per_thread", "branch_global", "other_branch", "aligned_owner.saved_value"}
+	testing.expect_value(t, globals.count, len(expected))
+	if globals.count != len(expected) do return
+
+	for name, index in expected {
+		global := globals.data[index]
+		testing.expect_value(t, global.name, name)
+		testing.expect_value(t, global.file, "fixture.fm")
+		testing.expect_value(t, global.thread_local, name == "per_thread")
+	}
+}

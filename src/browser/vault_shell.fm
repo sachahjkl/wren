@@ -16,6 +16,7 @@
 // type=password. The secret fields are zeroed after each send and when their dialog closes.
 
 fmt :: #import "std:format"
+fm_target :: #import "base:target"
 #import "std:math"
 #import "std:strings"
 #import "trame:draw"
@@ -41,6 +42,10 @@ vault_pin :: #import "wb:vault/pin"
 VAULT_PANEL_W\  _EM :: f32(26)
 VAULT_PANEL_LIST_EM :: f32(22) // the most height the logins take in the panel before they scroll
 VAULT_SECRET_RESERVE :: 512 // bytes reserved in a secret field before any typing: a buffer that grows would leave copies
+
+#if fm_target.OS != .Darwin {
+	Vault_Clipboard_State :: struct { hash: u64, length: int }
+}
 
 Vault_Shell :: struct {
 	v:       vault.Vault,
@@ -97,10 +102,8 @@ Vault_Shell :: struct {
 	dd_dismissed_had_text: bool, // the dismissed field held text since (a fill came): emptied, its list shows again
 	fill_kind:   forms.Autofill_Kind, // the focused field's when it is no login's: a card's or an address's (the dropdown lists those items)
 	fill_signup: bool, // the focused password field is a new one (autocomplete new-password, or two in its form): the dropdown offers the generator
-	// the clipboard: what the Vault put there (its hash and length only), cleared at clip_timer
-	clip_hash:  u64,
-	clip_len:   int,
-	clip_timer: base.Handle,
+	clipboard:   Vault_Clipboard_State,
+	clip_timer:  base.Handle,
 	// the panel's search (empty: the page's logins)
 	query:       ui.Line_Edit,
 	searching:   bool, // the panel is open with a query: the Search set is the panel's
@@ -196,10 +199,13 @@ vault_helper_event :: proc(user: rawptr, _: base.Handle, ev: ^fetch.Event) {
 
 vault_shell_destroy :: proc(app: ^App) {
 	s := &app.vault
+	#if fm_target.OS == .Darwin { vault_clip_cancel_clear(app) }
 	if !s.started do return
 	vault_passkey_destroy(app) // (a ceremony still running: cancelled, its thread joined)
 	config.unwatch(&app.prefs, s.watch)
-	if s.clip_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, s.clip_timer) }
+	#if fm_target.OS != .Darwin {
+		if s.clip_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, s.clip_timer) }
+	}
 	vault.vault_destroy(&s.v)
 	fields := vault_fields(s)
 

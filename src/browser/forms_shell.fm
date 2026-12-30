@@ -173,7 +173,6 @@ current_page :: proc(app: ^App) -> (^Tab, ^page.Page, ^forms.Forms) {
 	return t, t.page, page.page_forms(t.page)
 }
 
-@(private = "file")
 caret_reset :: proc(fv: ^Forms_View) { fv.caret_epoch = time.monotonic_now() }
 
 @(private = "file")
@@ -1170,9 +1169,9 @@ mods_of :: proc(m: platform.Modifiers) -> forms.Mods {
 
 dom_mods :: proc(m: platform.Modifiers) -> u32 {
 	v: u32
-	if .Ctrl in m { v |= 1 }
-	if .Shift in m { v |= 2 }
-	if .Alt in m { v |= 4 }
+	if .Ctrl in m { v |= dom.MOD_CTRL }
+	if .Shift in m { v |= dom.MOD_SHIFT }
+	if .Alt in m { v |= dom.MOD_ALT }
 	return v
 }
 
@@ -1216,6 +1215,19 @@ dom_key :: proc(k: platform.Key, shift: bool) -> (code: u32, name: string) {
 	case .Alt: return 18, "Alt"
 	}
 	return 0, "Unidentified"
+}
+
+@(private = "file")
+dispatch_page_key :: proc(p: ^page.Page, f: ^forms.Forms, ev: platform.Event, kind: string) -> bool {
+	// The page sees the physical modifiers. Default actions still use the logical shortcut modifiers.
+	physical := platform.hotkey_from_event(ev)
+	mods     := dom_mods(physical.mods)
+	if physical.super { mods |= dom.MOD_META }
+	code, name := dom_key(ev.key, .Shift in physical.mods)
+	target     := f.focus != base.NIL_HANDLE ?f.focus: p.body
+	return page.dispatch_event(p, target, dom.Event {
+			type = kind, bubbles = true, cancelable = true, key = code, text = name, .mods,
+		})
 }
 
 @(private = "file")
@@ -1291,9 +1303,7 @@ forms_route_event :: proc(app: ^App, t: ^Tab, ev: platform.Event, index: int) ->
 		return used
 	case .Key_Release:
 		if !page_has_keyboard(app) do return false
-		code, name := dom_key(ev.key, .Shift in ev.mods)
-		target     := f.focus != base.NIL_HANDLE ?f.focus: p.body
-		page.dispatch_event(p, target, dom.Event {type = "keyup", bubbles = true, cancelable = true, key = code, text = name, mods = dom_mods(ev.mods)})
+		_ = dispatch_page_key(p, f, ev, "keyup")
 		return false
 	case .Text:
 		if !page_has_keyboard(app) do return false
@@ -1339,9 +1349,7 @@ route_key :: proc(app: ^App, t: ^Tab, p: ^page.Page, f: ^forms.Forms, ev: platfo
 	if fv.popup.open { popup_key(app, f, ev); return true }
 	// the Vault's list under a login field takes Down, Up, Enter and Escape while it shows (vault_fill.odin)
 	if vault_dropdown_key(app, f, ev) do return true
-	code, name := dom_key(ev.key, shift)
-	target     := f.focus != base.NIL_HANDLE ?f.focus: p.body
-	if !page.dispatch_event(p, target, dom.Event { type = "keydown", bubbles = true, cancelable = true, key = code, text = name, mods = dom_mods(ev.mods) }) {
+	if !dispatch_page_key(p, f, ev, "keydown") {
 		return true // the page cancelled it: no default action (browser shortcuts stay the chrome's, see below)
 	}
 	if t.page != p do return true // a listener navigated
@@ -1374,33 +1382,23 @@ route_key :: proc(app: ^App, t: ^Tab, p: ^page.Page, f: ^forms.Forms, ev: platfo
 	if forms.is_text_field(f, h) && ctrl && !alt {
 		#partial switch ev.key {
 		case .C, .Insert:
-			if page.dispatch_event(p, h, dom.Event { type = "copy", bubbles = true, cancelable = true }) {
-				if s := forms.copy_text(f, h); s != "" { clip_set(s) }
-			}
+			form_clipboard_copy(app, p, h)
 			return true
 		case .X:
-			if page.dispatch_event(p, h, dom.Event { type = "cut", bubbles = true, cancelable = true }) {
-				if s := forms.cut(f, h); s != "" { clip_set(s) }
-			}
+			form_clipboard_cut(app, p, f, h)
 			return true
 		case .V:
-			text := (strings.clone(clip_get(), context.temp_allocator) or_else "")
-			if page.dispatch_event(p, h, dom.Event { type = "paste", bubbles = true, cancelable = true, data = text }) {
-				forms.paste(f, h, text)
-			}
+			form_clipboard_paste(app, p, f, h)
 			return true
 		case:
 		}
 	}
 	if forms.is_text_field(f, h) && shift && !ctrl && ev.key == .Insert {
-		text := (strings.clone(clip_get(), context.temp_allocator) or_else "")
-		if page.dispatch_event(p, h, dom.Event { type = "paste", bubbles = true, cancelable = true, data = text }) { forms.paste(f, h, text) }
+		form_clipboard_paste(app, p, f, h)
 		return true
 	}
 	if forms.is_text_field(f, h) && shift && !ctrl && ev.key == .Delete {
-		if page.dispatch_event(p, h, dom.Event { type = "cut", bubbles = true, cancelable = true }) {
-			if s := forms.cut(f, h); s != "" { clip_set(s) }
-		}
+		form_clipboard_cut(app, p, f, h)
 		return true
 	}
 	// textarea Up/Down follow the visual (wrapped) lines

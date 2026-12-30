@@ -11,6 +11,7 @@
 
 fmt :: #import "std:format"
 #import "std:strings"
+#import "wb:base"
 #import "wb:fetch"
 #import "wb:url"
 #import "std:collections"
@@ -33,6 +34,23 @@ Storage_Access_Embedder :: struct {
 @(private)
 sa_key :: proc(site, top: string) -> string { return (strings.concatenate([]string { site, "\t", top }, context.temp_allocator) or_else "") }
 
+@(private)
+Storage_Access_Decision :: struct {
+	key:     string,
+	granted: bool,
+	links:   [2]Storage_Access_Link,
+}
+
+@(private)
+Storage_Access_Link :: struct {
+	site:     ^Storage_Access_Site,
+	decision: ^Storage_Access_Decision,
+	previous, next: ^Storage_Access_Link,
+}
+
+@(private)
+Storage_Access_Site :: struct { key: string, first: ^Storage_Access_Link }
+
 // A frame of another site than its tab's (where storage access means anything).
 @(private)
 sa_third_party :: proc(p: ^Page) -> bool {
@@ -43,7 +61,7 @@ sa_third_party :: proc(p: ^Page) -> bool {
 // The state a new document of a frame starts in: inactive when its pair was granted before.
 storage_access_initial :: proc(c: ^Page) -> fetch.Storage_Access {
 	if c.env.origin.opaque || url.same_site(c.env.site, c.env.top_level_site) { return .None }
-	if granted, known := collections.map_get(&the_pages.sa_decisions, sa_key(site_text(c.env.site), site_text(c.env.top_level_site))); known && granted { return .Inactive }
+	if decision, known := collections.map_get(&the_pages.sa_decisions, sa_key(site_text(c.env.site), site_text(c.env.top_level_site))); known && decision.granted { return .Inactive }
 	return .None
 }
 
@@ -51,6 +69,7 @@ storage_access_initial :: proc(c: ^Page) -> fetch.Storage_Access {
 @(private)
 sa_activate :: proc(p: ^Page) {
 	p.env.storage_access = .Active
+	sw_document_connect(p)
 
 	for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; q := _me0.value;
 		if q == p || q.closed || q.env.storage_access != .None do continue
@@ -61,8 +80,33 @@ sa_activate :: proc(p: ^Page) {
 @(private)
 sa_decide :: proc(site, top: string, granted: bool) {
 	key := sa_key(site, top)
-	if _, known := collections.map_get(&the_pages.sa_decisions, key); known { _ = collections.map_set(&the_pages.sa_decisions, key, granted); return }
-	_ = collections.map_set(&the_pages.sa_decisions, (strings.clone(key, context.allocator) or_else ""), granted)
+	if decision, known := collections.map_get(&the_pages.sa_decisions, key); known {
+		decision.granted = granted
+		return
+	}
+	allocator := base.process_allocator()
+	if the_pages.sa_decisions.entries == nil {
+		the_pages.sa_decisions = collections.map_make(string, ^Storage_Access_Decision, 0, allocator)
+		the_pages.sa_sites     = collections.map_make(string, ^Storage_Access_Site, 0, allocator)
+	}
+	decision        := (memory.new(Storage_Access_Decision, allocator) or_else nil)
+	decision.key     = (strings.clone(key, allocator) or_else "")
+	decision.granted = granted
+	_ = collections.map_set(&the_pages.sa_decisions, decision.key, decision)
+
+	for endpoint, index in [site, top] {
+		if index == 1 && site == top do break
+		bucket := collections.map_get(&the_pages.sa_sites, endpoint) or_else nil
+		if bucket == nil {
+			bucket     = (memory.new(Storage_Access_Site, allocator) or_else nil)
+			bucket.key = (strings.clone(endpoint, allocator) or_else "")
+			_ = collections.map_set(&the_pages.sa_sites, bucket.key, bucket)
+		}
+		link := &decision.links[index]
+		link^ = {site = bucket, .decision, next = bucket.first}
+		if bucket.first != nil { bucket.first.previous = link }
+		bucket.first = link
+	}
 }
 
 api_host_document_has_storage_access :: proc(c: ^Call) -> u64 {
@@ -87,8 +131,8 @@ api_host_document_request_storage_access :: proc(c: ^Call) -> u64 {
 	}
 	if !feature_enabled(p, .Storage_Access) { refuse(p, pr, "the storage-access permission policy of the page refuses it"); return pr }
 	site, top := site_text(p.env.site), site_text(p.env.top_level_site)
-	if granted, known := collections.map_get(&the_pages.sa_decisions, sa_key(site, top)); known {
-		if granted { sa_activate(p); promise_resolve(p, pr, 0) } else { refuse(p, pr, "storage access was refused for this site here") }
+	if decision, known := collections.map_get(&the_pages.sa_decisions, sa_key(site, top)); known {
+		if decision.granted { sa_activate(p); promise_resolve(p, pr, 0) } else { refuse(p, pr, "storage access was refused for this site here") }
 		return pr
 	}
 	age, had := activation_age_ns(p)
@@ -128,20 +172,62 @@ storage_access_done :: proc(req: ^Storage_Access_Ask, granted: bool) {
 
 // Clearing a site's data: the decisions about it (as the frame's site or as the tab's) go.
 storage_access_forget :: proc(site: string) {
-	gone := collections.array_make(string, 0, context.temp_allocator)
+	budget := the_pages.sa_decisions.count
+	_       = storage_access_forget_step(site, &budget)
+}
 
-	for _me0 in the_pages.sa_decisions.entries { if _me0.state != .Occupied do continue; k := _me0.key;
-		a, _, b := strings.partition(k, "\t")
-		if a == site || b == site { _ = collections.array_append(&gone, k) }
+@(private)
+storage_access_forget_step :: proc(site: string, budget: ^int) -> bool {
+	allocator := base.process_allocator()
+	bucket    := collections.map_get(&the_pages.sa_sites, site) or_else nil
+	if bucket == nil do return true
+
+	// Keep the selected bucket alive until both links of every decision are gone.
+	for bucket.first != nil {
+		if budget^ <= 0 do return false
+		budget^  -= 1
+		decision := bucket.first.decision
+
+		for link in &decision.links {
+			endpoint := link.site
+			if endpoint == nil do continue
+			if link.previous == nil { endpoint.first = link.next } else { link.previous.next = link.next }
+			if link.next != nil { link.next.previous = link.previous }
+			if endpoint != bucket && endpoint.first == nil { sa_site_free(endpoint) }
+		}
+
+		collections.map_remove(&the_pages.sa_decisions, decision.key)
+		memory.free_string(decision.key, allocator)
+		memory.free_ptr(decision, allocator)
 	}
 
-	for k in collections.array_to_slice(&gone) { key, _, _ := collections.remove_kv(&the_pages.sa_decisions, k); memory.free_string(key, context.allocator) }
+	sa_site_free(bucket)
+	return true
+}
+
+@(private)
+sa_site_free :: proc(site: ^Storage_Access_Site) {
+	collections.map_remove(&the_pages.sa_sites, site.key)
+	memory.free_string(site.key, base.process_allocator())
+	memory.free_ptr(site, base.process_allocator())
 }
 
 // The session ends (storage_manager_destroy).
 storage_access_reset :: proc() {
-	for _me0 in the_pages.sa_decisions.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free_string(k, context.allocator) }
+	allocator := base.process_allocator()
+
+	for slot in the_pages.sa_decisions.entries {
+		if slot.state != .Occupied do continue
+		memory.free_string(slot.key, allocator)
+		memory.free_ptr(slot.value, allocator)
+	}
+
+	for slot in the_pages.sa_sites.entries {
+		if slot.state != .Occupied do continue
+		memory.free_string(slot.key, allocator)
+		memory.free_ptr(slot.value, allocator)
+	}
 
 	collections.map_destroy(&the_pages.sa_decisions)
-	the_pages.sa_decisions = nil
+	collections.map_destroy(&the_pages.sa_sites)
 }

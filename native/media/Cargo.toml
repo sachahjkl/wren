@@ -20,7 +20,7 @@ path = "src/lib.rs"
 [target.'cfg(not(target_os = "windows"))'.dependencies]
 symphonia = { version = "=0.5.4", default-features = false, features = ["aac", "mp3", "flac", "vorbis", "pcm"] }
 opus = "=0.3.0"
-cpal = "=0.15.3"
+cpal = "=0.18.2"
 libc = "=0.2.191"
 
 [dependencies]

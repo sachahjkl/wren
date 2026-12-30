@@ -1,0 +1,202 @@
+#+build linux, darwin
+#module api
+
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+time :: #import "std:temporal"
+
+// A signaled or unowned process has no exit code in the remote API.
+@(private) PROCESS_EXIT_UNKNOWN :: -1
+
+@(private)
+unix_child_descriptor :: proc(args: []string, options: Start_Options, kill_tree: bool) -> (os.Process_Desc, string) {
+	if len(args) == 0 || args[0] == "" do return {}, "missing executable path"
+	descriptor := os.Process_Desc {command = args, working_dir = options.cwd, .kill_tree}
+	// Formula searches PATH for a bare name. Wren takes a path relative to the child's directory.
+	if strings.index_byte(args[0], os.Path_Separator) < 0 {
+		command, allocation_error := memory.make_slice(string, len(args), context.temp_allocator)
+		if allocation_error != .None do return {}, "could not allocate child arguments"
+		copy(command, args)
+		command[0], allocation_error = strings.concatenate([]string {"./", args[0]}, context.temp_allocator)
+		if allocation_error != .None do return {}, "could not allocate child executable path"
+		descriptor.command = command
+	}
+
+	environment, unset, environment_error := child_environment(options.env)
+	if environment_error != .None do return {}, os.error_string(environment_error)
+	descriptor.env, descriptor.unset_env = environment, unset
+
+	return descriptor, ""
+}
+
+@(private = "file")
+child_environment :: proc(overrides: []string) -> (assign, unset: []string, err: os.Error) {
+	if len(overrides) == 0 do return nil, nil
+	assign_entries, assign_error := memory.make_slice(string, len(overrides), context.temp_allocator)
+	unset_entries, unset_error   := memory.make_slice(string, len(overrides), context.temp_allocator)
+	if assign_error != .None || unset_error != .None do return nil, nil, .Out_Of_Memory
+	assign_count, unset_count := 0, 0
+
+	next_entry: for entry, index in overrides {
+		separator := strings.index_byte(entry, '=')
+		if separator <= 0 || strings.index_byte(entry, 0) >= 0 do return nil, nil, .Invalid_Argument
+		prefix := entry[:separator + 1]
+
+		for later in overrides[index + 1:] {
+			if strings.has_prefix(later, prefix) do continue next_entry
+		}
+
+		if separator == len(entry) - 1 {
+			unset_entries[unset_count] = entry[:separator]
+			unset_count += 1
+		} else {
+			assign_entries[assign_count] = entry
+			assign_count += 1
+		}
+	}
+
+	return assign_entries[:assign_count], unset_entries[:unset_count]
+}
+
+@(private)
+@(contract = "blocking")
+unix_child_start :: proc(args: []string, options: Start_Options, kill_tree: bool, admit: proc(rawptr) -> bool, admission: rawptr) -> (os.Process, os.File, os.File, string) {
+	descriptor, descriptor_error := unix_child_descriptor(args, options, kill_tree)
+	if descriptor_error != "" do return {}, {}, {}, descriptor_error
+
+	if options.stdout == {} && options.stderr == {} && !options.merged do descriptor.stdin = os.null_file
+	output, output_reader, output_error := child_output(options.stdout)
+	if output_error != .None do return {}, {}, {}, fmt.temp("could not open child output: {}", os.error_string(output_error))
+	defer _ = os.close(output)
+	error_output, error_reader: os.File
+	started := false
+	defer if !started {
+		_ = os.close(output_reader)
+		_ = os.close(error_reader)
+	}
+	if options.merged {
+		descriptor.stderr = output
+	} else {
+		error_output, error_reader, output_error = child_output(options.stderr)
+		if output_error != .None do return {}, {}, {}, fmt.temp("could not open child error output: {}", os.error_string(output_error))
+		descriptor.stderr = error_output
+	}
+	defer _ = os.close(error_output)
+	descriptor.stdout = output
+	if admit != nil && !admit(admission) do return {}, {}, {}, "child launch admission is closed"
+	child, start_error := os.process_start(descriptor)
+	if start_error != .None do return {}, {}, {}, fmt.temp("could not start child: {}", os.error_string(start_error))
+	started = true
+	return child, output_reader, error_reader, ""
+}
+
+@(private)
+child_output :: proc(output: Output) -> (writer, reader: os.File, err: os.Error) {
+	if output.file != "" {
+		// Output can contain private diagnostic data.
+		output_permissions :: os.Permissions {.Read_User, .Write_User}
+		info, status := os.stat(output.file, Allocator {})
+		if status == .None && info.type != .Regular do return {}, {}, .Invalid_File
+		if status != .None && status != .Not_Found do return {}, {}, status
+		// If another process replaces the path, a FIFO cannot block open or be truncated.
+		writer, err = os.open(output.file, {.Write, .Create, .Non_Blocking, .Close_On_Exec}, output_permissions)
+		if err != .None do return {}, {}, err
+		info, err = os.fstat(writer, Allocator {})
+		if err == .None {
+			err = os.truncate(writer, 0) if info.type == .Regular else .Invalid_File
+		}
+		if err != .None {
+			_ = os.close(writer)
+			return {}, {}, err
+		}
+		return writer, {}
+	}
+	if !output.pipe do return os.null_file, {}
+	return child_pipe()
+}
+
+@(private)
+drain_process_output :: proc(reader: os.File, allocator: Allocator) -> string {
+	if reader.kind != .Handle do return ""
+	// Bound the drain even when a child produces output faster than the reader.
+	available := queued_process_output(reader)
+	if available <= 0 do return ""
+	// Limit stack use without making a system call for each small write.
+	chunk_bytes :: 64 * 1024
+	buffer: [chunk_bytes]u8
+	output    := strings.builder_make(0, allocator)
+	remaining := available
+
+	for remaining > 0 {
+		count, read_error := os.read(reader, buffer[:min(len(buffer), remaining)])
+		if read_error != .None || count <= 0 do break
+		if _, write_error := strings.builder_write_bytes(&output, buffer[:count]); write_error != .None do break
+		remaining -= count
+	}
+
+	return strings.to_string(&output)
+}
+
+@(private)
+unix_child_wait :: proc(child: ^os.Process, timeout: time.Duration) -> os.Error {
+	if child.closed do return .Not_Found
+	_, failure := os.process_wait(child, timeout)
+	if failure == .Not_Found {
+		child.closed  = true
+		child.running = false
+	}
+	return failure
+}
+
+@(private)
+unix_child_exit_code :: proc(child: ^os.Process) -> int {
+	if child.closed || !child.exited || child.signal != 0 do return PROCESS_EXIT_UNKNOWN
+	return child.exit_code
+}
+
+@(private)
+unix_child_kill :: proc(child: ^os.Process) -> os.Error {
+	// No other waiter can consume this child between WNOWAIT and close.
+	// A cached exit status cannot prove that the leader is still waitable.
+	leader := child^
+	if leader.kill_tree do leader.exited = false
+	failure := unix_child_wait(&leader, 0)
+	if failure == .None || leader.closed do child^ = leader
+	if failure != .None && failure != .Timeout do return failure
+	return os.process_kill(child)
+}
+
+@(private)
+unix_child_close :: proc(child: ^os.Process) -> os.Error {
+	if child.pid <= 0 do return .None
+	failure := unix_child_wait(child, 0)
+	if failure != .None && failure != .Timeout do return failure
+	return os.process_close(child)
+}
+
+@(private)
+process_wait_duration :: proc(ms: int) -> time.Duration {
+	maximum_milliseconds :: int(max(i64) / i64(time.Millisecond))
+	return time.from_milliseconds(i64(clamp(ms, 0, maximum_milliseconds)))
+}
+
+// The group has already been signaled. Consume the exit instead of making a second WNOWAIT observation.
+@(private)
+unix_tree_collect :: proc(child: ^os.Process, timeout: time.Duration) -> (os.Error, bool) {
+	if child.closed do return .Not_Found, true
+	leader := child^
+	leader.kill_tree = false
+	leader.exited    = false
+	_, failure      := os.process_wait(&leader, timeout)
+	if failure == .None || failure == .Not_Found {
+		child.closed  = true
+		child.running = false
+		return failure, true
+	}
+	if collector_error := unix_tree_handoff(leader); collector_error != .None do return collector_error, false
+	child.closed  = true
+	child.running = false
+	return failure, true
+}

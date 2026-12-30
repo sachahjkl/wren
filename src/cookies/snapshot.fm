@@ -1,0 +1,363 @@
+#module cookies
+
+#import "base:intrinsics"
+#import "std:collections"
+#import "std:memory"
+#import "std:strings"
+
+// Keep copy-on-write costs local even when a jar has a long history of insertions and deletions.
+@(private) COOKIES_PER_BLOCK :: 16
+
+@(private)
+Cookie_Block :: struct {
+	occupied: [COOKIES_PER_BLOCK]bool,
+	cookies:  [COOKIES_PER_BLOCK]Cookie,
+}
+
+@(private)
+Cookie_Node :: struct {
+	users:     int,
+	allocator: Allocator,
+	children:  [2]^Cookie_Node,
+	block:     ^Cookie_Block,
+	retired:   ^Cookie_Node,
+}
+
+// A retained root keeps the ordered slots and all their strings alive. Copy only with snapshot_retain.
+Snapshot :: struct {
+	@(private) root: ^Cookie_Node,
+	@(private) span: int,
+	@(private) next: int,
+	@(private) count: int,
+}
+
+snapshot_take :: proc(jar: ^Jar) -> Snapshot { return snapshot_retain(jar.view) }
+
+snapshot_retain :: proc(view: Snapshot) -> Snapshot {
+	node_retain(view.root)
+	return view
+}
+
+snapshot_count :: proc(view: Snapshot) -> int { return view.count }
+
+// A retained root cannot be reused or edited in place while the caller compares it.
+snapshot_current :: proc(jar: ^Jar, source: Snapshot) -> bool {
+	return jar.view.root == source.root
+}
+
+// Keep the original retained view for the loop's identity check. The worker owns the new view.
+snapshot_prepare_host_clear :: proc(source: Snapshot, host, domain: string, allocator: Allocator) -> (prepared: Prepared_Snapshot, removed: int, ok: bool) {
+	remaining: Snapshot
+	defer snapshot_destroy(&remaining)
+	iterator := snapshot_iterator(source)
+
+	for cookie in snapshot_next(&iterator) {
+		if cookie_applies_to_host(cookie, host) || partition_of_domain(cookie.partition, domain) {
+			removed += 1
+			continue
+		}
+		snapshot_append(&remaining, clone_cookie(cookie, allocator), allocator)
+	}
+
+	if removed == 0 do return {}, 0, true
+	prepared, ok = snapshot_prepare(remaining, allocator)
+	return
+}
+
+// A last release can walk the entire tree. The interface uses snapshot_retire instead.
+snapshot_destroy :: proc(view: ^Snapshot) {
+	node_release(view.root)
+	view^ = {}
+}
+
+@(private)
+node_retain :: proc(node: ^Cookie_Node) {
+	if node != nil { _ = intrinsics.atomic_add(&node.users, 1) }
+}
+
+@(private)
+node_last_user :: proc(node: ^Cookie_Node) -> bool {
+	return node != nil && intrinsics.atomic_sub(&node.users, 1) == 1
+}
+
+@(private)
+node_release :: proc(node: ^Cookie_Node) {
+	if node_last_user(node) { node_destroy(node) }
+}
+
+@(private)
+node_destroy :: proc(node: ^Cookie_Node) {
+	if block := node.block; block != nil {
+		for occupied, index in block.occupied {
+			if occupied { free_cookie(&block.cookies[index], node.allocator) }
+		}
+
+		memory.free(block, node.allocator)
+	} else {
+		for child in node.children { node_release(child) }
+	}
+	memory.free(node, node.allocator)
+}
+
+@(private)
+node_make :: proc(allocator: Allocator) -> ^Cookie_Node {
+	node := memory.new(Cookie_Node, allocator) or { panic("Cannot allocate a cookie node.") }
+	node.users, node.allocator = 1, allocator
+	return node
+}
+
+// Slots never move on deletion. Internal nodes split a slot range in half, and only the path to
+// the modified block needs to be unique. An owner that sees one user has exclusive write access.
+@(private)
+block_edit :: proc(link: ^^Cookie_Node, span, slot: int, allocator: Allocator) -> ^Cookie_Block {
+	node := link^
+	if node == nil {
+		node  = node_make(allocator)
+		link^ = node
+	} else if intrinsics.atomic_load(&node.users) != 1 {
+		previous := node
+		node      = node_make(previous.allocator)
+		node.children = previous.children
+
+		for child in node.children { node_retain(child) }
+
+		if block := previous.block; block != nil {
+			node.block = memory.new(Cookie_Block, node.allocator) or { panic("Cannot allocate a cookie block.") }
+			node.block.occupied = block.occupied
+
+			for occupied, index in block.occupied {
+				if occupied { node.block.cookies[index] = clone_cookie(block.cookies[index], node.allocator) }
+			}
+		}
+		link^ = node
+		// If another thread released its reference, the new node still holds every unchanged child.
+		node_release(previous)
+	}
+	if span == COOKIES_PER_BLOCK {
+		if node.block == nil {
+			node.block = memory.new(Cookie_Block, node.allocator) or { panic("Cannot allocate a cookie block.") }
+		}
+		return node.block
+	}
+	half := span / 2
+	side := slot / half
+	return block_edit(&node.children[side], half, slot % half, allocator)
+}
+
+@(private)
+snapshot_append :: proc(view: ^Snapshot, cookie: Cookie, allocator: Allocator) {
+	if view.span == 0 { view.span = COOKIES_PER_BLOCK }
+	if view.next == view.span {
+		root := node_make(allocator)
+		root.children[0] = view.root
+		view.root        = root
+		view.span       *= 2
+	}
+	block := block_edit(&view.root, view.span, view.next, allocator)
+	index := view.next % COOKIES_PER_BLOCK
+	block.occupied[index], block.cookies[index] = true, cookie
+	view.next  += 1
+	view.count += 1
+}
+
+@(private)
+cookie_edit :: proc(jar: ^Jar, slot: int) -> ^Cookie {
+	block := block_edit(&jar.view.root, jar.view.span, slot, jar.allocator)
+	return &block.cookies[slot % COOKIES_PER_BLOCK]
+}
+
+@(private)
+block_at_or_after :: proc(node: ^Cookie_Node, span, first, slot: int) -> (^Cookie_Block, int) {
+	if node == nil do return nil, 0
+	if span == COOKIES_PER_BLOCK do return node.block, first
+	half   := span / 2
+	middle := first + half
+	if slot < middle {
+		if block, start := block_at_or_after(node.children[0], half, first, slot); block != nil do return block, start
+	}
+	return block_at_or_after(node.children[1], half, middle, slot)
+}
+
+@(private)
+cookie_at :: proc(view: Snapshot, slot: int) -> Cookie {
+	block, _ := block_at_or_after(view.root, view.span, 0, slot)
+	return block.cookies[slot % COOKIES_PER_BLOCK]
+}
+
+// Follow the edited path back up and remove any empty nodes. Every node on that path is unique.
+@(private)
+prune :: proc(link: ^^Cookie_Node, span, slot: int) {
+	node := link^
+	if span == COOKIES_PER_BLOCK {
+		for occupied in node.block.occupied { if occupied do return }
+	} else {
+		half := span / 2
+		prune(&node.children[slot / half], half, slot % half)
+		if node.children[0] != nil || node.children[1] != nil do return
+	}
+	link^ = nil
+	node_release(node)
+}
+
+// The caller keeps a retained view alive, or limits iteration over a borrowed view to the jar's owner.
+Snapshot_Iterator :: struct {
+	@(private) view: Snapshot,
+	@(private) block: ^Cookie_Block,
+	@(private) next: int,
+}
+
+snapshot_iterator :: proc(view: Snapshot) -> Snapshot_Iterator { return { .view } }
+
+snapshot_next :: proc(iterator: ^Snapshot_Iterator) -> (Cookie, bool) {
+	entry, found := next_entry(iterator)
+	return entry.cookie, found
+}
+
+@(private) Cookie_Entry :: struct { slot: int, cookie: Cookie }
+
+@(private)
+next_entry :: proc(iterator: ^Snapshot_Iterator) -> (Cookie_Entry, bool) {
+	for iterator.next < iterator.view.next {
+		if iterator.block == nil {
+			block, first := block_at_or_after(iterator.view.root, iterator.view.span, 0, iterator.next)
+			if block == nil do break
+			iterator.block = block
+			iterator.next  = max(iterator.next, first)
+		}
+		slot  := iterator.next
+		index := slot % COOKIES_PER_BLOCK
+		block := iterator.block
+		iterator.next += 1
+		if iterator.next % COOKIES_PER_BLOCK == 0 { iterator.block = nil }
+		if block.occupied[index] do return { slot, block.cookies[index] }, true
+	}
+
+	return {}, false
+}
+
+@(private)
+Site_Counts :: struct {
+	counts:  collections.Map(string, int),
+	retired: ^Site_Counts,
+}
+
+@(private)
+site_counts_destroy :: proc(sites: ^Site_Counts) {
+	allocator := sites.counts.allocator
+
+	for entry in sites.counts.entries {
+		if entry.state == .Occupied { memory.free(entry.key, allocator) }
+	}
+
+	collections.destroy(&sites.counts)
+	memory.free(sites, allocator)
+}
+
+// Preparation consumes no part of the checkpoint. Only successful preparation gives the loop
+// a view and a mutable index it can install without scanning or using the worker's temporary memory.
+Prepared_Snapshot :: struct {
+	@(private) view: Snapshot,
+	@(private) sites: ^Site_Counts,
+}
+
+snapshot_prepare :: proc(view: Snapshot, allocator: Allocator = context.allocator) -> (Prepared_Snapshot, bool) {
+	if view.count == 0 do return {}, true
+	sites       := memory.new(Site_Counts, allocator) or { return {}, false }
+	sites.counts = collections.map_make(string, int, 0, allocator)
+	iterator    := snapshot_iterator(view)
+
+	for cookie in snapshot_next(&iterator) {
+		if !site_counts_add(sites, cookie.site) {
+			site_counts_destroy(sites)
+			return {}, false
+		}
+	}
+
+	return {view = snapshot_retain(view), .sites}, true
+}
+
+@(private)
+site_counts_add :: proc(sites: ^Site_Counts, site: string) -> bool {
+	if count := collections.get_ptr(&sites.counts, site); count != nil {
+		count^ += 1
+		return true
+	}
+	key := strings.clone(site, sites.counts.allocator) or { return false }
+	if collections.set(&sites.counts, key, 1) == .None do return true
+	memory.free(key, sites.counts.allocator)
+	return false
+}
+
+// These chains hold only exclusive, detached memory. Refusing a cleanup job joins both chains back
+// into the jar without allocating or walking a retired tree or index on the owner thread.
+Retired :: struct {
+	@(private) roots, last_root: ^Cookie_Node,
+	@(private) sites, last_sites: ^Site_Counts,
+}
+
+retired_pending :: proc(jar: ^Jar) -> bool {
+	return jar.retired.roots != nil || jar.retired.sites != nil
+}
+
+retired_take :: proc(jar: ^Jar) -> Retired {
+	retired    := jar.retired
+	jar.retired = {}
+	return retired
+}
+
+retired_return :: proc(jar: ^Jar, retired: ^Retired) {
+	if retired.roots != nil {
+		retired.last_root.retired = jar.retired.roots
+		jar.retired.roots         = retired.roots
+		if jar.retired.last_root == nil { jar.retired.last_root = retired.last_root }
+	}
+	if retired.sites != nil {
+		retired.last_sites.retired = jar.retired.sites
+		jar.retired.sites = retired.sites
+		if jar.retired.last_sites == nil { jar.retired.last_sites = retired.last_sites }
+	}
+	retired^ = {}
+}
+
+retired_destroy :: proc(retired: ^Retired) {
+	for root := retired.roots; root != nil; {
+		next := root.retired
+		node_destroy(root)
+		root = next
+	}
+
+	for sites := retired.sites; sites != nil; {
+		next := sites.retired
+		site_counts_destroy(sites)
+		sites = next
+	}
+
+	retired^ = {}
+}
+
+snapshot_retire :: proc(jar: ^Jar, view: ^Snapshot) {
+	root := view.root
+	view^ = {}
+	if !node_last_user(root) do return
+	root.retired      = jar.retired.roots
+	jar.retired.roots = root
+	if jar.retired.last_root == nil { jar.retired.last_root = root }
+}
+
+prepared_retire :: proc(jar: ^Jar, prepared: ^Prepared_Snapshot) {
+	snapshot_retire(jar, &prepared.view)
+	sites         := prepared.sites
+	prepared.sites = nil
+	if sites == nil do return
+	sites.retired     = jar.retired.sites
+	jar.retired.sites = sites
+	if jar.retired.last_sites == nil { jar.retired.last_sites = sites }
+}
+
+snapshot_install :: proc(jar: ^Jar, prepared: ^Prepared_Snapshot) {
+	previous := Prepared_Snapshot {view = jar.view, sites = jar.per_site}
+	jar.view, jar.per_site = prepared.view, prepared.sites
+	prepared^ = {}
+	prepared_retire(jar, &previous)
+	jar.dirty = true
+}

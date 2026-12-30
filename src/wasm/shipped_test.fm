@@ -13,6 +13,8 @@ shipped_baseline_target_roundtrip :: proc(t: ^testing.T) {
 	PROBE_VALUE :: 42
 
 	host.main_stack_ensure()
+	// Earlier tests can leave a running engine and its cache in this process.
+	runtime_destroy()
 	settings := runtime_settings_default()
 	// A leaf call fits in the same budget as the default host reserve on an ordinary test stack.
 	settings.max_stack_bytes      = settings.host_stack_reserve
@@ -57,6 +59,8 @@ shipped_baseline_target_roundtrip :: proc(t: ^testing.T) {
 	value, result := call_i32(instance, "identity", PROBE_VALUE)
 	testing.expect(t, result == .Ok && value == PROBE_VALUE, "execute the loaded baseline code")
 	stats := cache_stats()
-	testing.expect(t, stats.shipped_hits == 1 && stats.shipped_refused == 0 && stats.compiles == 0,
-		"load one module from shipped code without recompiling it")
+	testing.expectf(t, stats.shipped_hits == 1 && stats.shipped_refused == 0 && stats.compiles == 0 &&
+		stats.memory_hits == 0 && stats.disk_hits == 0,
+		"load only shipped code: {} shipped hits, {} refusals, {} compiles, {} memory hits, {} disk hits",
+		stats.shipped_hits, stats.shipped_refused, stats.compiles, stats.memory_hits, stats.disk_hits)
 }

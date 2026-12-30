@@ -39,6 +39,7 @@ OP_LIMITS   :: 13
 OP_ESTIMATE :: 15
 OP_PERSIST  :: 16
 OP_BUCKETS  :: 17
+OP_READ     :: 18
 
 REQ_GET          :: 1
 REQ_COUNT        :: 2
@@ -70,6 +71,8 @@ EV_TX_COMPLETE    :: 10
 EV_TX_ABORTED     :: 11
 EV_CONN_CLOSED    :: 12
 EV_LIST           :: 13
+EV_BUCKET_DELETE  :: 14
+EV_READ_RESULT    :: 15
 
 E_ABORTED :: 8
 E_UNKNOWN :: 11
@@ -90,7 +93,7 @@ Mod :: struct {
 	host: wj.JSValue,   // the object web_idb.odin made (call, serialize, deserialize, key, exec*, ...)
 	host_call, host_serialize, host_deserialize, host_drain, host_report: wj.JSValue,
 	h_utf8, h_utf8d, h_key, h_keyValue, h_cmp, h_validPath, h_pathKey, h_indexKeys, h_canInject, h_inject: wj.JSValue,
-	h_execGet, h_execCount, h_execGetAll, h_execPut, h_execDelete, h_execClear, h_execCursor, h_getDirectory: wj.JSValue,
+	h_execGetKey, h_execCount, h_execPut, h_execDelete, h_execClear, h_getDirectory: wj.JSValue,
 	h_setFailure: wj.JSValue,
 
 	// the classes (constructor functions) and their prototypes
@@ -114,7 +117,7 @@ Mod :: struct {
 	global_event_target: wj.JSValue,
 
 	// Maps and Sets of ids -> state (the Map / Set of the old idb.js)
-	conns, txs, openReqs, listReqs, tasks: wj.JSValue,
+	conns, txs, openReqs, storageReqs, tasks: wj.JSValue,
 	activeSet, vcDone: wj.JSValue,   // Set, Array
 	nextTask:      u32,
 	cleanupArmed:  bool,

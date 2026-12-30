@@ -1,0 +1,89 @@
+#module browser
+
+#import "base:target"
+fmt :: #import "std:format"
+#import "std:testing"
+#import "trame:platform"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:forms"
+#import "wb:host"
+#import "wb:page"
+
+@(test)
+web_keyboard_modifiers_reach_page :: proc(t: ^testing.T) {
+	host.main_stack_ensure()
+	app := test_app(t)
+	if !testing.expect(t, page.register_imports()) do return
+	defer page.process_shutdown()
+	state: ui.State
+	ui.use(&state)
+	defer ui.use(nil)
+	defer forms_shell_destroy(forms_view(app))
+	tab      := tab_new_bare(app, &app.bare)
+	tab.kind  = .Web
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("web keyboard test")
+	defer base.scope_close(scope)
+	app.loader.loop = &app.loop
+	p       := page.page_create(&app.loop, &app.loader, &settings, scope, "https://fixture.invalid/")
+	tab.page = p
+	defer { tab.page = nil; page.page_close(p) }
+	page.load_html(p, transmute([]u8) string(`<body><input id="field" value="text"></body>`))
+	source :: `
+		for (const type of ["keydown", "keyup"]) {
+			addEventListener(type, e => {
+				document.body.setAttribute("data-" + type, [
+					e.key, e.code, e.isTrusted, e.metaKey, e.ctrlKey, e.shiftKey, e.altKey,
+					e.getModifierState("Meta"), e.getModifierState("Control")
+				].join(","));
+				if (e.key === "b" || e.key === "B" || e.key === "z") e.preventDefault();
+			});
+		}
+	`
+	if !testing.expect_value(t, page.js_run(p, transmute([]u8) string(source), "keyboard.js"), .Ok) do return
+	keyboard_move(app, .Page)
+	field := dom.find_by_id(p.doc, "field")
+	f     := page.page_forms(p)
+	if !testing.expect(t, forms.focus(f, field)) do return
+
+	// Feed the same event shape the toolkit hands to Wren, without opening a native window.
+	primary: platform.Modifiers
+	#if target.OS == .Darwin { primary = { .Ctrl } }
+	cases := []struct { event: platform.Event, expected: string } {
+		{{key = .B, mods = primary, super = true}, "b,KeyB,true,true,false,false,false,true,false"},
+		{{key = .B, mods = {.Ctrl}, physical_ctrl = true}, "b,KeyB,true,false,true,false,false,false,true"},
+		{{key = .B, mods = {.Ctrl}, super = true, physical_ctrl = true}, "b,KeyB,true,true,true,false,false,true,true"},
+		{{key = .B, mods = {.Ctrl, .Shift, .Alt}, injected = true}, "B,KeyB,true,false,true,true,true,false,true"},
+	}
+
+	for row, index in cases {
+		event     := row.event
+		event.kind = .Key_Press
+		testing.expect(t, forms_route_event(app, tab, event, index), "JavaScript cancels B")
+		event.kind = .Key_Release
+		_ = forms_route_event(app, tab, event, index)
+
+		for type in ([]string { "keydown", "keyup" }) {
+			observed, _ := dom.get_attribute(p.doc, p.body, fmt.temp("data-{}", type))
+			testing.expectf(t, observed == row.expected, "{} case {}: got {:q}, expected {:q}",
+				type, index, observed, row.expected)
+		}
+	}
+
+	// AppKit sends logical Ctrl with Super for Edit menu actions. The form still needs logical Ctrl.
+	menu_edit := platform.Event {kind = .Key_Press, key = .A, mods = {.Ctrl}, super = true}
+	forms.set_selection(f, field, 0, 0)
+	testing.expect(t, forms_route_event(app, tab, menu_edit, 0), "the form handles Select All")
+	start, end, _ := forms.selection(f, field)
+	testing.expect(t, start == 0 && end == len("text"))
+	menu_edit.key = .Z
+	testing.expect(t, forms_route_event(app, tab, menu_edit, 0), "JavaScript cancels Undo")
+
+	chrome := platform.Event {kind = .Key_Press, key = .T, mods = {.Ctrl}, super = true}
+	testing.expect(t, browser_shortcut(chrome) && !forms_route_event(app, tab, chrome, 0),
+		"the browser retains the New Tab shortcut")
+}

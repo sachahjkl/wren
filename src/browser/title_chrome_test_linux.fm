@@ -1,0 +1,25 @@
+#module browser
+
+#import "std:testing"
+#import "trame:platform"
+#import "trame:ui"
+
+@(test)
+title_chrome_builds_address_controls_without_blocking :: proc(t: ^testing.T) {
+	title_test_on_thread(t, proc(t: ^testing.T, app: ^App) {
+			win := platform.Window {size = {TITLE_TEST_WIDTH, TITLE_TEST_HEIGHT}, dpi_scale = TITLE_TEST_SCALE}
+			win.integrated, win.offscreen = true, true
+			defer platform.chrome_regions_destroy(&win.chrome)
+			title_test_with_window(t, app, &win, proc(t: ^testing.T, app: ^App) {
+					title_test_build_frame(app, false)
+					testing.expect(t, ui.box_at("###test_window", "###tabstrip", "###tabs_column") != nil)
+					testing.expect(t, ui.box_at("###test_window", "###toolbar", "###address_bar", "###address") != nil)
+
+					app.favs.cfg.position = .Left
+					title_test_build_frame(app, true)
+					testing.expect(t, ui.box_at("###test_window", "###tabstrip", "###tb_field", "###address_bar", "###address") != nil)
+					chrome := ui.chrome_regions(active_window(app).ui)
+					testing.expect_value(t, chrome.buttons[.Close].max.x, f32(TITLE_TEST_WIDTH))
+				})
+		})
+}

@@ -1,0 +1,162 @@
+#module browser
+
+i18n :: #import "trame:i18n"
+#import "std:memory"
+#import "trame:platform"
+#import "trame:ui"
+
+@(private = "file")
+CONSOLE_MENU :: [2]Browser_Menu_Entry {
+	{.Application, "browser.settings"},
+	{.File, "window.new"},
+}
+
+Detached_Menu_State :: struct {
+	installed, invalidated: bool,
+	revision: u64,
+	target:   Browser_Menu_Target,
+	items:    [len(CONSOLE_MENU)]platform.Menu_Command,
+	batch:    Menu_Event_Cursor,
+}
+
+view_window_has_batch :: proc(vw: ^View_Window) -> bool { return vw.menu.batch.active }
+
+view_window_drop_batch :: proc(vw: ^View_Window) {
+	vw.menu.batch       = {}
+	vw.menu.invalidated = true
+	platform.discard_menu_commands(vw.win)
+}
+
+@(private = "file")
+view_window_console_attached :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window) -> bool {
+	instance := window_view_instance(bw.id)
+	return ui.view_window_state(&app.views, DEVTOOLS_VIEW, instance) == &vw.state &&
+	ui.view_is_open(&app.views, DEVTOOLS_VIEW, instance) &&
+	ui.view_presentation(&app.views, DEVTOOLS_VIEW, instance) == .External
+}
+
+@(private = "file")
+view_window_console_menu :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window) -> bool {
+	if !vw.shown || !platform.is_window_visible(vw.win) || platform.is_minimized(vw.win) do return false
+	devtools := &bw.own.devtools
+	return devtools.visible && devtools.panel == .Console && view_window_console_attached(app, bw, vw)
+}
+
+@(private)
+view_window_menu_model :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window, tab: ^Tab) -> (target: Browser_Menu_Target, items: [len(CONSOLE_MENU)]platform.Menu_Command) {
+	ui.use(bw.ui)
+	target = browser_menu_target(app, bw, tab)
+	if !target.blocked {
+		ui.use(&vw.state)
+		target.blocked = ui.file_dialog_shown(&vw.state) || ui.dialog_open()
+		ui.use(bw.ui)
+	}
+
+	for entry, index in CONSOLE_MENU {
+		c := command(app, entry.id)
+		if c == nil || c.run == nil do continue
+		item := &items[index]
+		item.menu, item.title = entry.group, i18n.tr(c.label)
+		item.disabled         = target.blocked || !command_enabled(app, tab, c)
+		if !target.palette_keys { item.key, item.mods = ui.command_menu_key(c.spec, command_keymap(app)) }
+	}
+
+	return
+}
+
+@(private = "file")
+view_window_menu_publish :: proc(vw: ^View_Window, target: Browser_Menu_Target, items: [len(CONSOLE_MENU)]platform.Menu_Command) {
+	menu := &vw.menu
+	if menu.installed && !menu.invalidated && menu.target == target && menu.items == items do return
+	revision     := menu.revision + 1
+	native_items := items
+	tokens: [len(CONSOLE_MENU)][MENU_TOKEN_BYTES]u8
+
+	for &item, index in native_items {
+		item.command = browser_menu_token(tokens[index], vw.owner, revision, u64(index)) or { return }
+	}
+
+	if platform.set_menu_commands(vw.win, native_items) {
+		menu.installed, menu.revision, menu.target, menu.items = true, revision, target, items
+		menu.invalidated = false
+	}
+}
+
+// Only Trame's queue on this window can supply a token. The revision is local to that window.
+@(private)
+view_window_menu_command :: proc(menu: ^Detached_Menu_State, owner: int, target: Browser_Menu_Target, token: string) -> string {
+	if !menu.installed || menu.invalidated || target.blocked || target != menu.target || len(token) > MENU_TOKEN_BYTES do return ""
+
+	for entry, index in CONSOLE_MENU {
+		if menu.items[index].disabled || menu.items[index].title == "" do continue
+		buffer: [MENU_TOKEN_BYTES]u8
+		expected, ok := browser_menu_token(buffer, owner, menu.revision, u64(index))
+		if ok && token == expected do return entry.id
+	}
+
+	return ""
+}
+
+view_window_menu_input :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window, events: []platform.Event) -> ([]platform.Event, bool) {
+	batch := &vw.menu.batch
+	index := platform.next_menu_index(vw.win)
+	if !batch.active {
+		if index < 0 do return events, true
+		batch^ = {active = true, .events}
+	}
+
+	// One activation per pass keeps the other windows responsive, even at equal indices.
+	if index == batch.read {
+		token := platform.take_menu_command(vw.win, context.temp_allocator)
+		if token == "" do return nil, false // Trame keeps the activation if the copy fails.
+		defer memory.free(token, context.temp_allocator)
+		view_window_menu_run(app, bw, vw, token)
+		if vw.closing || !view_window_owner_live(app, bw) || platform.is_closed(vw.win) ||
+		!view_window_console_attached(app, bw, vw) {
+			view_window_drop_batch(vw)
+			return nil, false
+		}
+		index = platform.next_menu_index(vw.win)
+	}
+
+	return menu_events_before_command(batch, index)
+}
+
+@(private = "file")
+view_window_menu_run :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window, token: string) {
+	assert(!app.chrome_frames.nested && !ui.frame_effects_deferred())
+	if app.active != bw || window_by_id(app, vw.owner) != bw || !vw.menu.installed || vw.menu.invalidated do return
+	if !view_window_console_menu(app, bw, vw) {
+		vw.menu.invalidated = true
+		return
+	}
+	tab := window_current_tab(app, bw)
+	target, items := view_window_menu_model(app, bw, vw, tab)
+	if target != vw.menu.target || items != vw.menu.items {
+		vw.menu.invalidated = true
+		return
+	}
+	if id := view_window_menu_command(&vw.menu, bw.id, target, token); id != "" {
+		if command_run(app, tab, command(app, id)) && view_window_owner_live(app, bw) {
+			window_activate(app, bw)
+			ui.use(bw.ui)
+			window_invalidate(bw, .Chrome)
+			view_window_menu_refresh(app, bw, vw)
+		}
+	}
+}
+
+view_window_menu_refresh :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window) {
+	if !view_window_owner_live(app, bw) || vw.closing || platform.is_closed(vw.win) do return
+	if !view_window_console_menu(app, bw, vw) {
+		if vw.menu.installed {
+			vw.menu.invalidated = true
+			if !view_window_has_batch(vw) && platform.set_menu_commands(vw.win, {}) { vw.menu.installed = false }
+		}
+		return
+	}
+	tab := window_current_tab(app, bw)
+	target, items        := view_window_menu_model(app, bw, vw, tab)
+	vw.menu.invalidated ||= vw.menu.installed && (target != vw.menu.target || items != vw.menu.items)
+	if !view_window_has_batch(vw) { view_window_menu_publish(vw, target, items) }
+}

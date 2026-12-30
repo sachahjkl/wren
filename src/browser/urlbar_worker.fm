@@ -43,7 +43,7 @@ Urlbar_Catalog :: struct {
 Urlbar_Request :: struct {
 	window: ^Browser_Window, // loop only; cleared before the window is freed
 	tab:    u64,
-	typed, shown, remove, fill_address, default_engine: string,
+	typed, shown, remove, fill_address, default_engine, address_home: string,
 	fill: Fill_Mode,
 	selection, row: int,
 	zero, history:  bool,
@@ -105,6 +105,7 @@ urlbar_request_free :: proc(request: ^Urlbar_Request) {
 	memory.free(request.remove, allocator)
 	memory.free(request.fill_address, allocator)
 	memory.free(request.default_engine, allocator)
+	memory.free(request.address_home, allocator)
 	memory.free(request, allocator)
 }
 
@@ -138,6 +139,7 @@ urlbar_submit :: proc(app: ^App, window: ^Browser_Window, fill: Fill_Mode, commi
 	request.remove = strings.clone(remove, allocator) or { return }
 	request.fill_address   = strings.clone(view.fill_address, allocator) or { return }
 	request.default_engine = strings.clone(app.ix.search_engine, allocator) or { return }
+	request.address_home   = strings.clone(app.wchrome.address_home, allocator) or { return }
 	request.fill, request.commit, request.row, request.selection = fill, commit, row, view.sel
 	request.zero    = view.zero
 	request.cfg     = bar.cfg
@@ -377,7 +379,7 @@ urlbar_search :: proc(job: ^Urlbar_Job) {
 
 		return
 	}
-	target, search := address_target_in(&catalog.engines, request.default_engine, query)
+	target, search := address_target_in(&catalog.engines, request.default_engine, query, request.address_home)
 	job.target      = strings.clone(target, memory.allocator(&job.result)) or_else ""
 	if len(query) < cfg.min_chars do return
 	if chosen, ok := search.?; ok && chosen.words != query { job.keyword_engine = chosen.engine + 1 }

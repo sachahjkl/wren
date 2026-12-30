@@ -42,12 +42,12 @@ Transition :: struct {
 }
 
 Shape :: struct {
-	using cell: Cell,
-	proto:      ^Object,
-	props:      collections.Array(Shape_Prop),
-	hash:       []u32, // index+1 into props, built when len(props) > SHAPE_LINEAR_MAX
-	lazy:       ^Lazy_Members, // the members of the object that are not defined yet (see object_set_lazy)
-	version:    u32, // a dictionary shape's changes in place (its keys, their attributes, its prototype): compiled code
+	using #as cell: Cell,
+	proto:   ^Object,
+	props:   collections.Array(Shape_Prop),
+	hash:    []u32, // index+1 into props, built when len(props) > SHAPE_LINEAR_MAX
+	lazy:    ^Lazy_Members, // the members of the object that are not defined yet (see object_set_lazy)
+	version: u32, // a dictionary shape's changes in place (its keys, their attributes, its prototype): compiled code
 	// guards it with the shape (jit.odin)
 	is_dict: bool,
 	// (what a lookup reads is above, in as few cache lines as it can be: a get_field that misses waits on each of them)
@@ -124,9 +124,9 @@ object_untouched :: proc "contextless" (o: ^Object, proto: ^Object) -> bool {
 }
 
 Object :: struct {
-	using cell: Cell,
-	class:      Class_ID,
-	bits:       u8 /* bit_field {
+	using #as cell: Cell,
+	class: Class_ID,
+	bits:  u8 /* bit_field {
 		extensible:     bool | 1,
 		is_constructor: bool | 1,
 		fast_array:     bool | 1, // Array/Arguments: integer keys live in data.(Array_Data), dense (a holey Array's are there too, with holes, and it is not fast: property.odin)
@@ -1152,8 +1152,8 @@ object_trace :: proc(rt: ^Runtime, o: ^Object) {
 // --- BigInt cells ---
 
 JS_BigInt :: struct {
-	using cell: Cell,
-	val:        bigint.Int,
+	using #as cell: Cell,
+	val: bigint.Int,
 }
 
 bigint_new :: proc(rt: ^Runtime, v: bigint.Int) -> ^JS_BigInt {
@@ -1170,10 +1170,10 @@ bigint_finalize :: proc(rt: ^Runtime, b: ^JS_BigInt) {
 // --- closure cells ---
 
 Var_Ref :: struct {
-	using cell: Cell,
-	pvalue:     ^Value, // the live location: into a frame while open, &value once detached
-	owner:      ^Object, // the coroutine object whose frame holds the open variable (or nil)
-	value:      Value,
+	using #as cell: Cell,
+	pvalue:         ^Value, // the live location: into a frame while open, &value once detached
+	owner: ^Object, // the coroutine object whose frame holds the open variable (or nil)
+	value: Value,
 }
 
 var_ref_is_detached :: #force_inline proc "contextless" (vr: ^Var_Ref) -> bool { return vr.pvalue == &vr.value }

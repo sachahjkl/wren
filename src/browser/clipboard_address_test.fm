@@ -1,0 +1,250 @@
+#+build linux, windows, darwin
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:host"
+#import "wb:page"
+
+@(private = "file") ADDRESS_TEST_SOURCE :: "https://source.example/"
+@(private = "file") ADDRESS_TEST_PREVIOUS :: "previous clipboard text"
+// A private window needs no surface and does not open a display connection.
+@(private = "file") ADDRESS_TEST_SIZE :: [1, 1]
+// Allow worker completions on loaded hosts without extending the browser's own deadline.
+@(private = "file") ADDRESS_TEST_WAIT :: 5 * time.Second
+// Windows can complete private writes independently of the browser loop.
+@(private = "file") ADDRESS_TEST_TURN_MS :: 10
+
+@(private = "file")
+address_test_start :: proc(t: ^testing.T) -> (^App, ^Tab) {
+	app := test_app(t)
+	if !testing.expect_value(t, app_prefs_init(app, { "general.messages=off" }), "") do return app, nil
+	window := active_window(app)
+	WINDOW_ID :: 1 // The first window in the fixture.
+	window.id  = WINDOW_ID
+	window.win = platform.open_window_offscreen("copy address", ADDRESS_TEST_SIZE)
+	if !testing.expect(t, window.win != nil && platform.is_offscreen(window.win)) do return app, nil
+	_ = collections.append(&app.windows, window)
+	platform.set_clipboard(window.win, ADDRESS_TEST_PREVIOUS)
+	testing.cleanup(t, proc(data: rawptr) {
+			app    := (^App)(data)
+			window := active_window(app)
+			clipboard_workers_shutdown(app)
+			host.blocking_destroy(&app.blocking)
+			if window.win != nil {
+				platform.set_clipboard(window.win, "")
+				platform.destroy_window(window.win)
+				window.win = nil
+			}
+			collections.destroy(&app.windows)
+		}, app)
+	WORKER_COUNT :: 1 // Only one worker is needed. Tests control when the loop accepts its results.
+	host.blocking_init(&app.blocking, &app.loop, WORKER_COUNT)
+	return app, tab_new_bare(app, window, ADDRESS_TEST_SOURCE)
+}
+
+@(private = "file")
+address_test_command :: proc(t: ^testing.T, app: ^App, tab: ^Tab) -> bool {
+	return testing.expect(t, command_run(app, tab, command(app, "page.copy_address")), "Run the browser menu command")
+}
+
+@(private = "file")
+address_test_prepared :: proc(t: ^testing.T, app: ^App) -> bool {
+	for start := time.monotonic_now(); app.clipboard_workers.preparing > 0 && time.monotonic_since(start) < ADDRESS_TEST_WAIT; {
+		_ = host.loop_wait(&app.loop, ADDRESS_TEST_TURN_MS)
+	}
+
+	return testing.expect_value(t, app.clipboard_workers.preparing, 0)
+}
+
+@(private = "file")
+address_test_collect :: proc(t: ^testing.T, app: ^App, window: ^Browser_Window, batch: ^Clipboard_Batch) -> bool {
+	if !testing.expect(t, window.clipboard.awaiting == 1, "The origin has one admitted write") do return false
+
+	for start := time.monotonic_now(); batch.count == 0 && time.monotonic_since(start) < ADDRESS_TEST_WAIT; {
+		clipboard_collect(app, window, clipboard_poll(app, window), batch)
+		if batch.count == 0 { _ = host.loop_wait(&app.loop, ADDRESS_TEST_TURN_MS) }
+	}
+
+	return testing.expect(t, batch.count == 1 && batch.jobs[0].ok, "Trame confirms one private write")
+}
+
+@(test)
+clipboard_address_refuses_closed_window_and_oversized_url :: proc(t: ^testing.T) {
+	app, tab := address_test_start(t)
+	if tab == nil do return
+	window        := active_window(app)
+	window.closing = true
+	if !address_test_command(t, app, tab) do return
+	window.closing = false
+	testing.expect_value(t, app.clipboard_order.sequence, u64(0))
+
+	// One byte beyond the limit distinguishes refusal from truncation.
+	TOO_LONG :: 1024 * 1024 + 1
+	long_address := strings.repeat("a", TOO_LONG, context.allocator) or { testing.fail_now(t, "allocate oversized URL"); return }
+	memory.free(tab.url, context.allocator)
+	tab.url = long_address
+	if !address_test_command(t, app, tab) do return
+	testing.expect_value(t, app.clipboard_order.sequence, u64(0))
+	testing.expect(t, app.announcer.window == nil)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), ADDRESS_TEST_PREVIOUS)
+}
+
+@(test)
+clipboard_address_delays_announcement_until_delivery :: proc(t: ^testing.T) {
+	app, tab := address_test_start(t)
+	if tab == nil do return
+	window := active_window(app)
+	if !address_test_command(t, app, tab) do return
+	testing.expect_value(t, window.clipboard.awaiting, 0)
+	testing.expect(t, app.announcer.window == nil)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), ADDRESS_TEST_PREVIOUS)
+	if !address_test_prepared(t, app) do return
+	testing.expect(t, app.announcer.window == nil)
+
+	batch: Clipboard_Batch
+	defer clipboard_batch_free(&batch)
+	if !address_test_collect(t, app, window, &batch) do return
+	testing.expect(t, app.announcer.window == nil, "Collection alone does not announce success")
+	clipboard_deliver_batch(app, window, &batch)
+	testing.expect(t, app.announcer.window == window.win)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), ADDRESS_TEST_SOURCE)
+}
+
+@(test)
+clipboard_address_keeps_gesture_text_after_new_tab :: proc(t: ^testing.T) {
+	app, source := address_test_start(t)
+	if source == nil do return
+	window := active_window(app)
+	if !address_test_command(t, app, source) do return
+	NEXT_ADDRESS :: "about:config"
+	next := tab_new_bare(app, window, NEXT_ADDRESS)
+	tab_select(app, window.tabs.count - 1)
+	if !testing.expect(t, current_tab(app) == next) do return
+	tab_bare_free(app, source)
+	collections.ordered_remove(&window.tabs, 0)
+	window.current = 0
+
+	if !address_test_prepared(t, app) do return
+	batch: Clipboard_Batch
+	defer clipboard_batch_free(&batch)
+	if !address_test_collect(t, app, window, &batch) do return
+	clipboard_deliver_batch(app, window, &batch)
+	testing.expect(t, app.announcer.window == window.win)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), ADDRESS_TEST_SOURCE)
+}
+
+@(test)
+clipboard_address_follows_delayed_page_copy_in_another_window :: proc(t: ^testing.T) {
+	app, tab := address_test_start(t)
+	if tab == nil do return
+	window := active_window(app)
+	OTHER_ID :: 2 // The other window needs its own reply stream.
+	other := Browser_Window {id = OTHER_ID, win = platform.open_window_offscreen("page copy", ADDRESS_TEST_SIZE)}
+	if !testing.expect(t, other.win != nil && platform.is_offscreen(other.win)) do return
+	_ = collections.append(&app.windows, &other)
+	defer {
+		app.windows.count -= 1
+		platform.destroy_window(other.win)
+	}
+	if !testing.expect(t, page.register_imports()) do return
+	defer page.process_shutdown()
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	scope := base.scope_make("copy address order")
+	defer base.scope_close(scope)
+	app.loader.loop = &app.loop
+	page_tab       := tab_new_bare(app, &other, "https://page.example/")
+	defer { tab_bare_free(app, page_tab); collections.destroy(&other.tabs) }
+	document     := page.page_create(&app.loop, &app.loader, &settings, scope, page_tab.url)
+	page_tab.page = document
+	defer { page_tab.page = nil; page.page_close(document); host.loop_drain(&app.loop) }
+
+	// The page gesture reserves first. Withhold its preparation until the browser's address is ready.
+	target, found := clipboard_copy_target(app, &other, document, .Copy_Text)
+	if !testing.expect(t, found) do return
+	earlier := clipboard_reserve(app, &other, target)
+	if !testing.expect(t, earlier != nil) || !address_test_command(t, app, tab) || !address_test_prepared(t, app) do return
+	testing.expect_value(t, window.clipboard.awaiting, 0)
+	testing.expect(t, app.announcer.window == nil)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), ADDRESS_TEST_PREVIOUS)
+
+	PAGE_TEXT :: "text requested first"
+	if !testing.expect(t, clipboard_write_borrowed(app, earlier, PAGE_TEXT)) || !address_test_prepared(t, app) do return
+	{
+		batch: Clipboard_Batch
+		defer clipboard_batch_free(&batch)
+		if !address_test_collect(t, app, &other, &batch) do return
+		clipboard_deliver_batch(app, &other, &batch)
+		testing.expect_value(t, window.clipboard.awaiting, 0)
+		testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), PAGE_TEXT)
+	}
+
+	// Reply routing uses the origin even if another window is now active.
+	app.active = &other
+	defer app.active = nil
+	batch: Clipboard_Batch
+	defer clipboard_batch_free(&batch)
+	if !address_test_collect(t, app, window, &batch) do return
+	clipboard_deliver_batch(app, window, &batch)
+	testing.expect(t, app.announcer.window == window.win)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), ADDRESS_TEST_SOURCE)
+}
+
+@(test)
+clipboard_address_discards_ready_write_after_window_replacement :: proc(t: ^testing.T) {
+	app, tab := address_test_start(t)
+	if tab == nil do return
+	window := active_window(app)
+	ticket := clipboard_order_reserve(app, window.win, editor = true)
+	if !testing.expect(t, ticket != 0) || !address_test_command(t, app, tab) || !address_test_prepared(t, app) do return
+	testing.expect_value(t, window.clipboard.awaiting, 0)
+
+	original := window.win
+	platform.destroy_window(original)
+	clipboard_order_forget(app, original)
+	window.win = platform.open_window_offscreen("replacement", ADDRESS_TEST_SIZE)
+	if !testing.expect(t, window.win != nil && platform.is_offscreen(window.win)) do return
+
+	// Reuse the browser record to exercise reservation identity even if the native address is reused.
+	clipboard_advance(app)
+	clipboard_events(app, window, clipboard_poll(app, window))
+	testing.expect_value(t, window.clipboard.awaiting, 0)
+	testing.expect(t, app.announcer.window == nil)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), ADDRESS_TEST_PREVIOUS)
+}
+
+@(test)
+clipboard_address_keeps_initial_deadline_while_waiting :: proc(t: ^testing.T) {
+	app, tab := address_test_start(t)
+	if tab == nil do return
+	window := active_window(app)
+	clock: host.Virtual_Clock
+	host.clock_virtual(&app.loop, &clock)
+	defer host.clock_virtual(&app.loop, nil)
+	ticket := clipboard_order_reserve(app, window.win, editor = true)
+	if !testing.expect(t, ticket != 0) || !address_test_command(t, app, tab) do return
+
+	job: ^Clipboard_Work
+
+	for &request in app.clipboard_workers.jobs {
+		if request.phase == .Preparing && request.target.operation == .Copy_Address { job = &request; break }
+	}
+
+	if !testing.expect(t, job != nil) do return
+	deadline := job.deadline
+	if !address_test_prepared(t, app) do return
+	testing.expect_value(t, job.deadline, deadline)
+	host.clock_move(&app.loop, time.Duration(deadline - host.now_ns(&app.loop)))
+	clipboard_order_release(app, ticket)
+	clipboard_advance(app)
+	clipboard_events(app, window, clipboard_poll(app, window))
+	testing.expect_value(t, window.clipboard.awaiting, 0)
+	testing.expect(t, app.announcer.window == nil)
+	testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), ADDRESS_TEST_PREVIOUS)
+}

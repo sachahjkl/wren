@@ -221,10 +221,10 @@ sbm_delete :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv:
 	wr_u8(&w, 2)
 	wr_bytes(&w, str_bytes(string(n)))
 	wj.free_cstring(ctx, n)
-	_, keep, called := bucket_call(ctx, OP_BUCKETS, &w)
+	r, keep, called := bucket_call(ctx, OP_BUCKETS, &w)
 	if !called { return wj.web_promise_reject_pending(ctx) }
-	wj.JS_FreeValue(ctx, keep)
-	return wj.web_promise_resolved(ctx, wj.UNDEFINED)
+	defer wj.JS_FreeValue(ctx, keep)
+	return storage_request(ctx, rd_uv(&r))
 }
 
 // ---- StorageBucket ----

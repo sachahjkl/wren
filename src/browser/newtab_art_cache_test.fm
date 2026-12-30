@@ -1,0 +1,252 @@
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:sync"
+#import "std:testing"
+#import "wb:base"
+#import "wb:fetch"
+#import "wb:host"
+#import "wb:images"
+#import "wb:testenv/fixture"
+fmt :: #import "std:format"
+time :: #import "std:temporal"
+
+@(test)
+clearing_the_painting_cache_resets_validation :: proc(test: ^testing.T) {
+	app        := test_app(test)
+	app.art.app = app
+	app.art.phase = .Validating
+	defer art_destroy(app)
+
+	art_clear_cache()
+
+	testing.expect_value(test, app.art.phase, Art_Phase.Idle)
+	testing.expect(test, !app.art.validating, "clear does not start validation")
+}
+
+@(test)
+clearing_the_painting_cache_rejects_late_validation_after_restart :: proc(test: ^testing.T) {
+	WORKERS :: 1 // Keep the worker gate and the write in FIFO order.
+	IMAGE_SIDE :: 8 // A small PNG that meets the test's minimum width without scaling.
+	RGBA_CHANNELS :: 4 // One byte for each color channel and one for opacity.
+	FILTER_PREFIX_BYTES :: 1 // Split the signature so the worker must join both pieces before sniffing.
+	RETRY_DELAY_MILLISECONDS :: 60_000 // Keep the offline retry outside the test's wait.
+	CURRENT_ID :: "new-generation"
+
+	app := test_app(test)
+	// Decoder callbacks use the process allocator, as does the running browser.
+	scoped_context := context
+	scoped_context.allocator = base.process_allocator()
+	context        = scoped_context
+	directory     := fmt.temp("{}/wren-painting-cache-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	stray\  _path := fmt.temp("{}/stray.jpg", directory)
+	image\  _path := fmt.temp("{}/{}.jpg", directory, CURRENT_ID)
+	metadata_path := fmt.temp("{}/{}.json", directory, CURRENT_ID)
+	fixture.folder(directory)
+	defer fixture.remove_tree(directory)
+	fixture.run(proc(data: rawptr) {
+			if !base.file_write_atomic((^string)(data)^, transmute([]byte) "orphan") { panic("cannot write the stray painting") }
+		}, &stray_path)
+	host.blocking_init(&app.blocking, &app.loop, WORKERS)
+	defer host.blocking_destroy(&app.blocking)
+	host.file_writer_init(&app.writer, &app.loop, &app.blocking)
+	defer host.file_writer_destroy(&app.writer)
+	defer art_destroy(app)
+	app.art.app  = app
+	app.art.dir  = strings.clone(directory, context.allocator) or_else ""
+	app.art.scan = .Done
+	app.art.cfg = {
+		enabled = true, window = 1, min_width_px = IMAGE_SIDE, short_side_px = IMAGE_SIDE,
+		max_image_bytes = images.LIMITS_DEFAULT.max_encoded_bytes, backoff_base_ms = RETRY_DELAY_MILLISECONDS,
+	}
+	app.page_settings.images.limits = images.LIMITS_DEFAULT
+	app.loader.hold = true
+	art_seen_new_tab(app)
+
+	pixels: [IMAGE_SIDE * IMAGE_SIDE * RGBA_CHANNELS]byte
+	source, encoded := images.encode_rgba(pixels, IMAGE_SIDE, IMAGE_SIDE, .Png, 1, false, context.temp_allocator)
+	if !encoded { testing.expect(test, false, "encode the local painting"); return }
+
+	app.art.ready      = collections.array_make(^Art_Item, 0, context.allocator)
+	app.art.recent     = collections.array_make(string, 0, context.allocator)
+	app.art.candidates = collections.array_make(Art_Candidate, 0, context.allocator)
+	item := memory.new(Art_Item, context.allocator) or_else nil
+	_     = collections.append(&app.art.ready, item)
+	app.art.current = item
+	app.art.retired = memory.new(Art_Item, context.allocator) or_else nil
+	_ = collections.append(&app.art.recent, strings.clone("old-pick", context.allocator) or_else "")
+	_ = collections.append(&app.art.candidates, Art_Candidate {id = strings.clone("old-candidate", context.allocator) or_else ""})
+
+	art_cache_test_deliver(test, app, source)
+	if !app.art.validating { testing.expect(test, false, "submit a real validation job"); return }
+	art_clear_cache()
+	art_clear_cache()
+	testing.expect_value(test, app.art.phase, Art_Phase.Idle)
+	testing.expect(test, app.art.validating && app.art.jobs == 1, "start the sweep without waiting for validation delivery")
+	testing.expect(test, !art_ready(), "hide the detached paintings immediately")
+	testing.expect(test, app.art.retired == nil && app.art.recent.count == 0 && app.art.candidates.count == 0, "detach all inventory")
+	art_stop()
+	art_seen_new_tab(app)
+	app.art.dl = {
+		id        = strings.clone(CURRENT_ID, context.allocator) or_else "",
+		image_url = strings.clone(image_path, context.allocator) or_else "",
+	}
+	if !art_cache_test_wait(app, proc(app: ^App) -> bool { return !app.art.validating && app.art.jobs == 0 && app.art.phase == .Waiting }) {
+		testing.expect(test, false, "deliver the stale result and resume")
+		return
+	}
+	testing.expect(test, !art_ready() && app.art.dl.id == CURRENT_ID, "reject the old image before touching the new candidate")
+	Stray :: struct { path: string, exists: bool }
+	stray := Stray {path = stray_path}
+	fixture.run(proc(data: rawptr) {
+			stray       := (^Stray)(data)
+			stray.exists = os.exists(stray.path)
+		}, &stray)
+	testing.expect(test, !stray.exists, "remove files absent from the inventory")
+
+	art_cache_test_deliver(test, app, source)
+	art_stop()
+	testing.expect(test, app.art.validating, "stop leaves the validation slot occupied")
+	testing.expect_value(test, app.art.phase, Art_Phase.Idle)
+	art_seen_new_tab(app)
+	if !art_cache_test_wait(app, proc(app: ^App) -> bool { return !app.art.validating && app.art.jobs == 0 && app.art.phase == .Waiting }) {
+		testing.expect(test, false, "deliver the stopped generation's result and resume")
+		return
+	}
+	testing.expect(test, !art_ready(), "a stop without a clear invalidates the image too")
+
+	app.art.dl = {
+		id        = strings.clone(CURRENT_ID, context.allocator) or_else "",
+		image_url = strings.clone(image_path, context.allocator) or_else "",
+	}
+	art_cache_test_deliver(test, app, source, FILTER_PREFIX_BYTES)
+	testing.expect(test, art_cache_test_wait(app, proc(app: ^App) -> bool { return art_ready() }), "keep the new generation's painting")
+	testing.expect(test, strings.contains(fixture.read_text(metadata_path), CURRENT_ID), "write the new painting's metadata")
+
+	gate: sync.Sema
+	gate_released := false
+	defer if !gate_released { sync.sema_post(&gate) }
+	app.art.dl = {
+		id        = strings.clone(CURRENT_ID, context.allocator) or_else "",
+		image_url = strings.clone(image_path, context.allocator) or_else "",
+	}
+	svg := fmt.temp(`<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}"><rect width="100%" height="100%"/></svg>`, IMAGE_SIDE, IMAGE_SIDE)
+	art_cache_test_deliver(test, app, transmute([]byte) svg)
+	host.run_blocking(&app.blocking, proc(data: rawptr) {
+			GATE_LIMIT :: 10 * time.Second // Allow the loop wait to fail before the worker guard expires.
+			if !sync.sema_wait_with_timeout((^sync.Sema)(data), GATE_LIMIT) { panic("painting write gate did not open") }
+		}, nil, &gate)
+	if !art_cache_test_wait(app, proc(app: ^App) -> bool { return app.art.phase == .Encoding }) {
+		testing.expect(test, false, "queue a write behind the gate")
+		return
+	}
+	art_clear_cache()
+	testing.expect_value(test, app.art.phase, Art_Phase.Idle)
+	testing.expect(test, !art_ready(), "hide the inventory before the queued write completes")
+	sync.sema_post(&gate)
+	gate_released = true
+	if !art_cache_test_wait(app, proc(app: ^App) -> bool { return app.art.jobs == 0 && app.art.phase == .Waiting }) {
+		testing.expect(test, false, "sweep after the old write")
+		return
+	}
+	testing.expect(test, !art_ready(), "the old write must not refill the inventory")
+	testing.expect_value(test, fixture.read_text(metadata_path), "")
+	testing.expect_value(test, fixture.read_text(image_path), "")
+}
+
+@(test)
+painting_download_rejects_bad_bodies_without_the_shared_decoder :: proc(test: ^testing.T) {
+	WORKERS :: 1 // One validation can be in flight.
+	DOWNLOAD_LIMIT :: 32 // Fits a PNG signature but not the oversized fixture.
+	RETRY_DELAY_MILLISECONDS :: 60_000 // Keep the offline retry outside the test's wait.
+	BAD_SIGNATURE :: "not an image"
+	TRUNCATED_PNG :: "\x89PNG\r\n\x1a\n"
+
+	app := test_app(test)
+	scoped_context := context
+	scoped_context.allocator = base.process_allocator()
+	context      = scoped_context
+	app.art.app  = app
+	app.art.scan = .Done
+	app.art.cfg = {enabled = true, window = 1, max_image_bytes = DOWNLOAD_LIMIT,
+		backoff_base_ms = RETRY_DELAY_MILLISECONDS, backoff_max_ms = RETRY_DELAY_MILLISECONDS}
+	app.page_settings.images.limits = images.LIMITS_DEFAULT
+	app.loader.hold = true
+	defer art_destroy(app)
+
+	// With no pool, admission fails. Keep the allocation until a worker can release it.
+	art_cache_test_deliver(test, app, transmute([]byte) BAD_SIGNATURE)
+	testing.expect(test, app.art.rejected != nil && !app.art.validating, "retain a refused job for worker cleanup")
+	host.blocking_init(&app.blocking, &app.loop, WORKERS)
+	defer {
+		host.blocking_settle(&app.blocking)
+		host.blocking_destroy(&app.blocking)
+	}
+	if !art_cache_test_wait(app, proc(app: ^App) -> bool { return app.art.rejected == nil && app.art.jobs == 0 }) {
+		testing.expect(test, false, "release the refused job")
+		return
+	}
+
+	oversized: [DOWNLOAD_LIMIT + 1]byte
+	art_cache_test_deliver(test, app, oversized)
+	testing.expect(test, !app.art.validating && app.art.fails == 1, "reject an oversized completion before submission")
+	if !art_cache_test_wait(app, proc(app: ^App) -> bool { return app.art.jobs == 0 }) {
+		testing.expect(test, false, "release the oversized body")
+		return
+	}
+
+	art_cache_test_deliver(test, app, transmute([]byte) BAD_SIGNATURE)
+	testing.expect(test, app.art.validating, "submit even an unknown signature to the worker")
+	if !art_cache_test_wait(app, proc(app: ^App) -> bool { return !app.art.validating && app.art.jobs == 0 }) {
+		testing.expect(test, false, "finish rejecting an unknown signature")
+		return
+	}
+	testing.expect_value(test, app.art.fails, 2)
+
+	art_cache_test_deliver(test, app, transmute([]byte) TRUNCATED_PNG)
+	testing.expect(test, art_cache_test_wait(app, proc(app: ^App) -> bool { return !app.art.validating && app.art.jobs == 0 }), "finish rejecting a truncated PNG")
+	testing.expect_value(test, app.art.fails, 0)
+	testing.expect(test, !art_ready() && !images.decoder_running(), "never publish corrupt data or start the shared decoder")
+}
+
+@(private = "file")
+art_cache_test_deliver :: proc(test: ^testing.T, app: ^App, source: []byte, prefix_bytes: int = 0) {
+	SPARE_CAPACITY :: 1 // A borrowed slice would lose the original allocation size.
+	body := fetch.Collected_Body {content = collections.array_make(byte, len(source) + SPARE_CAPACITY, context.allocator)}
+	defer {
+		collections.destroy(&body.content)
+		collections.destroy(&body.tail)
+	}
+	if prefix_bytes > 0 {
+		_ = collections.append_slice(&body.content, source[:prefix_bytes])
+		_ = collections.append_slice(&body.tail, source[prefix_bytes:])
+	} else {
+		_ = collections.append_slice(&body.content, source)
+	}
+	if app.art.wait_timer != base.NIL_HANDLE {
+		host.clear_timer(&app.loop, app.art.wait_timer)
+		app.art.wait_timer = base.NIL_HANDLE
+	}
+	if !testing.expect(test, art_prepare_download(&app.art), "prepare the validation job") do return
+	app.art.task = base.Handle(1) // Synthetic callback handle, with no live fetch.
+	event       := fetch.Event {kind = .Done, data = collections.to_slice(&body.content), body = &body}
+	art_download_event(nil, app.art.task, &event)
+	testing.expect(test, body.content.data == nil && body.tail.data == nil, "transfer both allocations before returning from Done")
+}
+
+@(private = "file")
+art_cache_test_wait :: proc(app: ^App, condition: proc(^App) -> bool) -> bool {
+	COMPLETION_LIMIT :: 5 * time.Second // Fail before the worker gate expires on a busy runner.
+	start := time.monotonic_now()
+
+	for !condition(app) {
+		remaining := COMPLETION_LIMIT - time.monotonic_since(start)
+		if remaining <= 0 do return false
+		_ = host.loop_wait(&app.loop, max(1, int(remaining / time.Millisecond)))
+	}
+
+	return true
+}

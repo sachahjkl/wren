@@ -1,0 +1,30 @@
+#module api
+
+#import "std:encoding/json"
+#import "std:testing"
+
+@(test)
+gpu_idle_exit_requires_all_three_integers :: proc(t: ^testing.T) {
+	cases := []struct { text: string, start, pid, status: int } {
+		{`{"gpuIdleExitStart":3,"gpuIdleExitPid":42,"gpuIdleExitStatus":0}`, 3, 42, 0},
+		{`{"gpuIdleExitStart":3,"gpuIdleExitPid":42,"gpuIdleExitStatus":9}`, 3, 42, 9},
+		{`{"gpuIdleExitStart":3,"gpuIdleExitPid":42}`, 0, 0, GPU_IDLE_EXIT_STATUS_UNAVAILABLE},
+		{`{"gpuIdleExitStart":3,"gpuIdleExitPid":42,"gpuIdleExitStatus":0.5}`, 0, 0, GPU_IDLE_EXIT_STATUS_UNAVAILABLE},
+		{`{"gpuIdleExitStart":3,"gpuIdleExitStatus":0}`, 0, 0, GPU_IDLE_EXIT_STATUS_UNAVAILABLE},
+		{`{"gpuIdleExitPid":42,"gpuIdleExitStatus":0}`, 0, 0, GPU_IDLE_EXIT_STATUS_UNAVAILABLE},
+		{`{"gpuIdleExitStart":0,"gpuIdleExitPid":0,"gpuIdleExitStatus":0}`, 0, 0, GPU_IDLE_EXIT_STATUS_UNAVAILABLE},
+	}
+
+	for row in cases {
+		value, err := json.parse(transmute([]byte) row.text, {}, context.temp_allocator)
+		testing.expect_value(t, err.kind, json.Error_Kind.None)
+		object, ok := value.(json.Object)
+		if !ok {
+			testing.expectf(t, false, "expected a JSON object: {}", row.text)
+			continue
+		}
+		start, pid, status := gpu_idle_exit_from_json(object)
+		testing.expectf(t, start == row.start && pid == row.pid && status == row.status,
+			"for {}: expected ({}, {}, {}), got ({}, {}, {})", row.text, row.start, row.pid, row.status, start, pid, status)
+	}
+}

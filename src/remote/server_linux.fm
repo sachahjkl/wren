@@ -48,7 +48,7 @@ start :: proc(loop: ^host.Loop, name: string, max_message, max_clients: int, han
 	addr, ok := unix_address(path)
 	if !ok { return "the path of the socket is too long" }
 	cpath := (strings.clone_to_cstring(path, context.temp_allocator) or_else nil)
-	if probe := unix_connect(path); probe >= 0 {
+	if probe := connect_local_socket(path); probe >= 0 {
 		linux.close(probe)
 		return "the socket name is taken by another process"
 	}
@@ -94,7 +94,7 @@ unix_address :: proc(path: string) -> (addr: linux.Sock_Addr_Un, ok: bool) {
 }
 
 // A blocking connection to the socket at `path`, or -1.
-unix_connect :: proc(path: string) -> i32 {
+connect_local_socket :: proc(path: string) -> i32 {
 	addr, ok := unix_address(path)
 	if !ok do return -1
 	s, err := linux.socket(.UNIX, .STREAM, {.CLOEXEC}, .HOPOPT)

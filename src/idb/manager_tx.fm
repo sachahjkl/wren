@@ -1,7 +1,7 @@
 #module idb
 
 #import "std:slice"
-#import "std:strings"
+
 #import "std:collections"
 #import "std:memory"
 
@@ -64,8 +64,9 @@ answer_lists :: proc(o: ^Origin) {
 	for wait in collections.to_slice(&o.list_waits) {
 		c := collections.get(&m.clients, wait.client_id) or_continue
 		w: Writer
-		encode_list(&w, o)
-		push_event(c, Event {kind = .List, req = wait.req, data = collections.to_slice(&w.data)})
+		err := Error.Io if o.state == .Load_Failed || o.clear_pending else Error.None
+		if err == .None { encode_list(&w, o) }
+		push_event(c, Event {kind = .List, req = wait.req, .err, data = collections.to_slice(&w.data)})
 	}
 
 	collections.clear(&o.list_waits)
@@ -217,7 +218,11 @@ check_active :: proc(o: ^Origin, ds: ^Db_State) {
 		}
 		return
 	}
-	if req.kind == .Open && !db_resident(o, req.name) do return // an upgrade may touch every store: they are read first
+	if req.kind == .Open {
+		ready, ok := db_resident(o, req.name) // An upgrade can touch every store.
+		if !ok { fail_request(o, ds, req, .Io); return }
+		if !ready do return
+	}
 	req.waiting = false
 	switch req.kind {
 	case .Open: begin_upgrade(o, ds, req)
@@ -286,6 +291,7 @@ finish_delete :: proc(o: ^Origin, ds: ^Db_State, req: ^Request) {
 	tx         := tx_new(m, nil, .Version_Change, nil, false)
 	tx.ds       = ds
 	tx.system   = req
+	req.tx      = tx
 	req.writing = true
 	tx.state    = .Active
 	tx.client   = nil
@@ -347,6 +353,8 @@ tx_conflicts :: proc(a, b: ^Tx) -> bool {
 // Starts, in creation order, the pending transactions that no earlier one holds up.
 @(private)
 schedule :: proc(ds: ^Db_State) {
+	if ds.o.clear_pending do return
+
 	for tx, i in collections.to_slice(&ds.txs) {
 		if tx.state != .Pending do continue
 		blocked := false
@@ -356,7 +364,9 @@ schedule :: proc(ds: ^Db_State) {
 		}
 
 		if blocked do continue
-		if !tx_stores_ready(ds.o, tx) do continue // (a store that is not in memory is being read)
+		ready, ok := tx_stores_ready(ds.o, tx)
+		if !ok { tx_finish(ds.o.m, tx, false, .Io); return }
+		if !ready do continue
 		tx.state = .Active
 		push_event(tx.client, Event {kind = .Tx_Started, tx = tx.id})
 	}
@@ -377,8 +387,11 @@ begin_transaction :: proc(c: ^Client, conn_id: u64, scope: []u32, mode: Tx_Mode,
 	for s in scope { if find_store(db, s) == nil do return 0, false, .Not_Found }
 
 	tx := tx_new(m, conn, mode, scope, strict)
+	id := tx.id
 	schedule(conn.ds)
-	return tx.id, tx.state == .Active, .None
+	started := false
+	if current, found := collections.get(&m.txs, id); found { started = current.state == .Active }
+	return id, started, .None
 }
 
 // Ends a transaction. Committed: its undo is dropped and the script hears Tx_Complete; otherwise its changes are taken
@@ -386,9 +399,10 @@ begin_transaction :: proc(c: ^Client, conn_id: u64, scope: []u32, mode: Tx_Mode,
 @(private)
 tx_finish :: proc(m: ^Manager, tx: ^Tx, committed: bool, err: Error) {
 	if tx.state == .Finished do return
-	tx.state = .Finished
-	ds      := tx.ds
-	o       := ds.o
+	read_release_slot(tx)
+	tx.state, tx.read_pending = .Finished, false
+	ds := tx.ds
+	o  := ds.o
 	if committed {
 		undo_discard(&o.data, &tx.undo)
 		m.stats.commits += 1
@@ -410,6 +424,7 @@ tx_finish :: proc(m: ^Manager, tx: ^Tx, committed: bool, err: Error) {
 	if conn != nil { conn.refs += 1 } // (an upgrade that failed drops the request's: the connection goes)
 	if req := tx.upgrade; req != nil { upgrade_done(o, ds, req, committed) }
 	if req := tx.system; req != nil {
+		req.tx = nil
 		if committed {
 			push_event(req.client, Event {kind = .Delete_Done, req = req.id, v1 = req.old_version})
 		} else {
@@ -422,6 +437,7 @@ tx_finish :: proc(m: ^Manager, tx: ^Tx, committed: bool, err: Error) {
 		conn_unref(conn)
 	}
 	tx_free(tx)
+	if o.failing_store_load do return
 	schedule(ds)
 	db_pump(o, ds)
 	maybe_checkpoint(m, o, false)
@@ -450,7 +466,7 @@ tx_commit :: proc(c: ^Client, id: u64) -> Error {
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	tx, ok := collections.get(&m.txs, id)
 	if !ok || tx.client != c do return .Not_Found
-	if tx.state != .Active do return .Invalid_State
+	if tx.state != .Active || tx.read_pending do return .Invalid_State
 	tx_commit_internal(m, tx)
 	return .None
 }
@@ -463,43 +479,57 @@ tx_commit_internal :: proc(m: ^Manager, tx: ^Tx) {
 		tx_finish(m, tx, true, .None)
 		return
 	}
-	data := collections.array_make(byte, int(tx.redo.data.count + FRAME_HEADER + 1), context.allocator)
-	frame_payload(&data, collections.to_slice(&tx.redo.data))
+	data    := collections.array_make(byte, 0, context.allocator)
 	tx.state = .Committing
-	_        = collections.append(&o.wq, Write_Item {.tx, data = collections.to_slice(&data), strict = tx.strict})
+	if !frame_payload(&data, collections.to_slice(&tx.redo.data)) ||
+	collections.append(&o.wq, Write_Item {.tx, data = collections.to_slice(&data), strict = tx.strict}) != .None {
+		collections.destroy(&data)
+		tx_finish(m, tx, false, .Io)
+		return
+	}
 	request_flush(m, o)
 }
 
 ////////////////////////////////
 // Site data
 
+// The requester can close before the disk operation finishes. Keep its ID rather than its pointer.
+client_clear_bucket :: proc(c: ^Client, key: string) -> (u64, Error) {
+	m := c.m
+	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
+	Clear_Request :: struct { manager: ^Manager, client_id, request_id: u64 }
+	request   := memory.new(Clear_Request, m.allocator) or { return 0, .Io }
+	m.next_id += 1
+	id        := m.next_id
+	request^   = {m, c.id, id}
+	manager_clear_origin(m, key, proc(user: rawptr, ok: bool) {
+			request := (^Clear_Request)(user)
+			m       := request.manager
+			if client, found := collections.get(&m.clients, request.client_id); found {
+				push_event(client, Event { kind = .Bucket_Delete, req = request.request_id, err = .None if ok else .Io })
+			}
+			memory.free(request, m.allocator)
+		}, request)
+	return id, .None
+}
+
 // Removes everything the origin keeps (Clear site data): connections are closed (the scripts hear "close"), what runs
 // is aborted, requests fail, and the journal is emptied.
-manager_clear_origin :: proc(m: ^Manager, key: string) {
+manager_clear_origin :: proc(m: ^Manager, key: string, done: proc(user: rawptr, ok: bool) = nil, user: rawptr = nil) {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	o, loaded := collections.get(&m.origins, key)
 	if !loaded {
-		// not in memory: only its files go
-		if m.dir != "" {
-			stem      := origin_stem(m, key)
-			slash     := strings.last_index_byte(stem, '/')
-			dir, name := stem[:slash], stem[slash + 1:]
-
-			for n in dir_files_with_prefix(dir, name) {
-				rest    := n[len(name):]
-				_, is_j := generation_of(rest, ".widb")
-				_, is_c := generation_of(rest, ".widx")
-				if is_j || is_c || strings.has_suffix(rest, ".tmp") { file_delete((strings.concatenate([]string { dir, SEP, n }, context.temp_allocator) or_else "")) }
-			}
-		}
+		if m.dir == "" { if done != nil { done(user, true) }; return }
+		o = origin_new(m, key)
+	}
+	if done != nil && collections.append(&o.clear_waits, Clear_Wait { done, user }) != .None {
+		done(user, false)
 		return
 	}
-	if o.state == .Loading {
-		// answered when the load finishes: nothing was opened yet, the files go at once and the load's result is dropped
-		o.clear_on_load = true
-		return
-	}
+	if o.clear_pending { request_clear(m, o); return }
+	o.clear_pending = true
+	if o.state == .Loading do return
 
 	for _me0 in o.dbs.entries { if _me0.state != .Occupied do continue; ds := _me0.value;
 		txs := (slice.clone(collections.to_slice(&ds.txs), context.temp_allocator) or_else nil)
@@ -516,8 +546,9 @@ manager_clear_origin :: proc(m: ^Manager, key: string) {
 			conn_try_close(m, conn)
 		}
 
-		if req := ds.active; req != nil && req.tx == nil {
-			fail_request(o, ds, req, .Aborted)
+		if req := ds.active; req != nil {
+			if req.tx == nil { fail_request(o, ds, req, .Aborted) }
+			else { req.tx.stale = true }
 		}
 
 		for req in collections.to_slice(&ds.queue) { push_event(req.client, Event { kind = .Open_Error if req.kind == .Open else .Delete_Error, req = req.id, err = .Aborted }); request_free(req) }
@@ -525,5 +556,5 @@ manager_clear_origin :: proc(m: ^Manager, key: string) {
 		collections.clear(&ds.queue)
 	}
 
-	if m.dir != "" && !o.alien { origin_wipe(m, o) } else { data_destroy(&o.data); data_init(&o.data, m.allocator) }
+	origin_wipe(m, o)
 }

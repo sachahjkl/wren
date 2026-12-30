@@ -1,6 +1,6 @@
-# The direct file writes left in the product, and why each stays: src\tools\test_all\lint_file_writes.odin fails on one not listed here, and on a count above what the file has. "<path> <count>  # why".
+# The direct file writes left in the product, and why each stays: src/tools/test_all/lint_file_writes.fm checks each file's count. "<path> <count>  # why".
 # What counts (FILE_WRITE_CALLS): a whole-file write, a rename, a removal, an os.open for writing. Not counted: src/tools, src/e2e, src/testenv, the judges and generators, the tests.
-# The profile's files go through its writer (src/host/profile_file.odin: profile_write, Profile_File, or file_put in a job of the blocking pool): off the interface thread, atomic, tried again after a failure, flushed at exit.
+# The profile's files go through its writer (src/host/profile_file.fm: profile_write, Profile_File, or file_put in a job of the blocking pool): off the interface thread, atomic, tried again after a failure, flushed at exit.
 src/base/memory.odin 3  # diagnostic: the memory report of the check build, written when the program ends
 src/base/spans.odin 1  # diagnostic: the span trace a developer asks for, written at exit
 src/blocker/page_hooks.odin 1  # diagnostic: WREN_BLOCKER_TRACE, a measuring log a developer asks for
@@ -28,6 +28,7 @@ src/browser/shell_latency.odin 1  # diagnostic: the --prof latency output, writt
 src/extensions/archive.odin 3  # the extensions' folders (the extensions' own change): an archive unpacked atomically by its install job
 src/host/shutdown.odin 1  # the log of the exit's steps, when one is asked for: the exit is the only work left
 src/httpcache/disk.odin 3  # the HTTP cache's own store: entries and index written by its own jobs, with its own recovery
+src/idb/file_unix.fm 2  # the IndexedDB storage worker exclusively creates new journals and temporary journal or checkpoint files, and atomically replaces checked store files
 src/net/record.odin 1  # diagnostic: a recording of the network a developer asks for
 src/page/cache_store.odin 3  # Cache API store: asynchronous write-behind worker writes/removes bodies and atomically replaces index.wcs off the UI thread
 src/page/fs_api.odin 1  # a site's own files (the File System API): the operation the site asked for, with the site's errors
@@ -35,6 +36,7 @@ src/page/fs_store.odin 8  # a site's own files (the File System API): the operat
 src/page/js_profile.odin 1  # diagnostic: the script profiler's output
 src/profile/bookmarks.odin 1  # moves an unreadable bookmarks file aside once at load so a bad file does not block startup
 src/profile/global_history.odin 1  # moves an unreadable history file aside once at load so a bad file does not block startup
+src/remote/api/process_unix.fm 1  # before launch, the process owner opens the caller's redirection path and truncates it only if the open handle is regular
 src/remote/api/session.odin 1  # wren ctl: the throwaway profile folder of a driven Wren, removed by the client process
 src/remote/client/commands.odin 2  # wren ctl (another process, no interface): files the user named on its command line
 src/remote/client/diff.odin 1  # wren ctl (another process, no interface): the picture the user named on its command line

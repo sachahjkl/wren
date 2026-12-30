@@ -64,6 +64,7 @@ Op :: struct {
 	records:   collections.Array(Index_Record), // load (strings: heap, each); save index (strings: slices of `head`)
 	next_serial: u64, // load; save index
 	changed:     bool, // load: the index did not match the directory
+	clear_job:   ^Clear_Job,
 }
 
 Disk :: struct {
@@ -72,9 +73,8 @@ Disk :: struct {
 	id:     u64,
 	dir:    string,
 	failed: bool, // loop thread: startup fell back to memory
-	discard_index: bool, // loop thread: a clear supersedes the pending index
-	mu:   sync.Mutex,
-	cond: sync.Cond,
+	mu:     sync.Mutex,
+	cond:   sync.Cond,
 	// the writer's and the readers' queues, taken from wq[wq_head] and rq[rq_head] on (op_queue_pop)
 	wq, rq: collections.Array(^Op),
 	wq_head, rq_head: int,
@@ -225,6 +225,7 @@ disk_write :: proc(c: ^Cache, e: ^Entry) {
 	e.file_size   = i64(len(op.head) + len(e.body.data))
 	e.disk        = .Writing
 	c.disk_bytes += e.file_size
+	site_entry_update(c, e)
 	push_write(d, op)
 }
 
@@ -234,16 +235,6 @@ disk_delete :: proc(c: ^Cache, serial: u64) {
 	op.kind   = .Delete
 	op.serial = serial
 	push_write(c.disk, op)
-}
-
-@(private)
-disk_clear :: proc(c: ^Cache) {
-	if !c.ready { c.disk.discard_index = true }
-	op     := (memory.new(Op, heap()) or_else nil)
-	op.kind = .Clear
-	push_write(c.disk, op)
-	c.disk_bytes = 0
-	mark_index_dirty(c)
 }
 
 @(private)
@@ -363,11 +354,13 @@ disk_drain :: proc(data: rawptr) {
 					// could not be written: it stays in memory only
 					c.disk_bytes -= e.file_size
 					e.disk, e.serial, e.file_size = .None, 0, 0
+					site_entry_update(c, e)
 				}
 				trim(c)
 			}
 		case .Read: read_done(c, op)
-		case .Delete, .Save_Index, .Clear:
+		case .Clear: clear_done(op.clear_job)
+		case .Delete, .Save_Index:
 		}
 		op_free(op)
 	}
@@ -398,8 +391,7 @@ read_done :: proc(c: ^Cache, op: ^Op) {
 		c.stats.disk_failures += 1
 		remove(c, e)
 	}
-	key := (strings.clone(op.key, context.temp_allocator) or_else "")
-	run_waiters(c, key, ok)
+	run_waiters(c, op.serial, ok)
 	if ok { trim(c) }
 }
 
@@ -408,9 +400,10 @@ index_loaded :: proc(c: ^Cache, op: ^Op) {
 	d       := c.disk
 	d.failed = !op.ok
 	d.next_serial = max(d.next_serial, op.next_serial)
-	if d.failed || d.discard_index {
+	if d.failed {
 		c.ready = true
-		run_waiters(c, "", true)
+		clear_start(c)
+		run_waiters(c, 0, true)
 		return
 	}
 	// most recently used first: appended in that order at the cold end of what was stored meanwhile
@@ -422,7 +415,7 @@ index_loaded :: proc(c: ^Cache, op: ^Op) {
 			op.changed = true
 			continue
 		}
-		e := (memory.new(Entry, context.allocator) or_else nil)
+		e := (memory.new(Entry, heap()) or_else nil)
 		e.key, e.url   = r.key, r.url
 		r.key, r.url   = "", ""
 		e.status       = r.status
@@ -434,14 +427,17 @@ index_loaded :: proc(c: ^Cache, op: ^Op) {
 		e.fresh_until  = r.fresh_until
 		_ = collections.set(&c.entries, e.key, e)
 		url_link(c, e)
+		clear_link(c, e)
 		list_push_back(c, e)
+		site_entry_update(c, e)
 		c.disk_bytes += e.file_size
 	}
 
 	c.ready = true
 	if op.changed { mark_index_dirty(c) }
 	trim(c)
-	run_waiters(c, "", true)
+	clear_start(c)
+	run_waiters(c, 0, true)
 }
 
 ////////////////////////////////
@@ -476,6 +472,8 @@ writer_main :: proc(data: rawptr) {
 			op.ok  = write_file(tmp, {op.head, op.body.data}, false) && replace_file(tmp, final)
 			if !op.ok { delete_file(tmp) }
 			if op.old != 0 { delete_file(entry_path(d, op.old, "wce")) }
+			body_release(op.body)
+			op.body = nil
 		case .Delete:
 			delete_file(entry_path(d, op.serial, "wce"))
 		case .Save_Index:
@@ -484,13 +482,32 @@ writer_main :: proc(data: rawptr) {
 			op.ok  = write_file(tmp, {encode_index(op)}, true) && replace_file(tmp, final)
 			if !op.ok { delete_file(tmp) }
 		case .Clear:
-			for f in list_dir(d.dir) {
-				if is_ours(f.name) { delete_file((strings.concatenate([]string { d.dir, SEP, f.name }, context.temp_allocator) or_else "")) }
-			}
+			disk_clear_batch(d, op.clear_job)
 		case .Read:
 		}
 		memory.free_all(context.temp_allocator)
 		push_done(d, op)
+	}
+}
+
+@(private)
+disk_clear_batch :: proc(d: ^Disk, job: ^Clear_Job) {
+	first := job.retired
+	if job.full_storage != nil { first = job.full_storage.head }
+
+	for entry := first; entry != nil; entry = entry.next {
+		if entry.serial != 0 && !delete_file(entry_path(d, entry.serial, "wce")) { job.disk_failed = true }
+	}
+
+	clear_free_storage(job)
+	if !job.last || job.name != "*" do return
+
+	// Writes queued after admission have newer serials, even if they reached the writer before this job.
+	for item in list_dir(d.dir) {
+		serial, valid := serial_of(item.name, ".wce")
+		if !valid { serial, valid = serial_of(item.name, ".tmp") }
+		if item.name != INDEX_NAME && item.name != INDEX_NAME + ".tmp" && (!valid || serial >= job.disk_cutoff) do continue
+		if !delete_file((strings.concatenate([]string { d.dir, SEP, item.name }, context.temp_allocator) or_else "")) { job.disk_failed = true }
 	}
 }
 
@@ -786,7 +803,7 @@ write_file :: proc(path: string, parts: [][]byte, flush: bool) -> bool { return 
 replace_file :: proc(from, to: string) -> bool { return base.file_replace(from, to, durable = true) }
 
 @(private)
-delete_file :: proc(path: string) { base.file_delete(path) }
+delete_file :: proc(path: string) -> bool { return base.file_delete(path) }
 
 // The whole file (heap).
 @(private)

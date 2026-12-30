@@ -19,15 +19,15 @@ ROPE_APPEND_FLATTEN_DEPTH :: 8 // a left operand this deep is flattened into a g
 SB_WIDEN_SLACK :: 16 // room for further units when a string builder turns 16-bit
 
 JS_String :: struct {
-	using cell: Cell,
-	len:        u32,
-	hash:       u32, // 0 = not computed
-	atom:       Atom, // the atom this string is interned as, or 0
-	is_wide:    bool,
-	is_rope:    bool,
-	owns_buf:   bool, // data was allocated separately (after flattening a rope)
-	depth:      u8, // rope depth
-	data:       rawptr,
+	using #as cell: Cell,
+	len:      u32,
+	hash:     u32, // 0 = not computed
+	atom:     Atom, // the atom this string is interned as, or 0
+	is_wide:  bool,
+	is_rope:  bool,
+	owns_buf: bool, // data was allocated separately (after flattening a rope)
+	depth:    u8, // rope depth
+	data:     rawptr,
 	// A plain string has nothing more: its units follow the header. A rope or a string with an append buffer
 	// has a String_Tail after the header (flag STR_TAIL in `flags`), which most strings do not pay for.
 }

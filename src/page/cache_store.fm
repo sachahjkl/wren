@@ -1074,7 +1074,7 @@ cache_clear_key :: proc(dir, key: string) {
 }
 
 // Includes live caches whose first write has not reached disk.
-cache_keys :: proc(dir: string) -> []string {
+cache_keys :: proc(dir: string, files_listed: ^bool = nil) -> []string {
 	out    := collections.array_make(string, 0, context.temp_allocator)
 	prefix := strings.concatenate([]string {dir, "\x00"}, context.temp_allocator) or_else ""
 	store  := &the_pages.cache_store
@@ -1090,6 +1090,8 @@ cache_keys :: proc(dir: string) -> []string {
 	if dir == "" do return collections.array_to_slice(&out)
 	if dirs, err := os.read_directory((strings.concatenate([]string { dir, "/caches" }, context.temp_allocator) or_else ""), context.temp_allocator); err == .None {
 		for d in dirs { if d.type == .Directory { if k, ok := key_of_file(d.name, ""); ok { _ = collections.array_append(&out, k) } } }
+	} else if err != .Not_Found && files_listed != nil {
+		files_listed^ = false
 	}
 	return collections.array_to_slice(&out)
 }

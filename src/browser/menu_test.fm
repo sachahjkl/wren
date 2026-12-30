@@ -3,7 +3,10 @@
 #import "std:memory"
 #import "std:strings"
 #import "std:testing"
+#import "trame:font"
 #import "trame:platform"
+#import "trame:ui"
+#import "wb:page"
 
 @(test)
 wren_native_menu_offscreen_keeps_fallback :: proc(t: ^testing.T) {
@@ -24,23 +27,120 @@ wren_native_menu_offscreen_keeps_fallback :: proc(t: ^testing.T) {
 }
 
 @(test)
-wren_native_menu_action_survives_temporary_allocation_failure :: proc(t: ^testing.T) {
-	app       := test_app(t)
-	app.active = active_window(app)
-	defer app.active = nil
-	token := strings.clone("test-menu-command", context.allocator) or {
-		testing.fail_now(t, "allocate the command token")
+wren_native_menu_page_commands_use_action_availability :: proc(t: ^testing.T) {
+	app      := test_app(t)
+	save     := command(app, "page.save")
+	source   := command(app, "page.view_source")
+	qr       := command(app, "page.qr_code")
+	commands := [3]^Command {save, source, qr}
+
+	for cmd in commands { testing.expect(t, !command_enabled(app, nil, cmd)) }
+
+	tab := Tab {kind = .Web}
+
+	for cmd in commands { testing.expect(t, !command_enabled(app, &tab, cmd)) }
+
+	tab.url = "https://example.test/"
+	testing.expect(t, !command_enabled(app, &tab, save))
+	testing.expect(t, command_enabled(app, &tab, source) && command_enabled(app, &tab, qr))
+
+	document: page.Page
+	tab.page = &document
+	testing.expect(t, command_enabled(app, &tab, save))
+	tab.url = "view-source:https://example.test/"
+	testing.expect(t, !command_enabled(app, &tab, save) && !command_enabled(app, &tab, source))
+	tab.kind = .History
+
+	for cmd in commands { testing.expect(t, !command_enabled(app, &tab, cmd)) }
+
+	// Match the last byte accepted by the QR widget's version 40-M symbol.
+	BYTE_CAPACITY :: 2331
+	tab.kind = .Web
+	PREFIX :: "https://example.test/"
+	suffix := strings.repeat("a", BYTE_CAPACITY + 1 - len(PREFIX), context.temp_allocator) or {
+		testing.fail_now(t, "allocate the suffix")
 		return
 	}
-	shell_after_build(app, {kind = .Menu_Command, text = token})
-	// Retain the single owned action for the next turn if the temporary allocator is full.
-	ACTION_COUNT :: 1
-	empty_arena := memory.arena_make(nil)
-	push_context (temp_allocator = memory.fixed_arena_allocator(&empty_arena)) {
-		shell_actions_run(app)
+	tab.url = strings.concatenate([]string { PREFIX, suffix }, context.temp_allocator) or {
+		testing.fail_now(t, "allocate the address")
+		return
 	}
-	if !testing.expect_value(t, app.chrome_frames.actions.count, ACTION_COUNT) do return
-	testing.expect_value(t, app.chrome_frames.actions.data[0].text, token)
-	shell_actions_run(app)
-	testing.expect_value(t, app.chrome_frames.actions.count, 0)
+	testing.expect(t, !command_enabled(app, &tab, qr))
+	tab.url = tab.url[:BYTE_CAPACITY]
+	testing.expect(t, command_enabled(app, &tab, qr))
+}
+
+@(test)
+wren_native_menu_qr_stays_with_its_source_window :: proc(t: ^testing.T) {
+	PRIMARY\ _ID :: 1
+	SECONDARY_ID :: PRIMARY_ID + 1
+	SOURCE\ _ADDRESS :: "https://source.example/"
+	OTHER\  _ADDRESS :: "https://other.example/"
+	app := test_app(t)
+	font.init(&app.fonts)
+	defer font.destroy(&app.fonts)
+	theme: ui.Theme
+	ui.apply_palette(&theme, ui.palette_of("Graphite"))
+	defer ui.theme_destroy(&theme)
+	states := (memory.make_slice(ui.State, 2, context.allocator) or_else nil)
+	if !testing.expect(t, states != nil) do return
+	defer memory.free(states, context.allocator)
+
+	for &state in states { ui.init(&state, &app.fonts, &theme) }
+
+	defer for &state in states { ui.destroy(&state) }
+	defer ui.use(nil)
+
+	front      := Browser_Window {id = PRIMARY_ID, ui = &states[0]}
+	source     := Browser_Window {id = SECONDARY_ID, ui = &states[1]}
+	windows    := [&front, &source]
+	app.windows = {data = raw_data(windows[:]), count = len(windows)}
+	defer {
+		app.windows = {}
+		app.active, app.front = nil, nil
+	}
+	views_register(app)
+	defer ui.views_destroy(&app.views)
+	defer qr_window_destroy(app, &source)
+	defer qr_window_destroy(app, &front)
+	first, second := window_view_instance(front.id), window_view_instance(source.id)
+	tab        := Tab {kind = .Web, url = SOURCE_ADDRESS}
+	other      := Tab {kind = .Web, url = OTHER_ADDRESS}
+	tab_slots  := [&tab, &other]
+	source.tabs = {data = raw_data(tab_slots[:]), count = len(tab_slots)}
+	app.active, app.front = &source, &source
+	ui.use(source.ui)
+	qr := command(app, "page.qr_code")
+	if !testing.expect(t, command_run(app, &tab, qr)) do return
+	source.current       += 1
+	app.active, app.front = &front, &front
+	ui.use(front.ui)
+	qr_build(app)
+	testing.expect(t, !ui.view_is_open(&app.views, QR_VIEW, first), "A new front window must not claim the QR request")
+	app.active = &source
+	ui.use(source.ui)
+	qr_build(app)
+	testing.expect(t, ui.view_is_open(&app.views, QR_VIEW, second), "The source can build its QR view in the background")
+	// Match the browser's text size and give the QR modal room for its code, label and buttons.
+	VIEWPORT :: [2]f32 {640, 480}
+	FONT_SIZE :: 15
+	face, loaded := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, loaded) do return
+	params := ui.Build_Params {window_size = VIEWPORT, dpi_scale = 1, base = {font = face, font_size = FONT_SIZE}}
+	ui.build_frame(source.ui, params, app, proc(_: ^App) {})
+	escape       := [platform.Event {kind = .Key_Press, key = .Escape}]
+	params.events = escape[:]
+	ui.build_frame(source.ui, params, app, proc(_: ^App) {})
+	// Trame applies the dismissal after the build that handles Escape.
+	params.events = nil
+	ui.build_frame(source.ui, params, app, proc(_: ^App) {})
+	if !testing.expect(t, !ui.view_is_open(&app.views, QR_VIEW, second), "Escape ends the previous opening") do return
+	if !testing.expect(t, command_run(app, &other, qr)) do return
+	qr_build(app)
+	testing.expect(t, ui.view_is_open(&app.views, QR_VIEW, second), "The previous close must not cancel an explicit reopen")
+	testing.expect_value(t, source.qr.address, OTHER_ADDRESS)
+	if !testing.expect(t, command_run(app, &tab, qr)) do return
+	qr_window_destroy(app, &source)
+	qr_build(app)
+	testing.expect(t, !ui.view_is_open(&app.views, QR_VIEW, second) && source.qr.address == "")
 }

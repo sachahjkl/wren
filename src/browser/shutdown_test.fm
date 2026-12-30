@@ -255,9 +255,9 @@ setup_preserves_borrowed_preferences_during_startup_and_follow :: proc(t: ^testi
 
 @(private = "file")
 Shutdown_Reply :: struct {
-	owner:  int,
-	queued: sync.Sema,
-	ran, discarded, off_owner: bool,
+	owner:     int,
+	discarded: int,
+	ran, off_owner: bool,
 }
 
 @(test)
@@ -295,27 +295,34 @@ browser_shutdown_discards_window_replies_on_worker :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, app.view_windows.count, 1) do return
 	view := &app.view_windows.data[0].state
 
-	if !testing.expect(t, ui.chores() != nil) do return
+	chores := ui.chores()
+	if !testing.expect(t, chores != nil) do return
+	// Window setup can post its own replies. Wait before counting fixture posts.
+	if !testing.expect(t, tasks.wait_rest(chores, INSTANCE_TEST_WAIT)) do return
 	states := [3]^ui.State {primary.ui, additional.ui, view}
+	posted: [len(states)]u64
 
 	for state, index in states {
 		reply      := &replies[index]
 		reply.owner = sync.current_thread_id()
-		ui.set_post_wake(state, proc(data: rawptr) {
-				sync.sema_post(&(^Shutdown_Reply)(data).queued)
-			}, reply)
+		// An earlier post can use the only wake without draining the queue.
+		if !testing.expect(t, ui.post_state(state, proc(_: rawptr, _: u64) {})) do return
+		posted[index] = ui.post_stats(state).posted
 		if !testing.expect(t, ui.task(state, proc(_: rawptr) {}, proc(data: rawptr, _: u64) {
 					(^Shutdown_Reply)(data).ran = true
 				}, reply, proc(data: rawptr) {
 					reply := (^Shutdown_Reply)(data)
-					reply.discarded = true
-					reply.off_owner = sync.current_thread_id() != reply.owner
+					reply.discarded += 1
+					reply.off_owner  = sync.current_thread_id() != reply.owner
 				})) do return
 	}
 
-	// All posts must be in their queues before the owner tears the States down.
-	for &reply in replies {
-		if !testing.expect(t, sync.sema_wait_with_timeout(&reply.queued, INSTANCE_TEST_WAIT)) do return
+	// A coalesced wake does not attest that a specific reply was published.
+	if !testing.expect(t, tasks.wait_rest(chores, INSTANCE_TEST_WAIT)) do return
+
+	for state, index in states {
+		if !testing.expect_value(t, ui.post_stats(state).posted, posted[index] + 1) do return
+		if !testing.expect(t, ui.posts_pending(state) && replies[index].discarded == 0) do return
 	}
 
 	app_free(app)
@@ -323,7 +330,8 @@ browser_shutdown_discards_window_replies_on_worker :: proc(t: ^testing.T) {
 
 	for reply in replies {
 		testing.expect(t, !reply.ran)
-		testing.expect(t, reply.discarded && reply.off_owner)
+		testing.expect_value(t, reply.discarded, 1)
+		testing.expect(t, reply.off_owner)
 	}
 
 	Saved_View :: struct {

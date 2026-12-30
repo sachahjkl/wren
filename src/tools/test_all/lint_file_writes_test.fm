@@ -1,0 +1,62 @@
+#module test_all
+
+#import "std:testing"
+
+@(test)
+direct_file_writes_use_calls_and_their_own_flags :: proc(t: ^testing.T) {
+	source := `#module fixture
+demo :: proc() {
+	// os.remove(path)
+	/* os.rename(source, path) */
+	_ = "os.remove_all(path)"
+	_ = #load("fixture")
+	_ = os.open(path); _ = os.open(path, {.Write})
+	_ = os.open(path, perm = access.Write)
+	_ = os.open(choose_path(prefix, name), {.Read, .Close_On_Exec})
+	_ = os.open(path, os.File_Flags {.Read} | os.File_Flags {.Non_Blocking})
+	_ = os.open(path, read_only ? {.Read} : {.Read, .Close_On_Exec})
+	_ = os.open(path, read_only ? {.Read} : {.Append})
+	_ = os.open(
+		perm = access.Read,
+		path = path,
+		flags = {.Create},
+	)
+	flags := os.File_Flags {.Read}
+	if writable { flags += {.Write} }
+	_ = os.open(path, flags)
+	_ = filesystem.os.remove(path)
+	_ = other_os.remove(path)
+	_ = os.write_entire\  _file (
+		path, bytes,
+	)
+	#if false { _ = base.file_replace(source, path) }
+}
+`
+	parse_buffer: []u8
+	count, parse_error := count_file_writes(source, &parse_buffer)
+	testing.expect_value(t, parse_error, "")
+	testing.expect_value(t, count, 6)
+}
+
+@(test)
+direct_file_writes_ignore_multiline_source_samples :: proc(t: ^testing.T) {
+	source := "#module fixture\nsample :: `\nos.remove(path)\nos.open(path, {.Write})\n`\n"
+	parse_buffer: []u8
+	count, parse_error := count_file_writes(source, &parse_buffer)
+	testing.expect_value(t, parse_error, "")
+	testing.expect_value(t, count, 0)
+	_, parse_error = count_file_writes("#module fixture\nbad := os.open(path,", &parse_buffer)
+	testing.expect(t, parse_error != "")
+}
+
+@(test)
+direct_file_writes_require_parse_only_for_candidate_calls :: proc(t: ^testing.T) {
+	// This compiler directive is not part of the library parser's grammar.
+	Prefix :: "#module fixture\nfast :: proc() #no_type_assert {"
+	parse_buffer: []u8
+	count, parse_error := count_file_writes(Prefix + " // os.remove(path)\n}", &parse_buffer)
+	testing.expect_value(t, count, 0)
+	testing.expect_value(t, parse_error, "")
+	_, parse_error = count_file_writes(Prefix + ` _ = os.re\  move(path) }`, &parse_buffer)
+	testing.expect(t, parse_error != "")
+}

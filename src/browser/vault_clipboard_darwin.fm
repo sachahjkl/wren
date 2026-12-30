@@ -1,0 +1,135 @@
+#module browser
+
+#import "std:collections"
+time :: #import "std:temporal"
+#import "trame:platform"
+#import "wb:base"
+#import "wb:host"
+#import "wb:vault"
+
+Vault_Clipboard_State :: struct {
+	requested, change: u64,
+	clear_at:  i64,
+	window:    int,
+	offscreen: bool,
+}
+
+Vault_Clipboard_Copy :: struct {
+	sequence: u64,
+	what:     vault.Copy_What,
+	seconds_left, clear_seconds: int,
+}
+
+// Retry a refused native admission briefly; do not keep a timer alive after its clipboard loses all windows.
+@(private = "file") VAULT_CLEAR_RETRY_LIMIT :: 6 * time.Second
+
+vault_clip_write :: proc(app: ^App, window: ^Browser_Window, what: vault.Copy_What, text: string, seconds_left: int) {
+	if app.shutting_down do return
+	clipboard := &app.vault.clipboard
+	clipboard.requested += 1
+	job := clipboard_reserve(app, window, {operation = .Vault_Copy})
+	if job == nil do return
+	job.vault_copy = {
+		sequence = clipboard.requested, .what, .seconds_left, clear_seconds = app.vault.v.settings.clear_seconds,
+	}
+	job.payload.wipe_text = true
+	_ = clipboard_write_borrowed(app, job, text)
+}
+
+@(private = "file")
+vault_clip_submit_allowed :: proc(app: ^App, copy: Vault_Clipboard_Copy) -> bool {
+	return vault_usable(app) && copy.sequence == app.vault.clipboard.requested
+}
+
+vault_clip_copy_ready :: proc(app: ^App, job: ^Clipboard_Work) -> bool {
+	return host.now_ns(&app.loop) < job.deadline && vault_clip_submit_allowed(app, job.vault_copy)
+}
+
+@(private = "file")
+vault_clip_published :: proc(app: ^App, window: ^Browser_Window, copy: Vault_Clipboard_Copy, change: u64) {
+	// A newer request cannot revoke an admitted write. Only a successful publication replaces its timer.
+	vault_clip_cancel_clear(app)
+	if copy.clear_seconds <= 0 || change == 0 do return
+	clipboard := &app.vault.clipboard
+	delay     := i64(copy.clear_seconds) * i64(time.Second)
+	clipboard.change, clipboard.window, clipboard.offscreen = change, window.id, platform.is_offscreen(window.win)
+	clipboard.clear_at   = host.now_ns(&app.loop) + delay
+	app.vault.clip_timer = host.set_timer(&app.loop, f64(delay) / f64(time.Millisecond), 0, vault_clip_clear_due, app)
+}
+
+// Publication survives a discarded batch. Keep the announcement in input order.
+vault_clip_collect :: proc(app: ^App, window: ^Browser_Window, job: ^Clipboard_Work, reply: platform.Clipboard_Reply) {
+	if job.target.operation == .Vault_Copy && reply.ok {
+		vault_clip_published(app, window, job.vault_copy, reply.change_count)
+		if reply.change_count == 0 { job.vault_copy.clear_seconds = 0 }
+	} else if job.target.operation == .Vault_Clear && job.clear_change == app.vault.clipboard.change {
+		vault_clip_cancel_clear(app)
+	}
+}
+
+vault_clip_deliver :: proc(app: ^App, window: ^Browser_Window, job: ^Clipboard_Work) {
+	copy := job.vault_copy
+	if job.ok && clipboard_window_open(window) && active_window(app) == window && vault_clip_submit_allowed(app, copy) {
+		vault_clip_announce(app, copy.what, copy.seconds_left, copy.clear_seconds)
+	}
+}
+
+vault_clip_cancel_clear :: proc(app: ^App) {
+	shell := &app.vault
+	if shell.clip_timer != base.NIL_HANDLE { _ = host.clear_timer(&app.loop, shell.clip_timer) }
+	shell.clip_timer = base.NIL_HANDLE
+	shell.clipboard.change, shell.clipboard.clear_at, shell.clipboard.window = 0, 0, 0
+}
+
+vault_clip_clear_pending :: proc(app: ^App) -> bool {
+	return app.vault.clipboard.change != 0 && app.vault.clip_timer == base.NIL_HANDLE
+}
+
+@(private = "file")
+vault_clip_clear_due :: proc(data: rawptr) {
+	app := (^App)(data)
+	app.vault.clip_timer = base.NIL_HANDLE
+	vault_clip_queue_clear(app, host.now_ns(&app.loop))
+	clipboard_advance(app)
+}
+
+vault_clip_queue_clear :: proc(app: ^App, now: i64) {
+	workers   := &app.clipboard_workers
+	clipboard := &app.vault.clipboard
+	change    := clipboard.change
+	if app.shutting_down || workers.stopping || !vault_clip_clear_pending(app) || now < clipboard.clear_at do return
+
+	for &job in workers.jobs {
+		if job.phase != .Free && job.target.operation == .Vault_Clear && job.clear_change == change do return
+	}
+
+	window := vault_clip_clear_window(app)
+	if window == nil || now - clipboard.clear_at >= i64(VAULT_CLEAR_RETRY_LIMIT) {
+		vault_clip_cancel_clear(app)
+		return
+	}
+	clipboard_watch(app)
+	job := clipboard_reserve(app, window, {operation = .Vault_Clear}, needs_worker = false)
+	if job == nil do return
+	job.clear_change = change
+	clipboard_enqueue(app, job, .Ready)
+}
+
+vault_clip_submit_clear :: proc(app: ^App, window: ^Browser_Window, job: ^Clipboard_Work) -> u64 {
+	clipboard := &app.vault.clipboard
+	if job.clear_change != clipboard.change || host.now_ns(&app.loop) - clipboard.clear_at >= i64(VAULT_CLEAR_RETRY_LIMIT) do return 0
+	return platform.clipboard_clear_if_unchanged(window.win, job.clear_change)
+}
+
+@(private = "file")
+vault_clip_clear_window :: proc(app: ^App) -> ^Browser_Window {
+	clipboard := &app.vault.clipboard
+	original  := window_by_id(app, clipboard.window)
+	if clipboard_window_open(original) && platform.is_offscreen(original.win) == clipboard.offscreen do return original
+
+	for window in collections.to_slice(&app.windows) {
+		if clipboard_window_open(window) && platform.is_offscreen(window.win) == clipboard.offscreen do return window
+	}
+
+	return nil
+}

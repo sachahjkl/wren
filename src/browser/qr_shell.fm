@@ -12,41 +12,63 @@ i18n :: #import "trame:i18n"
 
 QR_SIDE_EM :: 16 // the code's side
 
-// Shows the dialog for `url` (copied).
-qr_open :: proc(app: ^App, url: string) {
-	memory.free(app.qr_url, context.allocator)
-	app.qr_url = (strings.clone(url, context.allocator) or_else "")
-	request_frames(app, 2)
+QR_Dialog :: struct {
+	app:     ^App,
+	window:  int,
+	address: string,
+	pending: bool,
 }
 
-// Each frame of each window: the dialog closed forgets its address; it is open while there is one (a new address
-// opens it again).
+qr_open :: proc(app: ^App, url: string) {
+	w := active_window(app)
+	if w.id == 0 do return
+	address := strings.clone(url, context.allocator) or { return }
+	memory.free(w.qr.address, context.allocator)
+	w.qr = {.app, window = w.id, .address, pending = true}
+	window_invalidate(w, .Chrome)
+}
+
+qr_window_destroy :: proc(app: ^App, w: ^Browser_Window) {
+	if w.qr.address == "" do return
+	ui.view_close(&app.views, QR_VIEW, window_view_instance(w.id))
+	memory.free(w.qr.address, context.allocator)
+	w.qr = {}
+}
+
 qr_build :: proc(app: ^App) {
-	if _, _, ok := window_view_ended(app, &app.qr_view, QR_VIEW); ok {
-		memory.free(app.qr_url, context.allocator)
-		app.qr_url = ""
-		request_frames(app, 2)
+	w := active_window(app)
+	if w.qr.address == "" do return
+	instance := window_view_instance(w.id)
+	if w.qr.pending {
+		// An answer belongs to the old opening, even when the new address uses the same storage.
+		ui.view_close(&app.views, QR_VIEW, instance)
+		ui.view_open(&app.views, QR_VIEW, &w.qr, instance, w.ui)
+		w.qr.pending = false
+	} else if _, ended := ui.view_ended(&app.views, QR_VIEW, instance); ended {
+		memory.free(w.qr.address, context.allocator)
+		w.qr = {}
+		window_invalidate(w, .Chrome)
 	}
-	key: u64 = app.qr_url != "" ?u64(uintptr(raw_data(app.qr_url))): 0
-	window_view_follow(app, &app.qr_view, QR_VIEW, app, key)
 }
 
 // The code, its address and its buttons (views.odin).
-qr_view :: proc(v: ^ui.View, app: ^App) {
+qr_view :: proc(v: ^ui.View, dialog: ^QR_Dialog) {
 	em := ui.font_size()
 	// everything centred across the dialog: the code, its words, its buttons
 	ui.next({width = ui.fill(), height = ui.children_sum()})
 	if ui.column(.Center, {}, "###page_qr_col") {
 		ui.spacer(ui.px(em * 0.8))
-		ui.qr_code("###page_qr_code", app.qr_url, em * QR_SIDE_EM)
+		ui.qr_code("###page_qr_code", dialog.address, em * QR_SIDE_EM)
 		ui.space(ui.LINE_GAP)
 		ui.push_tags("weak")
-		ui.label(app.qr_url)
+		ui.label(dialog.address)
 		ui.pop_tags()
 		ui.space(ui.ITEM_GAP)
 		ui.next({width = ui.children_sum(), height = ui.children_sum()})
 		if ui.row(.Center, {}, "###page_qr_buttons") {
-			if ui.button("qr_copy", i18n.tr("Copy the address"), lucide.COPY, { intent = .Primary, width = ui.px(em * 10) }).clicked { clip_set(app.qr_url); announce(app, .Info, "Address copied") }
+			if ui.button("qr_copy", i18n.tr("Copy the address"), lucide.COPY, { intent = .Primary, width = ui.px(em * 10) }).clicked {
+				clipboard_copy_address(dialog.app, window_by_id(dialog.app, dialog.window), dialog.address)
+			}
 			ui.space(ui.CONTROL_GAP)
 			if ui.button("qr_close", i18n.tr("Close"), lucide.X, { width = ui.px(em * 6) }).clicked { ui.view_end(v, 0) }
 		}

@@ -9,8 +9,6 @@ package idb
 
 import "../wj"
 
-@(private = "file") INDEX_FILL_BATCH :: 256   // the records asked of the browser at a time when an index is filled
-
 // the kinds of exec closures (magic of the native function)
 EX_CREATE_STORE :: 1
 EX_DELETE_STORE :: 2
@@ -100,7 +98,7 @@ process_next :: proc "contextless" (ctx: ^wj.Context, T: wj.JSValue) {
 
 // runNext(T): run the next queue entry, fire its event, advance the state machine
 run_next :: proc "contextless" (ctx: ^wj.Context, T: wj.JSValue) {
-	if pbool(ctx, T, "dead") { return }
+	if pbool(ctx, T, "dead") || read_waiting(ctx, T) { return }
 	queue := pget(ctx, T, "queue")
 	n: i64
 	wj.JS_GetLength(ctx, queue, &n)
@@ -110,55 +108,65 @@ run_next :: proc "contextless" (ctx: ^wj.Context, T: wj.JSValue) {
 	R := wj.JS_GetPropertyStr(ctx, q, "R")
 	exec := wj.JS_GetPropertyStr(ctx, q, "exec")
 	defer { wj.JS_FreeValue(ctx, exec); wj.JS_FreeValue(ctx, R); wj.JS_FreeValue(ctx, q) }
-	if wj.is_null(R) {   // an internal operation: no request, no event
-		r := wj.JS_Call(ctx, exec, T, 0, nil)
-		if wj.is_exception(r) {
-			e := wj.JS_GetException(ctx)
-			if code, failed := is_failure(ctx, e); failed {
-				msg := wj.JS_GetPropertyStr(ctx, e, "message")
-				ms := wj.is_undefined(msg) ? nil : wj.to_cstring(ctx, msg)
-				fv := fail_value(ctx, code, ms)
-				if ms != nil { wj.free_cstring(ctx, ms) }
-				wj.JS_FreeValue(ctx, msg)
-				wj.JS_FreeValue(ctx, e)
-				abort_transaction(ctx, T, fv, code, true)
-				wj.JS_FreeValue(ctx, fv)
-				return
-			}
-			// not a Failure: report it (the browser's event loop handles it)
-			host_report(ctx, e)
+	// Own the request before the operation can be accepted or can call back into JavaScript.
+	if wj.JS_SetPropertyStr(ctx, T, "currentRequest", wj.JS_DupValue(ctx, R)) < 0 {
+		finish_entry(ctx, T, R, wj.EXCEPTION)
+		return
+	}
+	value := wj.JS_Call(ctx, exec, T, 0, nil)
+	if read_waiting(ctx, T) {
+		wj.JS_FreeValue(ctx, value)
+		return
+	}
+	pset(ctx, T, "currentRequest", wj.UNDEFINED)
+	finish_entry(ctx, T, R, value)
+}
+
+// Takes the result of the queue entry. A read calls this only after its last chunk.
+finish_entry :: proc "contextless" (ctx: ^wj.Context, T, R, result: wj.JSValue, error: i32 = 0) {
+	value := result
+	defer wj.JS_FreeValue(ctx, value)
+	if pbool(ctx, T, "dead") {
+		if wj.is_exception(value) { wj.JS_FreeValue(ctx, wj.JS_GetException(ctx)) }
+		return
+	}
+	err_code := error
+	err_msg := wj.UNDEFINED   // the Failure's message (a string) or undefined
+	defer wj.JS_FreeValue(ctx, err_msg)
+	if wj.is_exception(value) {
+		e := wj.JS_GetException(ctx)
+		if code, failed := is_failure(ctx, e); failed {
+			err_code = code
+			err_msg = wj.JS_GetPropertyStr(ctx, e, "message")
+			wj.JS_FreeValue(ctx, e)
 		} else {
-			wj.JS_FreeValue(ctx, r)
+			host_report(ctx, e)
+			err_code = E_UNKNOWN
+		}
+		value = wj.UNDEFINED
+	}
+	if pbool(ctx, T, "dead") { return }
+	if wj.is_null(R) {
+		if err_code != 0 {
+			ms := wj.is_undefined(err_msg) ? nil : wj.to_cstring(ctx, err_msg)
+			err := fail_value(ctx, err_code, ms)
+			if ms != nil { wj.free_cstring(ctx, ms) }
+			abort_transaction(ctx, T, err, err_code, true)
+			wj.JS_FreeValue(ctx, err)
+			return
 		}
 		pset(ctx, T, "busy", wj.FALSE)
 		if queue_length(ctx, T) > 0 { process_next(ctx, T) } else { maybe_commit(ctx, T) }
 		return
 	}
-	ok := true
-	err_code: i32
-	err_msg := wj.UNDEFINED   // the Failure's message (a string) or undefined
-	defer wj.JS_FreeValue(ctx, err_msg)
-	value := wj.JS_Call(ctx, exec, T, 0, nil)
-	if wj.is_exception(value) {
-		e := wj.JS_GetException(ctx)
-		if code, failed := is_failure(ctx, e); failed {
-			ok = false
-			err_code = code
-			err_msg = wj.JS_GetPropertyStr(ctx, e, "message")
-			wj.JS_FreeValue(ctx, e)
-		} else {
-			host_report(ctx, e)   // unexpected: report and treat as no value
-		}
-		value = wj.UNDEFINED
-	}
-	defer wj.JS_FreeValue(ctx, value)
+	if wj.is_undefined(R) { return }
 	pstr(ctx, R, "readyState", "done")
 	if !pstr_eq(ctx, T, "state", "committing") { pstr(ctx, T, "state", "active") }
 	set_add(ctx, M.activeSet, T)
 	arm_cleanup(ctx)
 	Rw := wj.JS_GetPropertyStr(ctx, R, "wrapper")
 	defer wj.JS_FreeValue(ctx, Rw)
-	if ok {
+	if err_code == 0 {
 		pset(ctx, R, "result", wj.JS_DupValue(ctx, value))
 		pset(ctx, R, "error", wj.NULL)
 		outcome := dispatch(ctx, Rw, plain_event(ctx, "success", false, false))
@@ -432,13 +440,17 @@ factory_databases :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32
 	rp, ok := reply_bytes(ctx, rep)
 	if !ok { return wj.web_promise_reject_pending(ctx) }
 	if len(rp) > 0 && rp[0] != 0 { return wj.web_promise_rejected(ctx, fail_value(ctx, i32(rp[0]), nil)) }
+	return storage_request(ctx, reply_id(rp))
+}
+
+storage_request :: proc "contextless" (ctx: ^wj.Context, id: u64) -> wj.JSValue {
 	funcs: [2]wj.JSValue
 	promise := wj.web_promise_new(ctx, &funcs[0])
 	entry := wj.JS_NewObject(ctx)
 	wj.JS_SetPropertyStr(ctx, entry, "resolve", funcs[0])
 	wj.JS_SetPropertyStr(ctx, entry, "reject", funcs[1])
-	idv := wj.new_int64(ctx, i64(reply_id(rp)))
-	map_set(ctx, M.listReqs, idv, entry)
+	idv := wj.new_int64(ctx, i64(id))
+	map_set(ctx, M.storageReqs, idv, entry)
 	wj.JS_FreeValue(ctx, idv)
 	wj.JS_FreeValue(ctx, entry)
 	return promise
@@ -464,11 +476,9 @@ factory_cmp :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv
 // ---- the exec closures: the native request helpers of web_idb_native.odin (host.execGet...) ----
 
 // host.execX(args...) with `this` = the host object; the numbers are made here and freed after.
-@(private = "file")
 h_exec :: proc "contextless" (ctx: ^wj.Context, fn: wj.JSValue, args: []wj.JSValue) -> wj.JSValue {
 	return wj.JS_Call(ctx, fn, M.host, i32(len(args)), raw_data(args))
 }
-@(private = "file")
 num :: #force_inline proc "contextless" (ctx: ^wj.Context, v: u64) -> wj.JSValue { return wj.new_int64(ctx, i64(v)) }
 
 // EXEC a frame built by `w` and read the reply through expectOk; the reader borrows the reply, kept alive in `keep`
@@ -547,7 +557,6 @@ index_key_list :: proc "contextless" (ctx: ^wj.Context, meta: wj.JSValue, snap: 
 }
 
 // The id of a metadata object (0 for null).
-@(private = "file")
 meta_id :: proc "contextless" (ctx: ^wj.Context, meta: wj.JSValue) -> u64 { return wj.is_null(meta) ? 0 : u64(pint(ctx, meta, "id")) }
 
 // A name (a JS string) into a frame.
@@ -564,7 +573,6 @@ wr_path :: proc "contextless" (ctx: ^wj.Context, w: ^Wr, kp: wj.JSValue) {
 }
 
 // An internal operation's frame sent: undefined, or EXCEPTION with the Failure thrown.
-@(private = "file")
 exec_simple :: proc "contextless" (ctx: ^wj.Context, w: ^Wr) -> wj.JSValue {
 	r: Rd
 	keep: wj.JSValue
@@ -574,8 +582,8 @@ exec_simple :: proc "contextless" (ctx: ^wj.Context, w: ^Wr) -> wj.JSValue {
 }
 
 // The exec bodies. Captured data by kind (T is always data[0]):
-//   EX_GET:      [T, storeMeta, indexMeta|null, rangeBytes, keyOnly]            -> execGet
-//   EX_GET_ALL:  [T, storeMeta, indexMeta|null, rangeBytes, mode, flags, limit] -> execGetAll (+records for mode 3)
+//   EX_GET:      [T, storeMeta, indexMeta|null, rangeBytes, keyOnly]
+//   EX_GET_ALL:  [T, storeMeta, indexMeta|null, rangeBytes, mode, flags, limit]
 //   EX_COUNT:    [T, storeMeta, indexMeta|null, rangeBytes]                      -> execCount
 //   EX_PUT:      [T, storeMeta, flags, keyBytes|null, valueBytes, kp|null, generate, snapshot|null]
 //   EX_DELETE:   [T, storeMeta, rangeBytes]                                      -> execDelete
@@ -592,33 +600,9 @@ exec_closure :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, arg
 	txid := u64(pint(ctx, T, "id"))
 	switch magic {
 	case EX_GET:
-		a := [5]wj.JSValue{ num(ctx, txid), num(ctx, meta_id(ctx, data[1])), num(ctx, meta_id(ctx, data[2])), data[3], wj.new_bool(wj.JS_ToBool(ctx, data[4]) != 0) }
-		return h_exec(ctx, M.h_execGet, a[:])
+		return read_get(ctx, T, data[1], data[2], data[3], wj.JS_ToBool(ctx, data[4]) != 0)
 	case EX_GET_ALL:
-		mode, flags: i32
-		wj.JS_ToInt32(ctx, &mode, data[4])
-		wj.JS_ToInt32(ctx, &flags, data[5])
-		l: i64
-		wj.JS_ToInt64(ctx, &l, data[6])
-		a := [7]wj.JSValue{ num(ctx, txid), num(ctx, meta_id(ctx, data[1])), num(ctx, meta_id(ctx, data[2])), data[3], wj.new_int32(mode), wj.new_int32(flags), num(ctx, u64(u32(l))) }
-		out := h_exec(ctx, M.h_execGetAll, a[:])
-		if wj.is_exception(out) || mode != 3 { return out }
-		records := wj.JS_NewArray(ctx)
-		n: i64
-		wj.JS_GetLength(ctx, out, &n)
-		k: u32
-		for i: i64 = 0; i + 2 < n; i += 3 {
-			key := wj.JS_GetPropertyInt64(ctx, out, i)
-			pk := wj.JS_GetPropertyInt64(ctx, out, i + 1)
-			value := wj.JS_GetPropertyInt64(ctx, out, i + 2)
-			wj.JS_SetPropertyUint32(ctx, records, k, make_record(ctx, key, pk, value))
-			k += 1
-			wj.JS_FreeValue(ctx, key)
-			wj.JS_FreeValue(ctx, pk)
-			wj.JS_FreeValue(ctx, value)
-		}
-		wj.JS_FreeValue(ctx, out)
-		return records
+		return read_list(ctx, T, data)
 	case EX_COUNT:
 		a := [4]wj.JSValue{ num(ctx, txid), num(ctx, meta_id(ctx, data[1])), num(ctx, meta_id(ctx, data[2])), data[3] }
 		return h_exec(ctx, M.h_execCount, a[:])
@@ -681,15 +665,7 @@ exec_closure :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, arg
 		if !exec_frame(ctx, &w, &r, &keep) { return wj.EXCEPTION }
 		pset(ctx, meta, "id", wj.new_int64(ctx, i64(rd_uv(&r))))
 		wj.JS_FreeValue(ctx, keep)
-		populate_index(ctx, T, s_meta, meta)
-		if wj.JS_HasException(ctx) { return wj.EXCEPTION }
-		pset(ctx, meta, "ready", wj.TRUE)
-		host_ix := wj.JS_GetPropertyStr(ctx, s_meta, "hostIndexes")
-		hn: i64
-		wj.JS_GetLength(ctx, host_ix, &hn)
-		wj.JS_SetPropertyInt64(ctx, host_ix, hn, wj.JS_DupValue(ctx, meta))
-		wj.JS_FreeValue(ctx, host_ix)
-		return wj.UNDEFINED
+		return read_index(ctx, T, s_meta, meta)
 	case EX_DELETE_INDEX:
 		s_meta, meta := data[1], data[2]
 		if !pbool(ctx, meta, "ready") { return wj.UNDEFINED }
@@ -838,6 +814,8 @@ new_transaction :: proc "contextless" (ctx: ^wj.Context, conn: wj.JSValue, id: u
 	wj.JS_SetPropertyStr(ctx, T, "started", wj.FALSE)
 	wj.JS_SetPropertyStr(ctx, T, "queue", wj.JS_NewArray(ctx))
 	wj.JS_SetPropertyStr(ctx, T, "busy", wj.FALSE)
+	set_own(ctx, T, "read", wj.UNDEFINED)
+	set_own(ctx, T, "currentRequest", wj.UNDEFINED)
 	wj.JS_SetPropertyStr(ctx, T, "error", wj.NULL)
 	wj.JS_SetPropertyStr(ctx, T, "wrapper", wj.JS_DupValue(ctx, w))
 	wj.JS_SetPropertyStr(ctx, T, "stores", map_new(ctx))
@@ -1014,6 +992,7 @@ forget_tx :: proc "contextless" (ctx: ^wj.Context, T: wj.JSValue) {
 
 // a posted "abort a pending request" (fails R with AbortError and fires error)
 task_run_abort_req :: proc "contextless" (ctx: ^wj.Context, R: wj.JSValue) {
+	if pstr_eq(ctx, R, "readyState", "done") { return }
 	pstr(ctx, R, "readyState", "done")
 	pset(ctx, R, "result", wj.UNDEFINED)
 	pset(ctx, R, "error", dom_ex(ctx, "AbortError", "The transaction was aborted."))
@@ -1043,6 +1022,11 @@ abort_transaction :: proc "contextless" (ctx: ^wj.Context, T: wj.JSValue, error:
 	pstr(ctx, T, "state", "finished")
 	pset(ctx, T, "error", wj.JS_DupValue(ctx, error))
 	set_delete(ctx, M.activeSet, T)
+	current := pget(ctx, T, "currentRequest")
+	pset(ctx, T, "currentRequest", wj.UNDEFINED)
+	pset(ctx, T, "read", wj.UNDEFINED)
+	if !wj.is_undefined(current) && !wj.is_null(current) { post_closure(ctx, TASK_ABORT_REQ, current) }
+	wj.JS_FreeValue(ctx, current)
 	// pending = T.queue.splice(0)
 	queue := pget(ctx, T, "queue")
 	zero := wj.new_int32(0)
@@ -1344,76 +1328,6 @@ do_put :: proc "contextless" (ctx: ^wj.Context, S: wj.JSValue, value: wj.JSValue
 	wj.JS_FreeValue(ctx, snapshot)
 	wj.JS_FreeValue(ctx, reqs)
 	return Rw
-}
-
-// populateIndex(T, S_meta, ix): fill a new index from the store's records (a Failure thrown on an error)
-populate_index :: proc "contextless" (ctx: ^wj.Context, T: wj.JSValue, s_meta: wj.JSValue, ix: wj.JSValue) {
-	store := u64(pint(ctx, s_meta, "id"))
-	after := wj.NULL
-	kp := pget(ctx, ix, "keyPath")
-	defer { wj.JS_FreeValue(ctx, after); wj.JS_FreeValue(ctx, kp) }
-	multi := pbool(ctx, ix, "multiEntry")
-	ixid := u64(pint(ctx, ix, "id"))
-	for {
-		w := Wr{ ctx = ctx }
-		req_writer(ctx, &w, T, REQ_GET_ALL, store)
-		wr_uv(&w, 0)
-		if wj.is_null(after) {
-			wr_u8(&w, 0)
-		} else {
-			ap, _ := reply_bytes(ctx, after)
-			wr_u8(&w, 1 | 4)   // lower present, lowerOpen
-			wr_bytes(&w, ap)
-		}
-		wr_u8(&w, 3)
-		wr_u8(&w, 0)
-		wr_uv(&w, INDEX_FILL_BATCH)
-		r: Rd
-		keep: wj.JSValue
-		if !exec_frame(ctx, &w, &r, &keep) { return }
-		n := rd_uv(&r)
-		if n == 0 { wj.JS_FreeValue(ctx, keep); break }
-		failed := false
-		for i: u64 = 0; i < n && !r.bad; i += 1 {
-			rd_bytes(&r)   // the index key of a record of the store (unused)
-			pk := rd_bytes(&r)
-			vb := rd_bytes(&r)
-			if r.bad { break }
-			// after = pk (a copy that survives the next EXEC)
-			pcopy := ([^]u8)(wj.js_malloc(ctx, uint(max(len(pk), 1))))
-			if len(pk) > 0 { wj.memcpy(pcopy, raw_data(pk), uint(len(pk))) }
-			wj.JS_FreeValue(ctx, after)
-			after = wj.wj_uint8array_take(ctx, pcopy, uint(len(pk)))
-			value := clone_deserialize(ctx, raw_data(vb), uint(len(vb)))
-			keys := index_keys(ctx, value, kp, multi)
-			wj.JS_FreeValue(ctx, value)
-			kc: i64
-			wj.JS_GetLength(ctx, keys, &kc)
-			if kc == 0 { wj.JS_FreeValue(ctx, keys); continue }
-			iw := Wr{ ctx = ctx }
-			req_writer(ctx, &iw, T, REQ_INDEX_PUT, store)
-			wr_uv(&iw, ixid)
-			wr_bytes(&iw, pk)
-			wr_uv(&iw, u64(kc))
-			for j in 0 ..< kc {
-				kv := wj.JS_GetPropertyInt64(ctx, keys, j)
-				kb, _ := reply_bytes(ctx, kv)
-				wr_bytes(&iw, kb)
-				wj.JS_FreeValue(ctx, kv)
-			}
-			wj.JS_FreeValue(ctx, keys)
-			if iw.oom { wr_free(&iw); wj.JS_ThrowOutOfMemory(ctx); failed = true; break }
-			rep2 := host_call1(ctx, OP_EXEC, wr_u8array(ctx, &iw))
-			wr_free(&iw)
-			st := reply_status(ctx, rep2)
-			wj.JS_FreeValue(ctx, rep2)
-			if st != 0 { wj.JS_Throw(ctx, new_failure(ctx, st, "Unable to add the index entries.")); failed = true; break }
-		}
-		more := rd_u8(&r)
-		wj.JS_FreeValue(ctx, keep)
-		if failed { return }
-		if n < INDEX_FILL_BATCH && more == 0 { break }
-	}
 }
 
 // indexFor(S, meta): the IDBIndex for meta (cached in S.indexes)

@@ -48,12 +48,13 @@ Ck_Store :: struct {
 }
 
 Ck_Plan :: struct {
-	schema:      []byte, // the schema as ops (what a compaction writes at the start of the new journal)
-	head:        []byte,
-	parts:       collections.Array(Ck_Part),
-	journal_len: i64,
-	stores:      collections.Array(Ck_Store),
-	total:       i64,
+	schema: []byte, // the schema as ops (what a compaction writes at the start of the new journal)
+	head:   []byte,
+	parts:  collections.Array(Ck_Part),
+	journal\ _len: i64,
+	source\  _len: i64, // journal length covered by the checkpoint that owns copied sections
+	stores:        collections.Array(Ck_Store),
+	total:         i64,
 }
 
 Ck_Entry :: struct {
@@ -252,7 +253,8 @@ ck_plan_destroy :: proc(plan: ^Ck_Plan, allocator: Allocator) {
 ck_write :: proc(plan: ^Ck_Plan, old_path: string, path: string, flush: bool, rename: bool = true) -> bool {
 	tmp := join2(path, ".tmp")
 	defer memory.free(tmp, context.allocator)
-	f    := file_open(tmp, true, true) or_return
+	f := open_storage_temp(tmp, CK_MAGIC, CK_FORMAT) or_return
+	defer file_close(&f)
 	good := file_truncate(f, 0)
 	off: i64
 	if good { good = file_write_at(f, 0, plan.head) }
@@ -260,7 +262,7 @@ ck_write :: proc(plan: ^Ck_Plan, old_path: string, path: string, flush: bool, re
 	buf: []byte
 	defer memory.free(buf, context.allocator)
 	old: File
-	defer file_close(&old) // (closed before the rename: a file that is open cannot be replaced)
+	defer file_close(&old)
 
 	for p in collections.to_slice(&plan.parts) {
 		if !good do break
@@ -272,8 +274,8 @@ ck_write :: proc(plan: ^Ck_Plan, old_path: string, path: string, flush: bool, re
 		if buf == nil {
 			buf = (memory.make_slice(byte, int(CK_COPY_BUF_BYTES), context.allocator) or_else nil)
 			ok2: bool
-			old, ok2 = file_open(old_path, false, false)
-			if !ok2 { good = false; break }
+			old, ok2 = ck_open_for_sections(old_path, plan.source_len)
+			if !ok2 || buf == nil { good = false; break }
 		}
 
 		for done := i64(0); done < p.len && good; {
@@ -285,15 +287,28 @@ ck_write :: proc(plan: ^Ck_Plan, old_path: string, path: string, flush: bool, re
 	}
 
 	if good && flush { good = file_sync(f) }
-	file_close(&f)
 	file_close(&old)
-	if !good { file_delete(tmp); return false }
-	if rename && !file_rename(tmp, path) { file_delete(tmp); return false }
-	return true
+	if good && (!rename || publish_storage_file(f, tmp, path, CK_MAGIC, CK_FORMAT)) do return true
+	_ = remove_checked_file(tmp, f)
+	return false
 }
 
 ////////////////////////////////
 // Reading
+
+// Offsets saved by a store belong to one checkpoint, even if a newer one already took its name.
+@(private)
+ck_open_for_sections :: proc(path: string, journal_len: i64) -> (File, bool) {
+	if journal_len < HEADER_SIZE do return {}, false
+	file := open_storage_file(path, CK_MAGIC, CK_FORMAT) or_return
+	length: [size_of(u64)]byte
+	if file_read_at(file, HEADER_SIZE, length) {
+		covered, _ := endian.get_u64(length, .Little)
+		if covered == u64(journal_len) do return file, true
+	}
+	file_close(&file)
+	return {}, false
+}
 
 // The directory of the checkpoint in `f` (a small read), or ok false if it is damaged or of another format.
 // `journal_size`: the journal's size (a checkpoint that claims more than the journal has is not trusted).

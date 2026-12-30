@@ -560,6 +560,11 @@ runtime_free :: proc(rt: ^Runtime) {
 	rt.exception = UNINITIALIZED
 	rt.cur_frame = nil
 	gc_free_all(rt)
+	// Finalizing host buffers can still flush their cache and use the snapshots.
+	mem.free(rt.host_cache, rt_allocator(rt))
+
+	for &snapshot in rt.host_snapshots { mem_free(rt, snapshot.bytes, snapshot.cap) }
+
 	atoms_free(rt)
 	stack_segments_free(rt)
 

@@ -11,11 +11,9 @@
 
 	// Use a backing allocator that neither publishes events nor enters quarantine.
 	@(private)
-	darwin_queue_allocate :: proc "contextless" (size, alignment: int) -> ([]u8, memory.Allocator_Error) {
-		heap     := heap_alloc()
-		context   = Context {allocator = heap, temp_allocator = heap}
-		allocate := transmute(memory.Allocator_Proc) heap.procedure
-		return allocate(heap.data, .Allocate_Non_Zeroed, size, alignment, nil, 0, {})
+	darwin_queue_allocate :: proc(size, alignment: int) -> ([]u8, memory.Allocator_Error) {
+		// A direct allocator callback can request the heap's default alignment with zero.
+		return memory.allocate_bytes_non_zeroed(size, max(alignment, 1), heap_alloc())
 	}
 
 	@(private)
@@ -33,13 +31,14 @@
 	}
 
 	@(private)
-	queue_record_allocate :: proc "contextless" (size: uint) -> rawptr {
+	queue_record_allocate :: proc(size: uint) -> rawptr {
 		block, _ := darwin_queue_allocate(int(size), align_of(Memory_Event))
 		return raw_data(block)
 	}
 
 	@(private)
-	queue_record_free :: proc "contextless" (address: rawptr) {
-		heap_release(nil, address)
+	queue_record_free :: proc(address: rawptr) {
+		// An address record can lose publication on a producer. It never entered quarantine.
+		memory.free((^u8)(address), heap_alloc())
 	}
 }

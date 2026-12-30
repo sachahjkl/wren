@@ -181,16 +181,14 @@ dev_move_node :: proc(p: ^Page, h, parent, before: base.Handle) -> string {
 
 Dev_Storage_Item :: struct { key, value: string }
 
-// The items of localStorage or sessionStorage (memory of the temporary allocator); ok false when the page may not use it.
+// The items of localStorage or sessionStorage (temporary allocator). A pending or unavailable area gives ok false.
 dev_storage_items :: proc(p: ^Page, session: bool) -> (items: []Dev_Storage_Item, ok: bool) {
 	if p == nil || p.closed do return nil, false
-	manager, origin, id := storage_area_identity(p, session ? .Session: .Local)
+	manager, _, id := storage_area_identity(p, session ? .Session: .Local)
 	if manager == nil do return nil, false
 	a := collections.map_get(&manager.areas, id) or_else nil
-	if a == nil {
-		if !session { storage_prefetch(manager, origin) }
-		return nil, true
-	}
+	if a == nil do return nil, session || manager.dir == ""
+	if a.state != .Loaded do return nil, false
 	out := (memory.make_slice(Dev_Storage_Item, a.items.count, context.temp_allocator) or_else nil)
 
 	for it, i in collections.array_to_slice(&a.items) { out[i] = { it.key, it.value } }

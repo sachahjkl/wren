@@ -70,7 +70,7 @@ fn attrs(webgl2: bool, w: u32, h: u32) -> WgAttrs {
         height: h,
         max_dimension: 16384,
         allow_software: 1,
-        force_software: std::env::var_os(TEST_GPU_ENV).is_none() as i32,
+        force_software: 1,
         backend: BACKEND_AUTO,
         max_bytes: 1 << 30,
         wait_ms: 60_000,
@@ -89,18 +89,22 @@ fn context(a: WgAttrs) -> Option<Gl> {
 }
 
 fn metal_ci_context(mut a: WgAttrs) -> Option<Gl> {
-    if !host::METAL_TARGET || a.force_software != 0 {
+    if !cfg!(target_os = "macos") {
         return context(a);
     }
 
+    assert_eq!(std::env::var(TEST_GPU_ENV).as_deref(), Ok("1"), "Metal checks require {TEST_GPU_ENV}=1");
+    assert!(host::METAL_TARGET, "the Metal checks require Apple Silicon");
     // Other tests must not keep this process alive or change its idle limit.
     let gpu = Box::leak(Box::new(Gpu::new()));
+    a.force_software = 0;
+    a.allow_software = 0;
     a.idle_exit_ms = parent::TEST_IDLE_EXIT_MS;
-    context_on(gpu, a)
+    Some(context_on(gpu, a).expect("the Metal check requires a GPU context"))
 }
 
 fn context_on(gpu: &'static Gpu, a: WgAttrs) -> Option<Gl> {
-    if host::METAL_TARGET && a.force_software != 0 {
+    if cfg!(target_os = "macos") && a.force_software != 0 {
         return None;
     }
 
@@ -211,6 +215,7 @@ fn draw3() -> C {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "requires WREN_WEBGL_TEST_GPU=1")]
 fn a_triangle_is_read_back() {
     let Some(gl) = metal_ci_context(attrs(false, 16, 16)) else { return };
     full_triangle(&gl, 10, FS_COLOR);
@@ -227,6 +232,7 @@ fn a_triangle_is_read_back() {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "requires WREN_WEBGL_TEST_GPU=1")]
 fn the_rows_are_gls() {
     let Some(gl) = metal_ci_context(attrs(false, 8, 8)) else { return };
     assert!(gl.program(10, "attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }", "precision mediump float; void main(){ gl_FragColor = vec4(gl_FragCoord.y < 4.0 ? 1.0 : 0.0, 0.0, 0.0, 1.0); }"));
@@ -247,6 +253,7 @@ fn the_rows_are_gls() {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "requires WREN_WEBGL_TEST_GPU=1")]
 fn counter_clockwise_is_the_front() {
     let Some(gl) = metal_ci_context(attrs(false, 4, 4)) else { return };
     assert!(gl.program(10, VS, "precision mediump float; void main(){ gl_FragColor = gl_FrontFacing ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0); }"));
@@ -386,6 +393,7 @@ fn an_incomplete_texture_reads_black() {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "requires WREN_WEBGL_TEST_GPU=1")]
 fn a_framebuffer_mipmaps_blending_depth_and_scissor() {
     let Some(gl) = metal_ci_context(attrs(true, 8, 8)) else { return };
     full_triangle(&gl, 10, FS_COLOR);
@@ -865,6 +873,7 @@ fn a_varying_that_does_not_exist_fails_the_link() {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "requires WREN_WEBGL_TEST_GPU=1")]
 fn occlusion_queries_say_whether_samples_passed() {
     let Some(gl) = metal_ci_context(attrs(true, 8, 8)) else { return };
     full_triangle(&gl, 10, FS_COLOR);

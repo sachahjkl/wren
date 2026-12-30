@@ -1,0 +1,45 @@
+#+build darwin
+#module e2e
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "wb:remote/api"
+
+@(private)
+prepare_darwin_child_log :: proc(start: ^api.Start_Options, root, scenario: string, allocator: Allocator) -> (string, os.Error) {
+	if start.stderr != {} || start.merged do return ""
+	if error := os.make_directory_all(root); error != .None do return "", error
+	directory, error := os.make_directory_temp(root, fmt.temp("{}-*", scenario), allocator)
+	if error != .None do return "", error
+	start.stderr.file = fmt.temp("{}/stderr.log", directory)
+	return directory
+}
+
+@(private)
+write_darwin_child_log_number :: proc(directory, name: string, value: int) {
+	_ = os.write_entire_file(fmt.temp("{}/{}", directory, name), transmute([]byte) fmt.temp("{}\n", value))
+}
+
+@(private)
+observe_darwin_child_exit :: proc(child: ^api.Launched) -> int {
+	// Socket EOF can precede wait status. Give the child time to exit without changing its status.
+	exit_wait_milliseconds :: 1000
+	if child.pid > 0 && api.process_wait(&child.process, exit_wait_milliseconds) {
+		return api.process_exit_code(&child.process)
+	}
+	return -1
+}
+
+@(private)
+report_darwin_child_failure :: proc(directory: string, pid, code: int) {
+	write_darwin_child_log_number(directory, "exit-code", code)
+	_ = os.write_standard_error(fmt.temp("Wren child {}; exit code (-1 if unavailable): {}; stderr: {}/stderr.log\n", pid, code, directory))
+}
+
+@(private)
+remove_darwin_child_log :: proc(directory: string) {
+	_ = os.remove(fmt.temp("{}/stderr.log", directory))
+	_ = os.remove(fmt.temp("{}/pid", directory))
+	_ = os.remove(fmt.temp("{}/exit-code", directory))
+	_ = os.remove(directory)
+}

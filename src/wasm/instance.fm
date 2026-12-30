@@ -125,16 +125,17 @@ runtime_init :: proc() -> bool {
 	return wt_start(settings)
 }
 
-// Stops the engine and frees everything it holds (caches, host functions). Every instance must be gone.
-runtime_destroy :: proc() {
+// Stops the engine after all instances close. False means a compile still borrows runtime state.
+runtime_destroy :: proc() -> bool {
 	sync.mutex_lock(&runtime_lock)
 	defer sync.mutex_unlock(&runtime_lock)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	wt_stop()
-	if wt_abandoned do return // a compile still runs on a thread: the process ends with it
+	if wt_abandoned do return false // a compile still runs on a thread: the process ends with it
 	registry_destroy()
 	runtime_settings_destroy(&settings)
 	settings_set = false
+	return true
 }
 
 // Decides whether a module may import `module_name`.`field`. Used to restrict what a module run outside a document

@@ -1,0 +1,183 @@
+#module idb
+
+#import "std:collections"
+#import "std:memory"
+#import "wb:base"
+
+@(private)
+Read_Journal :: struct {
+	path:         string,
+	retained:     File, // Borrowed until the completion releases the origin's load count.
+	minimum_size: i64,
+}
+
+@(private)
+Read_Job :: struct {
+	m:         ^Manager,
+	o:         ^Origin,
+	life:      ^Life,
+	tx:        u64,
+	journals:  [2]Read_Journal,
+	reply:     Writer,
+	ranges:    collections.Array(Value_Read),
+	completed: int,
+	started:   bool,
+}
+
+// The client gets one event for a submitted read, including a cache hit and a refused job.
+tx_read :: proc(c: ^Client, id: u64, req: []byte) -> Error {
+	m := c.m
+	recursive_mutex_lock(&m.mu)
+	defer recursive_mutex_unlock(&m.mu)
+	tx, found := collections.get(&m.txs, id)
+	if !found || tx.client != c || tx.state != .Active || tx.read_pending do return .Invalid_State
+	if len(req) == 0 do return .Data
+	op := Request_Op(req[0])
+	if op != .Get && op != .Get_All && op != .Cursor do return .Data
+	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
+	job := memory.new(Read_Job, base.process_allocator()) or { return .Io }
+	job.m, job.o, job.life, job.tx = m, tx.ds.o, m.life, id
+	_      = m.life.refs.add(1, .Acq_Rel)
+	reads := &job.ranges if m.submit != nil else nil
+	if error := exec_request(tx, req, &job.reply, reads); error != .None {
+		read_job_free(job)
+		return error
+	}
+	// Reserve delivery before acknowledging the read, including the error path.
+	if collections.array_reserve(&c.queue, c.queue.count + c.read_slots + 1) != .None {
+		read_job_free(job)
+		return .Io
+	}
+	c.read_slots   += 1
+	tx.read_slot    = true
+	tx.read_pending = true
+	if job.ranges.count == 0 {
+		read_release_slot(tx)
+		push_event(c, Event {kind = .Read_Result, tx = id, data = collections.to_slice(&job.reply.data)})
+		job.reply = {}
+		read_job_free(job)
+		return .None
+	}
+	read_submit(job)
+	return .None
+}
+
+@(private)
+read_release_slot :: proc(tx: ^Tx) {
+	if !tx.read_slot do return
+	if tx.client != nil { tx.client.read_slots -= 1 }
+	tx.read_slot = false
+}
+
+@(private)
+read_job_free :: proc(job: ^Read_Job) {
+	writer_destroy(&job.reply)
+	collections.destroy(&job.ranges)
+
+	for journal in job.journals { memory.free(journal.path, base.process_allocator()) }
+
+	life_unref(job.life)
+	memory.free(job, base.process_allocator())
+}
+
+@(private)
+read_generation :: proc(o: ^Origin, parity: u8) -> u32 {
+	// Remapping can still refer to the preceding generation.
+	return o.jgen if u8(o.jgen & 1) == parity else o.jgen - 1
+}
+
+@(private)
+read_submit :: proc(job: ^Read_Job) {
+	for &journal in job.journals {
+		memory.free(journal.path, base.process_allocator())
+		journal = {}
+	}
+
+	origin := job.o
+
+	for &range in collections.to_slice(&job.ranges)[job.completed:] {
+		range.parity = range.record.gen & 1
+		range.offset = range.record.voff
+		journal     := &job.journals[range.parity]
+		if file_valid(journal.retained) do continue
+		journal.retained = origin.vsrc.files[range.parity]
+		if !file_valid(journal.retained) do continue
+		generation  := read_generation(origin, range.parity)
+		journal.path = origin_file(origin, generation, allocator = base.process_allocator())
+		journal.minimum_size = origin.file_len
+		if generation != origin.jgen && origin.compaction != nil {
+			journal.minimum_size = origin.compaction.snapshot_len + origin.compaction.tail
+		}
+	}
+
+	job.started   = false
+	origin.loads += 1
+	job.m.submit(job.m.submit_user, read_work, read_finished, read_finished, job)
+}
+
+// The worker owns the handles it opens. The retained handles identify the expected generations.
+@(private)
+read_work :: proc(data: rawptr) {
+	job        := (^Read_Job)(data)
+	job.started = true
+	files: [2]File
+	sizes: [2]i64
+	defer for &file in files { file_close(&file) }
+	bytes := collections.to_slice(&job.reply.data)
+
+	for range in collections.to_slice(&job.ranges)[job.completed:] {
+		parity := range.parity
+		if !file_valid(files[parity]) {
+			journal := job.journals[parity]
+			header: Journal_Header
+			files[parity], sizes[parity], header = inspect_storage_file(journal.path, FILE_MAGIC, FILE_FORMAT)
+			if header != .Valid || sizes[parity] < journal.minimum_size ||
+			!file_matches_generation(files[parity], journal.retained) do return
+		}
+		if range.offset < HEADER_SIZE || range.offset > sizes[parity] ||
+		range.start < 0 || range.start > len(bytes) || range.length < 0 ||
+		range.length > len(bytes) - range.start || i64(range.length) > sizes[parity] - range.offset do return
+		if !file_read_at(files[parity], range.offset, bytes[range.start:][:range.length]) do return
+		job.completed += 1
+	}
+}
+
+@(private)
+read_finished :: proc(data: rawptr) {
+	job := (^Read_Job)(data)
+	if !job.life.alive { read_job_free(job); return }
+	m, o := job.m, job.o
+	recursive_mutex_lock(&m.mu)
+	defer recursive_mutex_unlock(&m.mu)
+	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
+	o.loads -= 1
+	if o.clear_pending {
+		read_job_free(job)
+		request_clear(m, o)
+		return
+	}
+	defer compaction_finish(m, o)
+	tx, found := collections.get(&m.txs, job.tx)
+	if !found || !tx.read_pending { read_job_free(job); return }
+	ok := job.completed == job.ranges.count
+	if !ok && job.started {
+		range := job.ranges.data[job.completed]
+		if range.record.gen & 1 != range.parity {
+			read_submit(job)
+			return
+		}
+	}
+	event := Event {kind = .Read_Result, tx = job.tx, err = .Io}
+	if ok {
+		event.err, event.data = .None, collections.to_slice(&job.reply.data)
+
+		for range in collections.to_slice(&job.ranges) {
+			cache_read_value(&o.data, range.record, event.data[range.start:][:range.length])
+		}
+
+		job.reply = {}
+	}
+	read_release_slot(tx)
+	push_event(tx.client, event)
+	read_job_free(job)
+}

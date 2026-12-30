@@ -509,11 +509,15 @@ m_target_close :: proc(app: ^App, c: ^Call) -> Reply {
 start_wait :: proc(app: ^App, c: ^Call, t: ^Tab, what: string, result: string = "") -> Reply {
 	kind, ok := api.wait_by_name(what == "" ?"none": what)
 	if !ok { return fail(remote.ERR_PARAMS, "wait: none, load, idle, stable or quiet") }
-	l := Wait_Limits {timeout_ms = timeout_of(c)}
+	return control_wait(app, c, t, kind, wait_limits(c), result)
+}
+
+wait_limits :: proc(c: ^Call) -> (l: Wait_Limits) {
+	l.timeout_ms  = timeout_of(c)
 	l.idle_ms, _  = remote.param_int(c.params, "idleMs")
 	l.quiet_ms, _ = remote.param_int(c.params, "quietMs")
 	l.max_cpu, _  = remote.param_float(c.params, "maxCpuMs")
-	return control_wait(app, c, t, kind, l, result)
+	return
 }
 
 @(private = "file")
@@ -1342,16 +1346,33 @@ m_memory_report :: proc(c: ^Call) -> Reply {
 m_stats :: proc(app: ^App, c: ^Call) -> Reply {
 	reset_latency, _ := remote.param_bool(c.params, "resetLatency")
 	reset_frames, _  := remote.param_bool(c.params, "resetFrames")
-	s := control_stats_all(app)
-	control_stats_reset(app, reset_frames, reset_latency)
-	b := builder()
-	j_begin(&b)
-	stats_json(&b, s)
-	j_end(&b)
-	return done(strings.to_string(&b))
+	return control_stats_read(app, c, reset_frames, reset_latency)
 }
 
-// control_stats_all as the channel gives it.
+control_stats_read :: proc(app: ^App, c: ^Call, reset_frames, reset_latency: bool = false) -> Reply {
+	return remote_site_read_start(app, c, .Stats, .Stats, "", "statistics", reset_frames, reset_latency)
+}
+
+remote_stats_finish :: proc(app: ^App, op: ^Remote_Op, sample: api.Stats) {
+	previous := control_enter(app, op.window)
+	defer control_leave(app, previous)
+	allocator := context.temp_allocator
+	if op.local != nil && op.local.stats != nil { allocator = op.local.stats_allocator }
+	stats := control_stats_live(app, sample, allocator)
+	control_stats_reset(app, op.stats_reset_frames, op.stats_reset_latency)
+	if op.local != nil && op.local.stats != nil {
+		op.local.stats^ = stats
+		op_finish(op, done())
+		return
+	}
+	b := builder()
+	j_begin(&b)
+	stats_json(&b, stats)
+	j_end(&b)
+	op_finish(op, done(strings.to_string(&b)))
+}
+
+// The expanded statistics sample as the channel gives it.
 @(private = "file")
 stats_json :: proc(b: ^strings.Builder, s: api.Stats) {
 	size :: proc(b: ^strings.Builder, key: string, v: [2]int) { j_raw(b, key, fmt.temp("[{},{}]", v.x, v.y)) }
@@ -1418,6 +1439,7 @@ stats_json :: proc(b: ^strings.Builder, s: api.Stats) {
 	j_bool(b, "devtools", s.devtools); j_int(b, "devtoolsWindows", i64(s.devtools_windows))
 	j_int(b, "devtoolsRoomChecks", i64(s.devtools_room_checks)); j_int(b, "devtoolsRoomWrong", i64(s.devtools_room_wrong)) // devtools.odin: dev_width
 	j_int(b, "gpuProcessId", i64(s.gpu_process_id)); j_int(b, "gpuProcessStarts", i64(s.gpu_process_starts))
+	j_int(b, "gpuIdleExitStart", i64(s.gpu_idle_exit_start)); j_int(b, "gpuIdleExitPid", i64(s.gpu_idle_exit_pid)); j_int(b, "gpuIdleExitStatus", i64(s.gpu_idle_exit_status))
 	j_key(b, "cursor"); j_begin(b)
 	j_str(b, "name", s.cursor.name); j_bool(b, "custom", s.cursor.custom); j_str(b, "source", s.cursor.source); size(b, "size", s.cursor.size); size(b, "hotspot", s.cursor.hotspot)
 	j_end(b)

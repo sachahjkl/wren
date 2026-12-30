@@ -3,15 +3,18 @@
 
 fmt :: #import "std:format"
 #import "std:os"
+#import "std:sys/linux"
 #import "std:testing"
 
 @(test)
 a_child_is_waited_for_told_again_and_ended :: proc(t: ^testing.T) {
-	p, pid, err := process_start({"/bin/sh", "-c", "exit 3"})
+	expected_exit :: 3 // Use a nonzero normal exit to test the reported status.
+	p, pid, err := process_start({"/bin/sh", "-c", fmt.temp("exit {}", expected_exit)})
 	testing.expect_value(t, err, "")
 	testing.expect(t, pid > 0)
 	testing.expect(t, process_wait(&p, 10_000), "a short child ends")
-	testing.expect(t, (p.status & 0x7F) == 0 && ((p.status >> 8) & 0xFF) == 3, "its exit code is read")
+	testing.expect_value(t, process_exit_code(&p), expected_exit)
+	testing.expect_value(t, p.child.signal, 0)
 	process_release(&p)
 
 	_, _, bad := process_start({"/nonexistent/wren"})
@@ -31,10 +34,42 @@ a_child_is_waited_for_told_again_and_ended :: proc(t: ^testing.T) {
 	testing.expect(t, process_alive(&s))
 	process_kill(&s)
 	testing.expect(t, process_wait(&s, 10_000), "the child ends when killed")
+	testing.expect_value(t, s.child.signal, int(linux.Signal.SIGKILL))
+	testing.expect_value(t, process_exit_code(&s), PROCESS_EXIT_UNKNOWN)
 	process_release(&s)
 	process_release(&o)
 	_, ended := wait_process_exit(spid, 1000)
 	testing.expect(t, ended, "a process that ended is seen as ended")
+}
+
+@(test)
+linux_child_wait_preserves_timeout_exit_and_lost_ownership :: proc(t: ^testing.T) {
+	expected_exit :: 124 // A normal exit can equal the timeout status of a command-line wrapper.
+	wait_limit :: 5_000 // Bound each fixture wait even if an exit is no longer observed.
+	p, _, failure := process_start({"/bin/sh", "-c", fmt.temp("exit {}", expected_exit)}, kill_tree = true)
+	if !testing.expect_value(t, failure, "") do return
+	defer process_release(&p)
+	if !testing.expect(t, process_wait(&p, wait_limit)) do return
+	testing.expect_value(t, p.child.signal, 0)
+	testing.expect_value(t, process_exit_code(&p), expected_exit)
+
+	if !testing.expect_value(t, process_close(&p), os.Error.None) do return
+
+	p, _, failure = process_start({"/bin/sh", "-c", "exit 0"}, kill_tree = true)
+	if !testing.expect_value(t, failure, "") do return
+	// Deliberately break exclusive ownership after Wren has cached a normal exit.
+	if !testing.expect(t, process_wait(&p, wait_limit)) do return
+	collector := p.child
+	collector.kill_tree = false
+	collector.exited    = false
+	_, wait_failure    := os.process_wait(&collector, process_wait_duration(wait_limit))
+	if !testing.expect_value(t, wait_failure, os.Error.None) do return
+	signal_failure, identity_lost := process_tree_kill(&p)
+	testing.expect_value(t, signal_failure, os.Error.Not_Found)
+	testing.expect(t, identity_lost, "a cached exit cannot authorize a signal after a consuming wait")
+	testing.expect(t, process_wait(&p, 0))
+	testing.expect_value(t, process_exit_code(&p), PROCESS_EXIT_UNKNOWN)
+	testing.expect_value(t, process_close(&p), os.Error.Not_Found)
 }
 
 // A child started with its outputs left out writes nowhere (as a program with no console does): it does not hold the
@@ -48,7 +83,7 @@ a_child_does_not_keep_the_callers_outputs :: proc(t: ^testing.T) {
 	defer process_release(&p)
 	defer process_kill(&p)
 
-	// (posix_spawn returns once the child runs /bin/sh: its descriptors are set; exec sleep keeps them)
+	// Launch returns after the descriptors are set. The shell's exec keeps them.
 	for fd in 0..<3 {
 		target, rerr := os.read_link(fmt.temp("/proc/{}/fd/{}", pid, fd), context.temp_allocator)
 		testing.expect(t, rerr == .None, "the child's descriptor can be read")

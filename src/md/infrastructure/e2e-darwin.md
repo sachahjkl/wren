@@ -1,4 +1,4 @@
-# Run the local text decoration scenario on Apple Silicon
+# Run local page scenarios on Apple Silicon
 
 The scenario runner calls the browser directly. On Darwin, sample the main thread's stack before any Wasm call.
 The executable reserves the stack at link time. A Linux re-exec cannot establish this reservation on Darwin.
@@ -22,6 +22,15 @@ The test checks solid, double, dotted and wavy underlines at unit scale and veri
 It checks the named highlight in the script's registry and confirms that the highlight draws a short wave.
 These checks use one offscreen capture. They do not compare backends or check the onscreen drawable.
 Do not start the test server for this scenario.
+
+Check CSS effects in the headless browser at unit scale. Inspect the Trame commands with the effect cache off.
+Sample pixels on both sides of the mask, the projected card and the blurred edge.
+Remove the mask, perspective and blur on the same page for the control capture.
+Keep the rotation so that the test distinguishes perspective from an orthographic projection.
+
+After a scenario fails, keep only the private child diagnostics and the scenario logs from the isolated Mac runner.
+The page and WebGL scenarios run in the test process. A trap there leaves no child to report the failure.
+Never archive the profile, the machine's crash reports or the whole temporary directory.
 
 ## Build variants on macOS
 

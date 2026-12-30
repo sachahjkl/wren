@@ -18,6 +18,7 @@
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
+#import "std:sync"
 #import "std:testing"
 time :: #import "std:temporal"
 #import "wb:remote/api"
@@ -27,7 +28,7 @@ time :: #import "std:temporal"
 #import "std:threads"
 @(require) #import "wb:base"
 
-// How often what another process does is looked at (nothing here can run its loop).
+// Bound each exit observation and probes of external state without a signal.
 OTHER_PROCESS_POLL :: 5 * time.Millisecond
 
 Process_Options :: struct {
@@ -86,10 +87,18 @@ launch_begin :: proc(t: ^testing.T, o: Process_Options = Process_Options {}, loc
 				p.code, _      = api.finish(p.s, &p.wren, true, wait_ms = CLEANUP_WAIT_MS)
 			}
 			if p.diagnostics != "" {
-				if testing.failed(p.t) {
-					_ = os.write_standard_output(fmt.temp("Wren child {} exited with code {}; stderr: {}\n", p.wren.pid, p.code, p.diagnostics))
+				#if target.OS == .Darwin {
+					if testing.failed(p.t) {
+						report_darwin_child_failure(p.diagnostics, p.wren.pid, p.code)
+					} else {
+						remove_darwin_child_log(p.diagnostics)
+					}
 				} else {
-					_ = os.remove(p.diagnostics)
+					if testing.failed(p.t) {
+						_ = os.write_standard_output(fmt.temp("Wren child {} exited with code {}; stderr: {}\n", p.wren.pid, p.code, p.diagnostics))
+					} else {
+						_ = os.remove(p.diagnostics)
+					}
 				}
 				memory.free(p.diagnostics, context.allocator)
 			}
@@ -116,10 +125,20 @@ launch_begin :: proc(t: ^testing.T, o: Process_Options = Process_Options {}, loc
 			p.diagnostics     = fmt.to_string("{}/failure-{}-{}.log", dir, loc.procedure, base.unique_name(context.temp_allocator), allocator = context.allocator)
 			start.stderr.file = p.diagnostics
 		}
+	} else #if target.OS == .Darwin {
+		dir := fmt.temp("{}/build/{}/children", repo_root(), OUT_DIR)
+		diagnostics, diagnostic_error := prepare_darwin_child_log(&start, dir, loc.procedure, context.allocator)
+		if diagnostic_error != .None {
+			stop_test(t, fmt.temp("cannot prepare Wren child stderr in {}: {}", dir, diagnostic_error), loc)
+		}
+		p.diagnostics = diagnostics
 	}
 	l, err := api.launch({.exe, name = o.name, window = o.hidden ? .Hidden: .Headless, profile = o.profile, own_profile = o.own_profile, single_instance = o.single_instance, dpi = o.dpi, prefs = collections.to_slice(&prefs), extra = o.extra, no_address = o.no_address, .start}, context.allocator)
 	p.wren  = l
 	if err != "" { stop_wren_test(p, fmt.temp("the program could not start: {}", err), loc) }
+	#if target.OS == .Darwin {
+		if p.diagnostics != "" { write_darwin_child_log_number(p.diagnostics, "pid", l.pid) }
+	}
 	return p
 }
 
@@ -127,8 +146,13 @@ launch_begin :: proc(t: ^testing.T, o: Process_Options = Process_Options {}, loc
 @(private = "file")
 stop_wren_test :: proc(p: ^Wren_Process, message: string, loc: Source_Place) -> ! {
 	if p.diagnostics != "" {
-		code := p.code if p.ended else api.process_exit_code(&p.wren.process) if api.process_ended(&p.wren.process) else -1
-		_     = os.write_standard_error(fmt.temp("Wren child {}; exit code (-1 if unavailable): {}; stderr: {}\n", p.wren.pid, code, p.diagnostics))
+		#if target.OS == .Darwin {
+			code := p.code if p.ended else observe_darwin_child_exit(&p.wren)
+			report_darwin_child_failure(p.diagnostics, p.wren.pid, code)
+		} else {
+			code := p.code if p.ended else api.process_exit_code(&p.wren.process) if api.process_ended(&p.wren.process) else -1
+			_     = os.write_standard_error(fmt.temp("Wren child {}; exit code (-1 if unavailable): {}; stderr: {}\n", p.wren.pid, code, p.diagnostics))
+		}
 	}
 	stop_test(p.t, message, loc)
 }
@@ -140,6 +164,9 @@ quit :: proc(p: ^Wren_Process, exit_code: int = 0, loc := #caller_location) -> i
 	code, forced   := api.finish(p.s, &p.wren, true, exit_code, PROCESS_WAIT_MS)
 	p.ended, p.code = true, code
 	if forced { stop_wren_test(p, "the Wren did not close in time: it was ended", loc) }
+	#if target.OS == .Darwin {
+		if p.diagnostics != "" { write_darwin_child_log_number(p.diagnostics, "exit-code", code) }
+	}
 	return code
 }
 
@@ -151,6 +178,9 @@ kill :: proc(p: ^Wren_Process, loc := #caller_location) {
 	api.process_kill(&p.wren.process)
 	wait_for(p.t, &p.wren.process, proc(process: ^api.Process) -> bool { return api.process_ended(process) }, "the killed Wren's exit code", loc = loc)
 	p.ended, p.code = true, api.process_exit_code(&p.wren.process)
+	#if target.OS == .Darwin {
+		if p.diagnostics != "" { write_darwin_child_log_number(p.diagnostics, "exit-code", p.code) }
+	}
 	if p.wren.temp { api.remove_folder_of(&p.wren.process, p.wren.profile) }
 	api.process_release(&p.wren.process)
 }
@@ -158,61 +188,313 @@ kill :: proc(p: ^Wren_Process, loc := #caller_location) {
 ////////////////////////////////
 // Any other program
 
+// A signal, lost child or timeout leaves no ordinary exit code.
+@(private) PROGRAM_EXIT_UNKNOWN :: -1
+
 Program :: struct {
-	t:        ^testing.T,
-	process:  api.Process,
-	pid:      int,
-	out, err: strings.Builder,
+	t:         ^testing.T,
+	process:   api.Process,
+	pid:       int,
+	exit_code: Maybe(int),
+	allocator: Allocator,
+	out, err:  strings.Builder,
+	final_out, final_err: string,
+	previous, next:       ^Program,
+	registered:    bool,
+	sealed:        bool, // The signal succeeded or the leader no longer belongs to us.
+	identity_lost: bool,
+	fatal_owned:   bool,
+}
+
+// Only the test runner uses this list. It keeps process ownership independent of callbacks and test data.
+@(private = "file") program_registry: struct {
+	lock: sync.Mutex,
+	admission_changed: sync.Cond,
+	head:     ^Program,
+	signaled: ^Program,
+	starting: int,
+	closing:  bool,
 }
 
 // A program in a process of its own, what it prints read through pipes unless `o` says where it goes; it ends with the test.
 program :: proc(t: ^testing.T, args: []string, o: api.Start_Options = api.Start_Options {}, loc := #caller_location) -> ^Program {
 	testing.set_fail_timeout(t, TEST_LIMIT, loc)
-	p  := (memory.new(Program, context.allocator) or_else nil)
-	p.t = t
-	o  := o
+	p := memory.new(Program, os.heap_allocator()) or { stop_test(t, "cannot allocate child process ownership", loc) }
+	p.t, p.allocator = t, context.allocator
+	p.out = strings.builder_make(0, p.allocator)
+	p.err = strings.builder_make(0, p.allocator)
+	o    := o
 	if o.stdout == {} { o.stdout.pipe = true }
 	if o.stderr == {} && !o.merged { o.stderr.pipe = true }
-	process, pid, err := api.process_start(args, o)
-	if err != "" { stop_test(t, fmt.temp("{} could not start: {}", args[0], err), loc) }
-	p.process, p.pid = process, pid
-	(&p.out)^        = strings.builder_make(0, context.allocator)
-	(&p.err)^        = strings.builder_make(0, context.allocator)
+
+	admitted := false
+	process, pid, failure := api.process_start(args, o, kill_tree = true, admit = program_admit, admission = &admitted)
+	sync.mutex_lock(&program_registry.lock)
+	if failure == "" {
+		p.process, p.pid = process, pid
+		p.next = program_registry.head
+		if p.next != nil do p.next.previous = p
+		program_registry.head = p
+		p.registered = true
+		// If shutdown won the race, stop the tree before releasing its admission.
+		if program_registry.closing do _ = program_signal_fatal(p)
+	}
+	if admitted {
+		program_registry.starting -= 1
+		if program_registry.closing do sync.cond_broadcast(&program_registry.admission_changed)
+	}
+	closing := program_registry.closing
+	sync.mutex_unlock(&program_registry.lock)
+	if closing {
+		exit_with_program_groups()
+	}
+	if failure != "" {
+		strings.destroy(&p.out)
+		strings.destroy(&p.err)
+		memory.free(p, os.heap_allocator())
+		command := args[0] if len(args) > 0 else "child"
+		stop_test(t, fmt.temp("{} could not start: {}", command, failure), loc)
+	}
+
 	testing.cleanup(t, proc(ptr: rawptr) {
-			p := (^Program)(ptr)
-			if api.process_alive(&p.process) { api.process_kill(&p.process); api.process_wait(&p.process, CLEANUP_WAIT_MS) }
-			api.process_release(&p.process)
+			p       := (^Program)(ptr)
+			failure := program_end(p, preserve_output = false)
+			sync.mutex_lock(&program_registry.lock)
+			registered, fatal_owned := p.registered, p.fatal_owned
+			sync.mutex_unlock(&program_registry.lock)
+			if fatal_owned do return
+			// A refused handoff must not leave the runner with a child it cannot collect.
+			if registered do stop_test(p.t, failure, #caller_location)
+			if failure != "" do testing.expect(p.t, false, failure)
 			strings.destroy(&p.out)
 			strings.destroy(&p.err)
-			memory.free(p, context.allocator)
+			memory.free(p.final_out, p.allocator)
+			memory.free(p.final_err, p.allocator)
+			memory.free(p, os.heap_allocator())
 		}, p)
 	return p
 }
 
+@(private = "file")
+program_admit :: proc(state: rawptr) -> bool {
+	sync.mutex_lock(&program_registry.lock)
+	defer sync.mutex_unlock(&program_registry.lock)
+	if program_registry.closing do return false
+	program_registry.starting += 1
+	(^bool)(state)^ = true
+	return true
+}
+
+@(private = "file")
+program_unregister :: proc(p: ^Program) {
+	if p.previous != nil { p.previous.next = p.next } else { program_registry.head = p.next }
+	if p.next != nil do p.next.previous = p.previous
+	p.previous, p.next = nil, nil
+	p.registered       = false
+}
+
+@(private = "file")
+program_poll :: proc(p: ^Program, remaining: time.Duration) -> (bool, int) {
+	sync.mutex_lock(&program_registry.lock)
+	defer sync.mutex_unlock(&program_registry.lock)
+	if code, observed := p.exit_code.?; observed do return true, code
+	if !p.registered do return true, PROGRAM_EXIT_UNKNOWN
+	// Keep the handle under the lock, but give fatal shutdown and stream drains a turn between waits.
+	wait_milliseconds := int(clamp(remaining, 0, OTHER_PROCESS_POLL) / time.Millisecond)
+	if !api.process_wait(&p.process, wait_milliseconds) do return false, PROGRAM_EXIT_UNKNOWN
+	code       := api.process_exit_code(&p.process)
+	p.exit_code = code
+	return true, code
+}
+
+@(private)
+program_end :: proc(p: ^Program, preserve_output: bool = true,
+	signal: proc(^api.Process) -> (os.Error, bool) = api.process_tree_kill) -> string {
+	sync.mutex_lock(&program_registry.lock)
+	if !p.registered {
+		sync.mutex_unlock(&program_registry.lock)
+		return ""
+	}
+	kill_failure := program_signal(p, signal)
+	sync.mutex_unlock(&program_registry.lock)
+	if kill_failure != .None && !p.identity_lost do return program_close_message(p.pid, kill_failure)
+
+	if !p.identity_lost {
+		deadline := time.monotonic_advance(time.monotonic_now(), CLEANUP_WAIT_MS * time.Millisecond)
+
+		for {
+			remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+			if ended, _ := program_poll(p, remaining); ended do break
+			if remaining <= 0 do break
+		}
+	}
+
+	failure, released := kill_failure, true
+	if !p.identity_lost do failure, released = api.process_tree_collect(&p.process, 0)
+	if preserve_output && p.final_out == "" && p.final_err == "" {
+		// Defer any copy of earlier output to the next program_output call.
+		out, err   := api.process_output(&p.process)
+		p.final_out = strings.clone(out, p.allocator) or_else ""
+		p.final_err = strings.clone(err, p.allocator) or_else ""
+	}
+	api.process_close_streams(&p.process)
+	sync.mutex_lock(&program_registry.lock)
+	if released do program_unregister(p)
+	sync.mutex_unlock(&program_registry.lock)
+	return program_close_message(p.pid, failure)
+}
+
+// Hold the registry lock for the zero-time identity check and the group signal only.
+@(private = "file")
+program_signal :: proc(p: ^Program, signal: proc(^api.Process) -> (os.Error, bool) = api.process_tree_kill) -> os.Error {
+	if p.sealed do return .None
+	failure, identity_lost := signal(&p.process)
+	p.identity_lost         = identity_lost
+	p.sealed = failure == .None || identity_lost
+	return failure
+}
+
+@(private = "file")
+program_signal_fatal :: proc(p: ^Program) -> os.Error {
+	// A normal cleanup that already signaled the group retains its collection rights.
+	if p.sealed do return .None
+	failure := program_signal(p)
+	if failure == .None {
+		program_unregister(p)
+		p.fatal_owned = true
+		p.next        = program_registry.signaled
+		program_registry.signaled = p
+	}
+	return failure
+}
+
+@(private = "file")
+program_close_message :: proc(pid: int, failure: os.Error) -> string {
+	if failure == .None do return ""
+	return fmt.temp("could not close child process tree {}: {}", pid, os.error_string(failure))
+}
+
+// Called only on the fatal path, after the test driver printed the cause.
+@(private)
+exit_with_program_groups :: proc() -> ! {
+	sync.mutex_lock(&program_registry.lock)
+	program_registry.closing = true
+
+	for p := program_registry.head; p != nil; {
+		next := p.next
+		_     = program_signal_fatal(p)
+		p     = next
+	}
+
+	sync.mutex_unlock(&program_registry.lock)
+
+	deadline := time.monotonic_advance(time.monotonic_now(), CLEANUP_WAIT_MS * time.Millisecond)
+	sync.mutex_lock(&program_registry.lock)
+
+	for program_registry.starting > 0 {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do break
+		_ = sync.cond_wait_with_timeout(&program_registry.admission_changed, &program_registry.lock, remaining)
+	}
+
+	pending := program_registry.starting
+
+	failure_count, failed_pid: int
+	first_failure: os.Error
+
+	for p := program_registry.head; p != nil; {
+		next    := p.next
+		failure := program_signal_fatal(p)
+		pid     := p.pid
+		p        = next
+		if failure == .None do continue
+		if failure_count == 0 do failed_pid, first_failure = pid, failure
+		failure_count += 1
+	}
+
+	sync.mutex_unlock(&program_registry.lock)
+	if failure_count > 0 {
+		_ = os.write_standard_error(fmt.temp("could not close {} child process trees; first error: {}\n",
+				failure_count, program_close_message(failed_pid, first_failure)))
+	}
+	if pending > 0 do _ = os.write_standard_error(fmt.temp("{} child launches did not finish during shutdown\n", pending))
+
+	for {
+		sync.mutex_lock(&program_registry.lock)
+		p := program_registry.signaled
+		if p == nil {
+			sync.mutex_unlock(&program_registry.lock)
+			break
+		}
+		program_registry.signaled = p.next
+		process, pid := p.process, p.pid
+		sync.mutex_unlock(&program_registry.lock)
+
+		remaining  := max(time.Duration(0), time.monotonic_diff(time.monotonic_now(), deadline))
+		failure, _ := api.process_tree_collect(&process, remaining)
+		if failure != .None do _ = os.write_standard_error(fmt.temp("{}\n", program_close_message(pid, failure)))
+	}
+
+	os.exit(1)
+}
+
 // What it has printed so far.
 program_output :: proc(p: ^Program) -> (out, err: string) {
-	o, e := api.process_output(&p.process)
+	return program_output_using(p, context.temp_allocator)
+}
+
+@(private = "file")
+program_output_using :: proc(p: ^Program, scratch: Allocator) -> (out, err: string) {
+	o, e := api.process_output(&p.process, scratch)
 	_, _  = strings.builder_write_string(&p.out, o)
 	_, _  = strings.builder_write_string(&p.err, e)
+	_, _  = strings.builder_write_string(&p.out, p.final_out)
+	_, _  = strings.builder_write_string(&p.err, p.final_err)
+	memory.free(p.final_out, p.allocator)
+	memory.free(p.final_err, p.allocator)
+	p.final_out, p.final_err = "", ""
 	return strings.to_string(&p.out), strings.to_string(&p.err)
 }
 
 // It has ended: its exit code.
 program_wait :: proc(p: ^Program, deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) -> int {
-	// (what it prints is taken as it comes: a program that fills its pipe waits)
-	end := time.monotonic_advance(time.monotonic_now(), deadline)
+	code, failure := program_wait_result(p, deadline)
+	if failure != "" do stop_test(p.t, failure, loc)
+	return code
+}
 
-	for !api.process_wait(&p.process, ms_of(OTHER_PROCESS_POLL)) {
-		program_output(p)
-		if time.monotonic_diff(time.monotonic_now(), end) <= 0 {
-			out, err  := program_output(p)
-			stacks, _ := api.process_stacks(p.pid)
-			stop_test(p.t, fmt.temp("the program did not end within {}; it printed:\n{}\n{}\n{}", i64(deadline), out, err, stacks), loc)
+@(private)
+program_wait_result :: proc(p: ^Program, deadline: time.Duration) -> (int, string) {
+	end     := time.monotonic_advance(time.monotonic_now(), deadline)
+	scratch := memory.growing_arena_make(os.page_allocator())
+	defer memory.growing_arena_destroy(&scratch)
+	allocator := memory.growing_arena_allocator(&scratch)
+
+	for {
+		remaining := time.monotonic_diff(time.monotonic_now(), end)
+		if ended, code := program_poll(p, remaining); ended {
+			program_output_using(p, allocator)
+			return code, ""
 		}
+		if remaining <= 0 do break
+		mark := memory.growing_arena_mark(&scratch)
+		program_output_using(p, allocator)
+		memory.growing_arena_reset(&scratch, mark)
 	}
 
-	program_output(p)
-	return api.process_exit_code(&p.process)
+	close_failure := program_end(p)
+	// A flood can fill the capture. Format only a small tail from each stream and the final drain.
+	out, err := strings.to_string(&p.out), strings.to_string(&p.err)
+	output_tail :: proc(earlier, final: string) -> string {
+		diagnostic_bytes :: 4096 // Bound diagnostic formatting independently of the capture size.
+		tail\  _bytes := min(len(final), diagnostic_bytes)
+		earlier_bytes := min(len(earlier), diagnostic_bytes - tail_bytes)
+		return fmt.temp("{}{}", earlier[len(earlier) - earlier_bytes:], final[len(final) - tail_bytes:])
+	}
+	message := fmt.temp("child process {} did not end within {}; it printed:\n{}\n{}", p.pid, i64(deadline),
+		output_tail(out, p.final_out), output_tail(err, p.final_err))
+	if close_failure != "" do message = fmt.temp("{}\n{}", message, close_failure)
+	return PROGRAM_EXIT_UNKNOWN, message
 }
 
 Run :: struct { code: int, out, err: string }
@@ -233,8 +515,9 @@ wait_for :: proc(t: ^testing.T, data: $D, ready: proc(data: D) -> bool, what: st
 	end := time.monotonic_advance(time.monotonic_now(), deadline)
 
 	for !ready(data) {
-		if time.monotonic_diff(time.monotonic_now(), end) <= 0 { stop_test(t, fmt.temp("{} passed waiting for {}", i64(deadline), what), loc) }
-		threads.sleep(OTHER_PROCESS_POLL)
+		remaining := time.monotonic_diff(time.monotonic_now(), end)
+		if remaining <= 0 { stop_test(t, fmt.temp("{} passed waiting for {}", i64(deadline), what), loc) }
+		threads.sleep(min(remaining, OTHER_PROCESS_POLL))
 	}
 }
 

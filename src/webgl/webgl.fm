@@ -50,6 +50,17 @@ gpu_process_id :: proc() -> int { return int(wg_process_id()) }
 
 gpu_process_starts :: proc() -> int { return int(wg_process_starts()) }
 
+gpu_process_idle_exit :: proc() -> (start, pid, status: int) {
+	exit := wg_process_idle_exit()
+	return int(exit.start), int(exit.pid), int(exit.status)
+}
+
+@(private = "file")
+GPU_Idle_Exit :: struct {
+	start:       u64,
+	pid, status: u32,
+}
+
 // What a machine says when a page got no context: asked on its own, away from the page, with all the time it takes.
 Adapter_Verdict :: enum {
 	Absent, // "no graphics adapter" from the GPU process: the machine has none
@@ -149,6 +160,7 @@ Info :: struct {
 	wg_process_role :: proc() ---
 	wg_process_id :: proc() -> u64 ---
 	wg_process_starts :: proc() -> u64 ---
+	wg_process_idle_exit :: proc() -> GPU_Idle_Exit ---
 }
 
 Settings :: struct {

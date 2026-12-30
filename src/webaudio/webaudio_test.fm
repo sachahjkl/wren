@@ -722,12 +722,12 @@ decoding_converts_to_the_context_rate :: proc(t: ^testing.T) {
 a_running_context_follows_the_output_and_stops_with_it :: proc(t: ^testing.T) {
 	g := graph_new(RATE, 2, false)
 	defer graph_destroy(g)
-	g.thread.open = media.null_audio_open
+	g.thread.open = proc(rate: int, _: bool, _: rawptr) -> ^media.Audio_Output { return media.null_audio_open(rate) }
 	o := node_create(g, .Oscillator)
 	connect(g, o, 0, DESTINATION_ID, 0)
 	node_start(g, o, 0, 0, -1)
 	testing.expect(t, graph_time(g) == 0, "suspended: time stands still")
-	graph_resume(g, 2400)
+	graph_resume(g, 2400, false)
 	testing.expect(t, graph_state(g) == .Running)
 	// the clock of the output, plus what is queued ahead (50 ms): it advances; how far in a given time depends on the machine
 	base.await(g, proc(g: ^Graph) -> bool { return graph_time(g) > CONTEXT_ADVANCES_S })
@@ -738,7 +738,7 @@ a_running_context_follows_the_output_and_stops_with_it :: proc(t: ^testing.T) {
 	// (graph_suspend has joined the thread that moves the time: no waiting shows anything more)
 	testing.expect(t, g.thread.th == nil, "suspended: no thread renders")
 	testing.expect(t, graph_time(g) == stopped, "suspended: time stands still")
-	graph_resume(g, 2400)
+	graph_resume(g, 2400, false)
 	Resumed :: struct { g: ^Graph, stopped: f64 }
 	resumed := Resumed {g, stopped}
 	base.await(&resumed, proc(r: ^Resumed) -> bool { return graph_time(r.g) > r.stopped })
@@ -753,8 +753,8 @@ a_running_context_follows_the_output_and_stops_with_it :: proc(t: ^testing.T) {
 @(test)
 closing_a_page_with_a_context_running_leaves_no_thread :: proc(_: ^testing.T) {
 	g := graph_new(RATE, 2, false)
-	g.thread.open = media.null_audio_open
-	graph_resume(g, 2400)
+	g.thread.open = proc(rate: int, _: bool, _: rawptr) -> ^media.Audio_Output { return media.null_audio_open(rate) }
+	graph_resume(g, 2400, false)
 	base.await(g, proc(g: ^Graph) -> bool { return graph_time(g) > 0 }) // (it renders)
 	graph_destroy(g) // (joins the thread; a leak or a hang shows here)
 }
@@ -828,7 +828,7 @@ the_page_gets_the_lock_from_a_render_thread_with_no_time_to_spare :: proc(t: ^te
 	g := graph_new(RATE, 2, false)
 	defer graph_destroy(g)
 	// (an output that is never full: nothing makes the render thread wait)
-	g.thread.open = proc(rate: int) -> ^media.Audio_Output {
+	g.thread.open = proc(rate: int, _: bool, _: rawptr) -> ^media.Audio_Output {
 		o       := media.null_audio_open(rate)
 		o.queued = proc(o: ^media.Audio_Output) -> int { return 0 }
 		o.room   = proc(o: ^media.Audio_Output) -> int { return RENDER_QUANTUM }
@@ -842,7 +842,7 @@ the_page_gets_the_lock_from_a_render_thread_with_no_time_to_spare :: proc(t: ^te
 		node_start(g, o, 0, 0, -1)
 	}
 
-	graph_resume(g, RENDER_QUANTUM)
+	graph_resume(g, RENDER_QUANTUM, false)
 	base.await(g, proc(g: ^Graph) -> bool { return graph_time(g) > 0 }) // (it runs)
 	first  := intrinsics.atomic_load(&g.frame)
 	quanta := proc(g: ^Graph, first: i64) -> i64 { return (intrinsics.atomic_load(&g.frame) - first) / RENDER_QUANTUM }

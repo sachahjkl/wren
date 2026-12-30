@@ -1,0 +1,130 @@
+#module page
+
+#import "base:intrinsics"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:host"
+#import "wb:media"
+#import "wb:webaudio"
+config :: #import "trame:config"
+
+@(test)
+web_audio_output_follows_each_profiles_current_preference :: proc(t: ^testing.T) {
+	test_pages(t)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	first_prefs, second_prefs := config.prefs_make(), config.prefs_make()
+	defer config.prefs_destroy(&first_prefs)
+	defer config.prefs_destroy(&second_prefs)
+	register_prefs(&first_prefs)
+	register_prefs(&second_prefs)
+	if !testing.expect_value(t, config.set_from_string(&second_prefs, "media.audio.backend", "null", .User), config.Set_Error.None) do return
+	first_settings, second_settings := settings_from_prefs(&first_prefs), settings_from_prefs(&second_prefs)
+	defer settings_destroy(&first_settings)
+	defer settings_destroy(&second_settings)
+	scope := base.scope_make("audio output test")
+	defer {
+		base.scope_close(scope)
+		host.loop_drain(&loop)
+	}
+
+	first  := page_create(&loop, nil, &first_settings, scope, "about:blank")
+	second := page_create(&loop, nil, &second_settings, scope, "about:blank")
+	first_call, second_call := Call {page = first, caller = first}, Call {page = second, caller = second}
+	// Use a stereo context with the default rate and latency, with no guest callback.
+	first\  _id := api_host_web_audio_create(&first_call, first_settings.webaudio.default_rate, 2, 0, 0, 0, 0)
+	second\ _id := api_host_web_audio_create(&second_call, second_settings.webaudio.default_rate, 2, 0, 0, 0, 0)
+	if !testing.expect(t, first_id != 0 && second_id != 0) do return
+	first\  _graph := first.media.audio_graphs.data[0].g
+	second\ _graph := second.media.audio_graphs.data[0].g
+
+	Output :: struct {
+		device:        media.Audio_Output,
+		mutex:         sync.Mutex,
+		changed:       sync.Cond,
+		expect_silent: bool,
+		wrote:         bool,
+	}
+	first_output, second_output: Output
+	open_output :: proc(rate: int, silent: bool, data: rawptr) -> ^media.Audio_Output {
+		output := (^Output)(data)
+		if silent != output.expect_silent do return nil
+		no_op :: proc(_: ^media.Audio_Output) {}
+		output.device = {
+			impl = output, .rate, clocked_silence = true,
+			write = proc(device: ^media.Audio_Output, samples: []f32) -> int {
+				output := (^Output)(device.impl)
+				sync.mutex_lock(&output.mutex)
+				output.wrote = true
+				sync.cond_signal(&output.changed)
+				sync.mutex_unlock(&output.mutex)
+				return len(samples) / webaudio.OUTPUT_CHANNELS
+			},
+			// One accepted quantum is enough. Simulate a full queue until suspend.
+			room = proc(device: ^media.Audio_Output) -> int {
+				return 0 if (^Output)(device.impl).wrote else webaudio.RENDER_QUANTUM
+			},
+			queued = proc(device: ^media.Audio_Output) -> int {
+				return webaudio.RENDER_QUANTUM if (^Output)(device.impl).wrote else 0
+			},
+			position = proc(_: ^media.Audio_Output) -> (i64, i64) { return 0, 0 },
+			start = no_op, stop = no_op, destroy = no_op,
+			set_gain = proc(_: ^media.Audio_Output, _: f32) {},
+			failed   = proc(_: ^media.Audio_Output) -> bool { return false },
+		}
+		return &output.device
+	}
+
+	progressed :: proc(output: ^Output, graph: ^webaudio.Graph, since: f64) -> bool {
+		// Bound a missing write without pacing the simulated device.
+		OUTPUT_WAIT :: 3 * time.Second
+		deadline := time.monotonic_advance(time.monotonic_now(), OUTPUT_WAIT)
+		{
+			sync.mutex_lock(&output.mutex)
+			defer sync.mutex_unlock(&output.mutex)
+
+			for !output.wrote {
+				remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+				if remaining <= 0 do return false
+				_ = sync.cond_wait_with_timeout(&output.changed, &output.mutex, remaining)
+			}
+		}
+		return webaudio.graph_time(graph) > since
+	}
+	// Each output must outlive its graph worker, including when a check fails.
+	defer {
+		webaudio.graph_suspend(first_graph)
+		webaudio.graph_suspend(second_graph)
+	}
+	first_graph.thread.open, first_graph.thread.open_data   = open_output, &first_output
+	second_graph.thread.open, second_graph.thread.open_data = open_output, &second_output
+	media_note_input(first, dom.Event {type = "pointerdown"})
+	api_host_web_audio_resume(&first_call, first_id)
+	api_host_web_audio_resume(&second_call, second_id)
+	if !testing.expect(t, progressed(&first_output, first_graph, 0), "the first profile starts with auto") do return
+	if !testing.expect_value(t, webaudio.graph_state(second_graph), webaudio.Graph_State.Suspended) do return
+	if !testing.expect(t, api_host_web_audio_suspend(&first_call, first_id)) do return
+	stopped := webaudio.graph_time(first_graph)
+
+	if !testing.expect_value(t, config.set_from_string(&first_prefs, "media.audio.backend", "null", .User), config.Set_Error.None) do return
+	settings_replace(&first_settings, settings_from_prefs(&first_prefs))
+	if !testing.expect_value(t, config.set_from_string(&second_prefs, "media.audio.backend", "auto", .User), config.Set_Error.None) do return
+	settings_replace(&second_settings, settings_from_prefs(&second_prefs))
+
+	first_output.expect_silent, first_output.wrote = true, false
+	api_host_web_audio_resume(&first_call, first_id)
+	media_note_input(second, dom.Event {type = "pointerdown"})
+	testing.expect(t, progressed(&first_output, first_graph, stopped), "the first profile resumes with null")
+	testing.expect(t, progressed(&second_output, second_graph, 0), "the second profile starts with auto after activation")
+
+	if !testing.expect_value(t, config.set_from_string(&first_prefs, "media.audio.backend", "auto", .User), config.Set_Error.None) do return
+	settings_replace(&first_settings, settings_from_prefs(&first_prefs))
+	if !testing.expect_value(t, config.set_from_string(&second_prefs, "media.audio.backend", "null", .User), config.Set_Error.None) do return
+	settings_replace(&second_settings, settings_from_prefs(&second_prefs))
+	testing.expect(t, !intrinsics.atomic_load(&first_graph.thread.audio_null), "the second profile cannot publish to the first graph")
+	testing.expect(t, intrinsics.atomic_load(&second_graph.thread.audio_null), "the running graph receives its profile's change")
+}

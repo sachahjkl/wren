@@ -4,7 +4,6 @@
 #import "std:sys/darwin"
 #import "std:temporal"
 #import "std:testing"
-#import "wb:base"
 
 @(test)
 darwin_shutdown_raises_quality_without_lowering_the_interface :: proc(test: ^testing.T) {
@@ -38,10 +37,11 @@ darwin_shutdown_watchdog_reports_and_stops :: proc(test: ^testing.T) {
 	REPORT_DEADLINE :: 5 * temporal.Second
 	// This probe runs in the test process and must never force an exit.
 	NO_FORCED_EXIT :: 0
-	shutdown_begin("", warn_ms = int(REPORT_TICK / temporal.Millisecond), force_ms = NO_FORCED_EXIT, tick = REPORT_TICK)
-	reported := base.await(test, proc(_: ^testing.T) -> bool {
-			return shutdown_reports() > 0
-		}, REPORT_DEADLINE)
+	warning := Shutdown_Test_Log {level = .Warning}
+	push_context (logger = shutdown_test_logger(&warning)) {
+		shutdown_begin("", warn_ms = int(REPORT_TICK / temporal.Millisecond), force_ms = NO_FORCED_EXIT, tick = REPORT_TICK)
+	}
+	reported := host_test_wait(&warning.event, REPORT_DEADLINE)
 	shutdown_end()
 	testing.expect(test, reported, "the watchdog reports after its timed wait")
 	testing.expect(test, shutdown_reports() == 0, "joining the watchdog clears its state")

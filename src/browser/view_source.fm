@@ -13,9 +13,14 @@
 VIEW_SOURCE :: "view-source:"
 VIEW_SOURCE_MAX :: 8 << 20 // bytes of source shown (the rest is cut, with a note)
 
+@(private)
+view_source_available :: proc(t: ^Tab) -> bool {
+	return t != nil && t.kind == .Web && t.url != "" && !strings.has_prefix(t.url, VIEW_SOURCE)
+}
+
 // Opens the source of the tab's page in a new tab.
 view_source :: proc(app: ^App, t: ^Tab) {
-	if t == nil || t.kind != .Web || t.url == "" || strings.has_prefix(t.url, VIEW_SOURCE) { return }
+	if !view_source_available(t) do return
 	open_in_new_tab(app, (strings.concatenate([]string {VIEW_SOURCE, t.url}, context.temp_allocator) or_else ""), origin = .Replay)
 }
 

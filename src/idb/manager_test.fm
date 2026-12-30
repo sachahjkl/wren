@@ -1,5 +1,6 @@
 #module idb
 
+#import "base:target"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:slice"
@@ -40,7 +41,7 @@ test_root :: proc() -> string {
 }
 
 // A manager whose disk work is queued and run on demand, to see the order things happen in.
-Job :: struct { work, done: proc(rawptr), data: rawptr }
+Job :: struct { work, done, discard: proc(rawptr), data: rawptr }
 
 @(private, thread_local)
 jobs: collections.Array(Job)
@@ -48,13 +49,18 @@ jobs: collections.Array(Job)
 clock: f64
 
 @(private)
-test_submit :: proc(_: rawptr, work, done: proc(data: rawptr), data: rawptr) { _ = collections.append(&jobs, Job { work, done, data }) }
+test_submit :: proc(_: rawptr, work, done, discard: proc(data: rawptr), data: rawptr) {
+	_ = collections.append(&jobs, Job {work, done, discard, data})
+}
 
 @(private)
 run_jobs :: proc() -> int {
 	n := 0
 
-	for jobs.count > 0 {
+	// The fixtures queue only short chains. Stop if a completion starts resubmitting indefinitely.
+	JOB_LIMIT :: 1024
+
+	for jobs.count > 0 && n < JOB_LIMIT {
 		j := jobs.data[0]
 		collections.ordered_remove(&jobs, 0)
 		j.work(j.data)
@@ -62,6 +68,7 @@ run_jobs :: proc() -> int {
 		n += 1
 	}
 
+	assert(jobs.count == 0)
 	return n
 }
 
@@ -93,7 +100,6 @@ harness_init :: proc(h: ^Harness, name: string, async: bool = false, settings: M
 	}
 	s, ok := settings.?
 	if !ok { s = settings_default() }
-	if async { s.sync_write_bytes = 0 } // (the write is a job of the pool: the tests run it when they choose)
 	collections.clear(&jobs)
 	manager_init(&h.m, s, h.dir, test_submit if async else nil, nil, test_now, context.allocator)
 	h.events = collections.map_make(u64, collections.Array(Event), 0, context.allocator)
@@ -192,7 +198,7 @@ kinds :: proc(evs: collections.Array(Event)) -> string {
 
 	for e, i in collections.to_slice(&evs) {
 		if i > 0 { _ = strings.builder_write_byte(&b, ' ') }
-		_, _ = strings.builder_write_string(&b, fmt.temp("{}", (proc "contextless" (_v: Event_Kind) -> string { #partial switch _v { case .None: return "None"; case .Task: return "Task"; case .Open_Upgrade: return "Open_Upgrade"; case .Open_Done: return "Open_Done"; case .Open_Error: return "Open_Error"; case .Blocked: return "Blocked"; case .Version_Change: return "Version_Change"; case .Delete_Done: return "Delete_Done"; case .Delete_Error: return "Delete_Error"; case .Tx_Started: return "Tx_Started"; case .Tx_Complete: return "Tx_Complete"; case .Tx_Aborted: return "Tx_Aborted"; case .Conn_Closed: return "Conn_Closed"; case .List: return "List"; }; return "" })(e.kind)))
+		_, _ = strings.builder_write_string(&b, fmt.temp("{}", (proc "contextless" (_v: Event_Kind) -> string { #partial switch _v { case .None: return "None"; case .Task: return "Task"; case .Open_Upgrade: return "Open_Upgrade"; case .Open_Done: return "Open_Done"; case .Open_Error: return "Open_Error"; case .Blocked: return "Blocked"; case .Version_Change: return "Version_Change"; case .Delete_Done: return "Delete_Done"; case .Delete_Error: return "Delete_Error"; case .Tx_Started: return "Tx_Started"; case .Tx_Complete: return "Tx_Complete"; case .Tx_Aborted: return "Tx_Aborted"; case .Conn_Closed: return "Conn_Closed"; case .List: return "List"; case .Bucket_Delete: return "Bucket_Delete"; }; return "" })(e.kind)))
 	}
 
 	return strings.to_string(&b)
@@ -506,9 +512,647 @@ the_write_waits_for_the_disk :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_journal_is_opened_and_written_by_the_job :: proc(t: ^testing.T) {
+	modes := [false, true]
+
+	for strict in modes {
+		name := "strict-journal" if strict else "relaxed-journal"
+		h: Harness
+		harness_init(&h, name, async = true)
+		defer harness_destroy(&h)
+		settings := settings_default()
+		if strict { settings.durability = .Strict }
+		manager_set_settings(&h.m, settings)
+		c := new_client(&h)
+		defer client_destroy(c)
+		open_database(c, "d", 1, true)
+		run_jobs()
+		upgrade := last_of(drain(&h, c), .Open_Upgrade)
+		store   := create_store(c, upgrade.tx, "s")
+		testing.expect(t, store != 0)
+		o    := collections.get(&h.m.origins, c.origin) or_else nil
+		path := origin_file(o, o.jgen)
+
+		testing.expect_value(t, tx_commit(c, upgrade.tx), Error.None)
+		testing.expect(t, !file_exists(path), "The journal does not exist until the worker runs.")
+		early := drain(&h, c)
+		testing.expect_value(t, kinds(early), "")
+		testing.expect_value(t, jobs.count, 1)
+		if jobs.count != 1 do continue
+		first := jobs.data[0]
+		collections.ordered_remove(&jobs, 0)
+		first.work(first.data)
+		testing.expect(t, file_exists(path), "The worker created the journal.")
+		testing.expect(t, !file_valid(o.jfile), "Only completion publishes the handle.")
+		testing.expect_value(t, kinds(drain(&h, c)), "")
+		first.done(first.data)
+		opened := drain(&h, c)
+		testing.expect_value(t, kinds(opened), "Tx_Complete Open_Done")
+		conn := last_of(opened, .Open_Done).conn
+		if conn == 0 do continue
+		first_size, _ := file_size(o.jfile)
+		testing.expect(t, first_size > HEADER_SIZE)
+
+		write := txn(c, conn, {store}, .Read_Write)
+		drain(&h, c)
+		testing.expect_value(t, put(c, write, store, str_key("key"), "value"), Error.None)
+		testing.expect_value(t, tx_commit(c, write), Error.None)
+		size, _ := file_size(o.jfile)
+		testing.expect_value(t, size, first_size)
+		testing.expect_value(t, kinds(drain(&h, c)), "")
+		testing.expect_value(t, jobs.count, 1)
+		run_jobs()
+		testing.expect_value(t, kinds(drain(&h, c)), "Tx_Complete")
+		size, _ = file_size(o.jfile)
+		testing.expect(t, size > first_size)
+		testing.expect_value(t, o.unsynced, 0 if strict else size)
+	}
+}
+
+@(test)
+a_refused_journal_write_aborts_the_upgrade_without_creating_a_file :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(&h, "refused-journal")
+	defer harness_destroy(&h)
+	c := new_client(&h)
+	defer client_destroy(c)
+	request   := open_database(c, "d", 1, true)
+	upgrade   := last_of(drain(&h, c), .Open_Upgrade)
+	origin    := collections.get(&h.m.origins, c.origin) or_else nil
+	path      := origin_file(origin, origin.jgen)
+	h.m.submit = proc(_: rawptr, work, done, discard: proc(rawptr), data: rawptr) { discard(data) }
+
+	testing.expect_value(t, tx_commit(c, upgrade.tx), Error.None)
+	events := drain(&h, c)
+	testing.expect_value(t, kinds(events), "Tx_Aborted Open_Error")
+	testing.expect_value(t, last_of(events, .Tx_Aborted).err, Error.Io)
+	testing.expect_value(t, last_of(events, .Open_Error).err, Error.Aborted)
+	testing.expect_value(t, last_of(events, .Open_Error).req, request)
+	testing.expect(t, !file_exists(path))
+	testing.expect(t, !origin.writing && !client_busy(c))
+	testing.expect_value(t, h.m.txs.count, 0)
+	testing.expect_value(t, h.m.life.refs.load(.Acquire), 1)
+}
+
+@(test)
+clearing_site_data_retries_a_refused_wipe_after_a_discarded_write :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(&h, "clear-refused", async = true)
+	defer harness_destroy(&h)
+	c := new_client(&h)
+	defer client_destroy(c)
+	conn, _ := open_and_upgrade(&h, c, "d", 1, true, make_store)
+	origin  := collections.get(&h.m.origins, c.origin) or_else nil
+	path    := origin_file(origin, origin.jgen)
+	write   := txn(c, conn, {test_store}, .Read_Write)
+	drain(&h, c)
+	testing.expect_value(t, put(c, write, test_store, str_key("key"), "value"), Error.None)
+	testing.expect_value(t, tx_commit(c, write), Error.None)
+	clear_request, error := client_clear_bucket(c, c.origin)
+	testing.expect_value(t, error, Error.None)
+	testing.expect_value(t, kinds(drain(&h, c)), "Conn_Closed")
+	testing.expect_value(t, jobs.count, 1)
+	if jobs.count != 1 do return
+	batch := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	batch.discard(batch.data)
+	events := drain(&h, c)
+	testing.expect_value(t, kinds(events), "Tx_Aborted")
+	testing.expect_value(t, last_of(events, .Tx_Aborted).err, Error.Io)
+	testing.expect_value(t, jobs.count, 1)
+	if jobs.count != 1 do return
+	wipe := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	wipe.discard(wipe.data)
+	clear_result := last_of(drain(&h, c), .Bucket_Delete)
+	testing.expect_value(t, clear_result.req, clear_request)
+	testing.expect_value(t, clear_result.err, Error.Io)
+	testing.expect(t, origin.clear_pending && !origin.writing && file_exists(path))
+	open_database(c, "d", 1, true)
+	events = drain(&h, c)
+	testing.expect_value(t, kinds(events), "Open_Error")
+	testing.expect_value(t, last_of(events, .Open_Error).err, Error.Io)
+
+	manager_tick(&h.m)
+	testing.expect_value(t, run_jobs(), 1)
+	testing.expect(t, !origin.clear_pending && !file_exists(path))
+	testing.expect_value(t, h.m.txs.count, 0)
+	testing.expect_value(t, h.m.life.refs.load(.Acquire), 1)
+}
+
+@(test)
+a_refused_origin_read_finishes_requests_and_can_retry :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(&h, "origin-read-refused", async = true)
+	defer harness_destroy(&h)
+	c := new_client(&h)
+	defer client_destroy(c)
+	open     := open_database(c, "db", 1, true)
+	deletion := delete_database(c, "db")
+	list     := list_databases(c)
+	if !testing.expect_value(t, jobs.count, 1) do return
+	read := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	read.discard(read.data)
+	events      := drain(&h, c)
+	tokens      := [open, deletion, list]
+	event_kinds := [Event_Kind.Open_Error, .Delete_Error, .List]
+
+	for kind, index in event_kinds {
+		event := last_of(events, kind)
+		testing.expect_value(t, event.req, tokens[index])
+		testing.expect_value(t, event.err, Error.Io)
+	}
+
+	testing.expect(t, !client_busy(c))
+	testing.expect_value(t, h.m.life.refs.load(.Acquire), 1)
+	open_database(c, "db", 1, true)
+	run_jobs()
+	testing.expect_value(t, kinds(drain(&h, c)), "Open_Upgrade")
+}
+
+@(test)
+a_refused_store_read_finishes_transactions_and_upgrades :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(&h, "store-read-refused")
+	c       := new_client(&h)
+	conn, _ := open_and_upgrade(&h, c, "db", 1, true, make_store)
+	close_connection(c, conn)
+	client_destroy(c)
+	harness_destroy(&h)
+
+	harness_init(&h, "store-read-refused", fresh = false)
+	defer harness_destroy(&h)
+	c = new_client(&h)
+	defer client_destroy(c)
+	conn, _    = open_and_upgrade(&h, c, "db", 1, false, nil)
+	h.m.submit = proc(_: rawptr, work, done, discard: proc(rawptr), data: rawptr) { discard(data) }
+	transaction, started, err := begin_transaction(c, conn, {test_store}, .Read_Only, false)
+	testing.expect_value(t, err, Error.None)
+	testing.expect(t, !started)
+	aborted := last_of(drain(&h, c), .Tx_Aborted)
+	testing.expect_value(t, aborted.tx, transaction)
+	testing.expect_value(t, aborted.err, Error.Io)
+	close_connection(c, conn)
+	request := open_database(c, "db", 2, true)
+	event   := last_of(drain(&h, c), .Open_Error)
+	testing.expect_value(t, event.req, request)
+	testing.expect_value(t, event.err, Error.Io)
+	testing.expect(t, !client_busy(c))
+	testing.expect_value(t, h.m.life.refs.load(.Acquire), 1)
+}
+
+@(test)
+a_strict_sync_failure_rolls_back_the_journal_and_upgrade :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(&h, "strict-sync-refused")
+	defer harness_destroy(&h)
+	c := new_client(&h)
+	defer client_destroy(c)
+	conn, _ := open_and_upgrade(&h, c, "db", 1, true, make_store)
+	close_connection(c, conn)
+	o := collections.get(&h.m.origins, c.origin) or_else nil
+	committed_length       := o.file_len
+	h.m.settings.durability = .Strict
+	h.m.submit = test_submit
+	request   := open_database(c, "db", 2, true)
+	upgrade   := last_of(drain(&h, c), .Open_Upgrade)
+	testing.expect_value(t, tx_commit(c, upgrade.tx), Error.None)
+	if !testing.expect_value(t, jobs.count, 1) do return
+	job := (^Write_Job)(jobs.data[0].data)
+	testing.expect(t, job.flush)
+	job.sync_file = proc(_: File) -> bool { return false }
+	testing.expect(t, run_next_job())
+	events := drain(&h, c)
+	testing.expect_value(t, last_of(events, .Tx_Aborted).err, Error.Io)
+	testing.expect_value(t, last_of(events, .Open_Error).req, request)
+	testing.expect_value(t, last_of(events, .Open_Error).err, Error.Aborted)
+	size, ok := file_size(o.jfile)
+	testing.expect(t, ok)
+	testing.expect_value(t, size, committed_length)
+	testing.expect_value(t, o.file_len, committed_length)
+	open_database(c, "db", 1, true)
+	testing.expect_value(t, last_of(drain(&h, c), .Open_Done).v1, 1)
+}
+
+@(test)
+worker_loaded_values_stay_resident_without_a_value_cache :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(&h, "worker-values")
+	c       := new_client(&h)
+	conn, _ := open_and_upgrade(&h, c, "db", 1, true, make_store)
+	key     := str_key("key")
+	write   := txn(c, conn, {test_store}, .Read_Write)
+	testing.expect_value(t, put(c, write, test_store, key, "saved"), Error.None)
+	testing.expect_value(t, tx_commit(c, write), Error.None)
+	client_destroy(c)
+	harness_destroy(&h)
+
+	settings := settings_default()
+	settings.value_cache_bytes = 0
+	harness_init(&h, "worker-values", async = true, settings = settings, fresh = false)
+	defer harness_destroy(&h)
+	h.m.retain_values = true
+	c = new_client(&h)
+	defer client_destroy(c)
+	conn, _ = open_and_upgrade(&h, c, "db", 1, false, nil)
+	read, started, error := begin_transaction(c, conn, {test_store}, .Read_Only, false)
+	testing.expect_value(t, error, Error.None)
+	testing.expect(t, !started)
+	testing.expect_value(t, run_jobs(), 1)
+	testing.expect_value(t, kinds(drain(&h, c)), "Tx_Started")
+	value, found, result := get(c, read, test_store, key)
+	testing.expect_value(t, result, Error.None)
+	testing.expect(t, found)
+	testing.expect_value(t, value, "saved")
+	testing.expect_value(t, tx_commit(c, read), Error.None)
+}
+
+@(test)
+an_upgrade_request_reports_abort_after_a_constraint_failure :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(&h, "upgrade-constraint")
+	defer harness_destroy(&h)
+	c := new_client(&h)
+	defer client_destroy(c)
+	request := open_database(c, "db", 1, true)
+	upgrade := last_of(drain(&h, c), .Open_Upgrade)
+	store   := create_store(c, upgrade.tx, "records")
+	key     := str_key("key")
+	testing.expect_value(t, put(c, upgrade.tx, store, key, "first", no_overwrite = true), Error.None)
+	error := put(c, upgrade.tx, store, key, "second", no_overwrite = true)
+	testing.expect_value(t, error, Error.Constraint)
+	tx_abort(c, upgrade.tx, error)
+	events := drain(&h, c)
+	testing.expect_value(t, last_of(events, .Tx_Aborted).err, Error.Constraint)
+	testing.expect_value(t, last_of(events, .Open_Error).req, request)
+	testing.expect_value(t, last_of(events, .Open_Error).err, Error.Aborted)
+}
+
+@(test)
+value_read_refusal_and_io_failure_do_not_finish_the_transaction :: proc(t: ^testing.T) {
+	h: Harness
+	settings := settings_default()
+	settings.value_cache_bytes = 0
+	harness_init(&h, "value-read-failures", async = true, settings = settings)
+	defer harness_destroy(&h)
+	c := new_client(&h)
+	defer client_destroy(c)
+	conn, _ := open_and_upgrade(&h, c, "db", 1, true, make_store)
+	write   := txn(c, conn, {test_store}, .Read_Write)
+	testing.expect_value(t, put(c, write, test_store, str_key("key"), "saved"), Error.None)
+	testing.expect_value(t, tx_commit(c, write), Error.None)
+	run_jobs()
+	read := txn(c, conn, {test_store}, .Read_Only)
+	drain(&h, c)
+	request := rq(.Get)
+	w_uv(&request, u64(test_store))
+	w_uv(&request, 0) // Query the store.
+	w_u8(&request, 0) // No key bounds.
+	w_u8(&request, 0) // Return the value.
+	frame := collections.to_slice(&request.data)
+
+	testing.expect_value(t, tx_read(c, read, frame), Error.None)
+	if !testing.expect_value(t, jobs.count, 1) do return
+	refused := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	refused.discard(refused.data)
+	failure := last_of(drain(&h, c), .Read_Result)
+	testing.expect_value(t, failure.tx, read)
+	testing.expect_value(t, failure.err, Error.Io)
+	testing.expect_value(t, len(failure.data), 0)
+
+	testing.expect_value(t, tx_read(c, read, frame), Error.None)
+	if !testing.expect_value(t, jobs.count, 1) do return
+	job := (^Read_Job)(jobs.data[0].data)
+	// Point the range at EOF so the worker must report a short read.
+	job.ranges.data[0].offset = job.o.file_len
+	testing.expect_value(t, run_jobs(), 1)
+	failure = last_of(drain(&h, c), .Read_Result)
+	testing.expect_value(t, failure.tx, read)
+	testing.expect_value(t, failure.err, Error.Io)
+	testing.expect_value(t, len(failure.data), 0)
+
+	testing.expect_value(t, tx_read(c, read, frame), Error.None)
+	testing.expect_value(t, run_jobs(), 1)
+	result := last_of(drain(&h, c), .Read_Result)
+	testing.expect_value(t, result.err, Error.None)
+	testing.expect_value(t, tx_commit(c, read), Error.None)
+	testing.expect_value(t, kinds(drain(&h, c)), "Tx_Complete")
+}
+
+@(test)
+value_read_rejects_invalid_journals :: proc(t: ^testing.T) {
+	h: Harness
+	settings := settings_default()
+	settings.value_cache_bytes = 0
+	harness_init(&h, "value-read-journals", async = true, settings = settings)
+	defer harness_destroy(&h)
+	c := new_client(&h)
+	defer client_destroy(c)
+	conn, _ := open_and_upgrade(&h, c, "db", 1, true, make_store)
+	write   := txn(c, conn, {test_store}, .Read_Write)
+	testing.expect_value(t, put(c, write, test_store, str_key("a"), "saved"), Error.None)
+	testing.expect_value(t, put(c, write, test_store, str_key("b"), "later"), Error.None)
+	testing.expect_value(t, tx_commit(c, write), Error.None)
+	run_jobs()
+	read := txn(c, conn, {test_store}, .Read_Only)
+	drain(&h, c)
+	request := rq(.Get)
+	w_uv(&request, u64(test_store))
+	w_uv(&request, 0) // Query the store.
+	w_u8(&request, 0) // No key bounds.
+	w_u8(&request, 0) // Return the value.
+	frame  := collections.to_slice(&request.data)
+	origin := collections.get(&h.m.origins, c.origin) or_else nil
+	path   := origin_file(origin, origin.jgen)
+	backup := fmt.temp("{}.saved", path)
+	journal, status := os.read_entire_file(path, context.temp_allocator)
+	if !testing.expect_value(t, status, os.Error.None) do return
+	defer { _ = run_jobs() }
+
+	Fixture :: enum {
+		Short_Header, Truncated_Tail, Foreign, Future, Replacement, Directory, Symlink,
+		Header_Range, File_Overflow, Buffer_Start, Buffer_Length, Negative_Length,
+	}
+
+	for fixture in ([]Fixture {
+			.Short_Header, .Truncated_Tail, .Foreign, .Future, .Replacement, .Directory, .Symlink,
+			.Header_Range, .File_Overflow, .Buffer_Start, .Buffer_Length, .Negative_Length,
+		}) {
+		#if target.OS == .Windows {
+			if fixture == .Symlink do continue
+		}
+		if !testing.expect_value(t, tx_read(c, read, frame), Error.None) do return
+		if !testing.expect_value(t, jobs.count, 1) do return
+		job := (^Read_Job)(jobs.data[0].data)
+		if !testing.expect_value(t, job.ranges.count, 1) do return
+		range     := job.ranges.data[0]
+		value_end := range.offset + i64(range.length)
+		if !testing.expect(t, value_end < i64(len(journal))) do return
+		moved := false
+		defer if moved {
+			_ = os.remove(path)
+			testing.expect(t, file_rename(backup, path))
+		}
+
+		switch fixture {
+		case .Short_Header:
+			if !testing.expect(t, file_truncate(origin.jfile, HEADER_SIZE - 1)) do return
+		case .Truncated_Tail:
+			if !testing.expect(t, file_truncate(origin.jfile, value_end)) do return
+		case .Foreign:
+			if !testing.expect(t, file_write_at(origin.jfile, 0, []byte { 'X' })) do return
+		case .Future:
+			if !testing.expect(t, file_write_at(origin.jfile, len(FILE_MAGIC), []byte { byte(FILE_FORMAT + 1) })) do return
+		case .Replacement, .Directory, .Symlink:
+			moved = file_rename(path, backup)
+			if !testing.expect(t, moved) do return
+			switch fixture {
+			case .Replacement:
+				replacement := slice.clone(journal, context.temp_allocator) or { testing.expect(t, false); return }
+				copy(replacement[range.offset:value_end], transmute([]byte) "other")
+				if !testing.expect_value(t, os.write_entire_file(path, replacement), os.Error.None) do return
+			case .Directory: if !testing.expect_value(t, os.make_directory(path), os.Error.None) do return
+			case .Symlink: if !testing.expect_value(t, os.symlink(backup, path), os.Error.None) do return
+			case: assert(false)
+			}
+		case .Header_Range:
+			job.ranges.data[0].offset = 0
+		case .File_Overflow:
+			job.ranges.data[0].offset = max(i64)
+		case .Buffer_Start:
+			job.ranges.data[0].start = job.reply.data.count + 1
+		case .Buffer_Length:
+			job.ranges.data[0].length = max(int)
+		case .Negative_Length:
+			job.ranges.data[0].length = -1
+		}
+
+		testing.expect_value(t, run_jobs(), 1)
+		events := drain(&h, c)
+		testing.expect_value(t, events.count, 1)
+		result := last_of(events, .Read_Result)
+		testing.expect_value(t, result.tx, read)
+		testing.expectf(t, result.err == .Io && len(result.data) == 0, "fixture {} returned {} and {} bytes", fixture, result.err, len(result.data))
+		#partial switch fixture {
+		case .Short_Header, .Truncated_Tail, .Foreign, .Future:
+			testing.expect(t, file_write_at(origin.jfile, 0, journal))
+		}
+	}
+
+	testing.expect_value(t, tx_read(c, read, frame), Error.None)
+	testing.expect_value(t, run_jobs(), 1)
+	events := drain(&h, c)
+	testing.expect_value(t, events.count, 1)
+	result := last_of(events, .Read_Result)
+	testing.expect_value(t, result.err, Error.None)
+	reply := Reader {data = result.data}
+	testing.expect(t, r_u8(&reply) != 0)
+	testing.expect_value(t, string(r_bytes(&reply)), string(str_key("a")))
+	testing.expect_value(t, r_str(&reply), "saved")
+	testing.expect(t, !reply.bad)
+	testing.expect_value(t, tx_commit(c, read), Error.None)
+}
+
+@(test)
+value_reads_drop_aborted_replies_and_keep_clear_waiting :: proc(t: ^testing.T) {
+	h: Harness
+	settings := settings_default()
+	settings.value_cache_bytes = 0
+	harness_init(&h, "value-read-cancel", async = true, settings = settings)
+	defer harness_destroy(&h)
+	c := new_client(&h)
+	defer client_destroy(c)
+	conn, _ := open_and_upgrade(&h, c, "db", 1, true, make_store)
+	write   := txn(c, conn, {test_store}, .Read_Write)
+	testing.expect_value(t, put(c, write, test_store, str_key("key"), "saved"), Error.None)
+	testing.expect_value(t, tx_commit(c, write), Error.None)
+	run_jobs()
+
+	request := rq(.Get_All)
+	w_uv(&request, u64(test_store))
+	w_uv(&request, 0) // Query the store.
+	w_u8(&request, 0) // No key bounds.
+	VALUES_ONLY :: 2 // The list reply contains values without keys.
+	w_u8(&request, VALUES_ONLY)
+	w_u8(&request, 0) // Forward order.
+	w_uv(&request, 0) // No item limit.
+	frame := collections.to_slice(&request.data)
+	read  := txn(c, conn, {test_store}, .Read_Only)
+	drain(&h, c)
+	testing.expect_value(t, tx_read(c, read, frame), Error.None)
+	testing.expect_value(t, run_jobs(), 1)
+	testing.expect_value(t, tx_abort(c, read, .Aborted), Error.None)
+	testing.expect_value(t, kinds(drain(&h, c)), "Tx_Aborted")
+	testing.expect_value(t, c.read_slots, 0)
+
+	read = txn(c, conn, {test_store}, .Read_Only)
+	drain(&h, c)
+	testing.expect_value(t, tx_read(c, read, frame), Error.None)
+	bucket_request, error := client_clear_bucket(c, c.origin)
+	testing.expect_value(t, error, Error.None)
+	events := drain(&h, c)
+	testing.expect_value(t, kinds(events), "Tx_Aborted Conn_Closed")
+	abort := last_of(events, .Tx_Aborted)
+	testing.expect_value(t, abort.tx, read)
+	testing.expect_value(t, abort.err, Error.Aborted)
+	testing.expect_value(t, c.read_slots, 0)
+	testing.expect_value(t, jobs.count, 1)
+	testing.expect(t, run_next_job())
+	testing.expect(t, !client_has_events(c))
+	testing.expect_value(t, jobs.count, 1)
+	testing.expect(t, run_next_job())
+	events = drain(&h, c)
+	testing.expect_value(t, kinds(events), "Bucket_Delete")
+	deleted := last_of(events, .Bucket_Delete)
+	testing.expect_value(t, deleted.req, bucket_request)
+	testing.expect_value(t, deleted.err, Error.None)
+}
+
+@(test)
+value_read_retries_remapped_ranges_after_compaction :: proc(t: ^testing.T) {
+	h: Harness
+	settings := settings_default()
+	settings.value_cache_bytes = 0
+	harness_init(&h, "value-read-remap", async = true, settings = settings)
+	defer harness_destroy(&h)
+	c := new_client(&h)
+	defer client_destroy(c)
+	conn, _ := open_and_upgrade(&h, c, "db", 1, true, make_store)
+	write   := txn(c, conn, {test_store}, .Read_Write)
+	key     := str_key("cursor")
+	testing.expect_value(t, put(c, write, test_store, key, "saved"), Error.None)
+	testing.expect_value(t, tx_commit(c, write), Error.None)
+	run_jobs()
+	read := txn(c, conn, {test_store}, .Read_Only)
+	drain(&h, c)
+	request := rq(.Cursor)
+	w_uv(&request, u64(test_store))
+	w_uv(&request, 0) // Query the store.
+	w_u8(&request, 0) // No key bounds.
+	w_u8(&request, u8(Direction.Next))
+	w_u8(&request, 0) // Start before the first key.
+	w_bytes(&request, nil)
+	w_bytes(&request, nil)
+	w_u8(&request, 0) // No target key.
+	w_bytes(&request, nil)
+	w_u8(&request, 0) // No target primary key.
+	w_bytes(&request, nil)
+	w_uv(&request, 1) // Advance one record.
+	w_u8(&request, 0) // Return the value.
+	testing.expect_value(t, tx_read(c, read, collections.to_slice(&request.data)), Error.None)
+	if !testing.expect_value(t, jobs.count, 1) do return
+	waiting := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	o        := collections.get(&h.m.origins, c.origin) or_else nil
+	old_path := origin_file(o, o.jgen)
+	// Trigger compaction without growing the fixture journal.
+	h.m.settings.compact_min_bytes, h.m.settings.compact_ratio = 0, 0
+	manager_compact(&h.m, c.origin)
+	h.m.settings.compact_min_bytes, h.m.settings.compact_ratio = settings.compact_min_bytes, settings.compact_ratio
+	run_jobs()
+	testing.expect(t, file_exists(old_path))
+	// Simulate a missing old path after publication but before the read worker opens it.
+	backup := fmt.temp("{}.saved", old_path)
+	moved  := file_rename(old_path, backup)
+	testing.expect(t, moved)
+	waiting.work(waiting.data)
+	if moved { testing.expect(t, file_rename(backup, old_path)) }
+	waiting.done(waiting.data)
+	testing.expect(t, !client_has_events(c))
+	testing.expect_value(t, run_jobs(), 2) // Retry on the new generation, then retire the old journal.
+	testing.expect(t, !file_exists(old_path))
+	// Keep teardown safe if the regression leaves compaction waiting for a read that already finished.
+	compaction_finish(&h.m, o)
+	run_jobs()
+	event := last_of(drain(&h, c), .Read_Result)
+	testing.expect_value(t, event.err, Error.None)
+	reply := Reader {data = event.data}
+	testing.expect(t, r_u8(&reply) != 0)
+	testing.expect_value(t, string(r_bytes(&reply)), string(key))
+	testing.expect_value(t, string(r_bytes(&reply)), string(key))
+	testing.expect_value(t, r_str(&reply), "saved")
+	testing.expect(t, !reply.bad)
+	testing.expect_value(t, tx_commit(c, read), Error.None)
+}
+
+@(test)
+site_clear_waits_for_the_compaction_generation :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(&h, "clear-compaction")
+	defer harness_destroy(&h)
+	c := new_client(&h)
+	defer client_destroy(c)
+	conn, _ := open_and_upgrade(&h, c, "db", 1, true, make_store)
+	close_connection(c, conn)
+	o         := collections.get(&h.m.origins, c.origin) or_else nil
+	old_path  := origin_file(o, o.jgen)
+	new_path  := origin_file(o, o.jgen + 1)
+	h.m.submit = test_submit
+	// Make the existing journal eligible without generating a large fixture.
+	h.m.settings.compact_min_bytes = 0
+	h.m.settings.compact_ratio     = 0
+	manager_compact(&h.m, c.origin)
+	if !testing.expect(t, run_next_job()) do return
+	if !testing.expect_value(t, jobs.count, 1) do return
+	tail := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	tail.work(tail.data)
+	testing.expect(t, file_exists(new_path))
+	request, error := client_clear_bucket(c, c.origin)
+	testing.expect_value(t, error, Error.None)
+	testing.expect_value(t, jobs.count, 0)
+	testing.expect(t, !client_has_events(c))
+	tail.done(tail.data)
+	testing.expect(t, file_exists(old_path) && file_exists(new_path))
+	testing.expect_value(t, run_jobs(), 1)
+	event := last_of(drain(&h, c), .Bucket_Delete)
+	testing.expect_value(t, event.req, request)
+	testing.expect_value(t, event.err, Error.None)
+	testing.expect(t, !file_exists(old_path) && !file_exists(new_path))
+}
+
+@(test)
+a_discarded_database_deletion_cannot_undo_a_site_clear :: proc(t: ^testing.T) {
+	h: Harness
+	harness_init(&h, "clear-system-delete")
+	defer harness_destroy(&h)
+	c := new_client(&h)
+	defer client_destroy(c)
+	conn, _ := open_and_upgrade(&h, c, "db", 1, true, make_store)
+	close_connection(c, conn)
+	o        := collections.get(&h.m.origins, c.origin) or_else nil
+	path     := origin_file(o, o.jgen)
+	neighbor := fmt.temp("{}-neighbor.widb.tmp", o.stem)
+	testing.expect_value(t, os.write_entire_file(neighbor, {1}), os.Error.None)
+	h.m.submit = test_submit
+	delete_database(c, "db")
+	request, error := client_clear_bucket(c, c.origin)
+	testing.expect_value(t, error, Error.None)
+	if !testing.expect_value(t, jobs.count, 1) do return
+	batch := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	batch.discard(batch.data)
+	testing.expect_value(t, kinds(drain(&h, c)), "Delete_Error")
+	testing.expect(t, file_exists(path) && o.clear_pending && o.data.dbs.count == 0)
+	if !testing.expect_value(t, jobs.count, 1) do return
+	testing.expect(t, run_next_job())
+	event := last_of(drain(&h, c), .Bucket_Delete)
+	testing.expect_value(t, event.req, request)
+	testing.expect_value(t, event.err, Error.None)
+	testing.expect(t, !file_exists(path) && !o.clear_pending && file_exists(neighbor))
+	list_databases(c)
+	list := last_of(drain(&h, c), .List)
+	data := Reader {data = list.data}
+	testing.expect_value(t, list.err, Error.None)
+	testing.expect_value(t, r_uv(&data), 0)
+}
+
+@(test)
 a_failed_write_rolls_the_transaction_back :: proc(t: ^testing.T) {
 	h: Harness
-	harness_init(&h, "iofail")
+	harness_init(&h, "iofail", async = true)
 	defer harness_destroy(&h)
 	c := new_client(&h)
 	defer client_destroy(c)
@@ -528,6 +1172,9 @@ a_failed_write_rolls_the_transaction_back :: proc(t: ^testing.T) {
 	_       = os.make_directory(path)
 	defer base.remove_tree(path)
 	tx_commit(c, w)
+	testing.expect_value(t, kinds(drain(&h, c)), "")
+	testing.expect_value(t, jobs.count, 1)
+	run_jobs()
 	evs := drain(&h, c)
 	testing.expect_value(t, kinds(evs), "Tx_Aborted")
 	testing.expect_value(t, evs.data[0].err, Error.Io)

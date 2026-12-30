@@ -85,7 +85,7 @@ shared_start :: proc(p: ^Page, href, name, key: string, module: bool, image: []b
 	the_pages.shared_next += 1
 	s.id = the_pages.shared_next
 	s.key, s.url, s.name, s.module, s.loop = (strings.clone(key, context.allocator) or_else ""), (strings.clone(href, context.allocator) or_else ""), (strings.clone(name, context.allocator) or_else ""), module, p.loop
-	hp := page_create(p.loop, p.loader, p.settings, the_pages.shared_scope, p.env.location.href, shared_console, s)
+	hp := page_create(p.loop, p.loader, p.settings, the_pages.shared_scope, p.env.location.href, shared_console, s, worker_host = true)
 	hp.web.embedder.storage = p.web.embedder.storage
 	obj := worker_create(hp, href, name, 0, javascript = true, module = module, image = image, shared = s)
 	h   := (^Worker_Host)(object_data(hp, obj, &worker_vt)) if obj != 0 else nil

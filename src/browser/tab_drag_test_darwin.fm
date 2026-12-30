@@ -1,0 +1,166 @@
+#+build darwin
+#module browser
+
+#import "std:collections"
+#import "std:testing"
+#import "trame:platform"
+time :: #import "std:temporal"
+
+@(test)
+tab_drag_darwin_release_keeps_its_point_after_move :: proc(test: ^testing.T) {
+	app, source, first, tab := tab_drag_close_fixture(test)
+	if tab == nil do return
+	second := window_open(app, source.win.size, show = false)
+	if !testing.expect(test, second != nil) do return
+	_        = tab_new_bare(app, second)
+	dragged := window_current_tab(app, source)
+	source.drag_origin = nil
+	app.tab_drag       = {active = true, source = source.id, window = source.id, tab = dragged.id}
+
+	// Separate the strips by more than one viewport. Both samples land in the middle of a strip.
+	FIRST\  _ORIGIN :: [2]int {400, 200}
+	SECOND\ _ORIGIN :: [2]int {800, 200}
+	TAB_PITCH :: 100
+	STRIP_HEIGHT :: 30
+	STRIP_POINT :: [2]f64 {TAB_PITCH / 2, STRIP_HEIGHT / 2}
+	zone := Drop_Zone {rect = {{0, 0}, {TAB_PITCH, STRIP_HEIGHT}}, pitch = TAB_PITCH, n = 1, valid = true}
+	first.zone, second.zone = zone, zone
+	platform.move_window(first.win, FIRST_ORIGIN.x, FIRST_ORIGIN.y)
+	platform.move_window(second.win, SECOND_ORIGIN.x, SECOND_ORIGIN.y)
+	first\  _point := [2]f64 {f64(FIRST_ORIGIN.x), f64(FIRST_ORIGIN.y)} + STRIP_POINT
+	second\ _point := [2]f64 {f64(SECOND_ORIGIN.x), f64(SECOND_ORIGIN.y)} + STRIP_POINT
+
+	source_origin := platform.outer_origin_cached(source.win)
+	tab_drag_events(app, []platform.Event {{kind = .Mouse_Move, buttons = {.Left}, native = {screen_point = first_point}}})
+	testing.expect(test, first.dropping && !second.dropping)
+	if !testing.expect(test, app.tab_drag.parked_origin == source_origin && platform.outer_origin_cached(source.win) != source_origin) do return
+
+	// Change the geometry after delivery. A late conversion of the release's client pixels now points at the other strip.
+	RETINA_DPI :: 192
+	platform.set_offscreen_dpi(source.win, RETINA_DPI)
+	platform.move_window(source.win, SECOND_ORIGIN.x, SECOND_ORIGIN.y)
+	pixels := [2]f32 {f32(STRIP_POINT.x), f32(STRIP_POINT.y)}
+	tab_drag_events(app, []platform.Event {
+			{kind = .Mouse_Release, button = .Left, pos = pixels, native = {screen_point = first_point}},
+			{kind = .Mouse_Move, pos = pixels, native = {screen_point = second_point}},
+		})
+	testing.expect(test, !app.tab_drag.active && !first.dropping && !second.dropping)
+	testing.expect(test, window_current_tab(app, first) == dragged && app.front == first)
+	testing.expect(test, source.closing && second.tabs.count == 1)
+	testing.expect_value(test, platform.outer_origin_cached(source.win), source_origin)
+}
+
+@(test)
+tab_drag_darwin_close_decides_before_capture_loss :: proc(test: ^testing.T) {
+	app, source, carried, tab := tab_drag_close_fixture(test)
+	if tab == nil do return
+	source.win.closed = true
+	tab_drag_events(app, []platform.Event {{kind = .Pointer_Cancel}, {kind = .Close}})
+	testing.expect(test, app.tab_drag.active && window_current_tab(app, carried) == tab)
+	testing.expect(test, source.own.devtools.visible && !carried.own.devtools.visible)
+	window_close(app, source, carried)
+	testing.expect(test, !app.tab_drag.active && carried.own.devtools.visible && window_current_tab(app, carried) == tab)
+}
+
+#if #config(TRAME_DARWIN_DESKTOP_TEST, false) {
+	@(test)
+	tab_drag_darwin_desktop_focus_and_order :: proc(test: ^testing.T) {
+		// The same frame lets the target, carried window and console cover the same strip.
+		WINDOW_SIZE :: [2]int {320, 220}
+		source := Browser_Window {id = 1, win = platform.open_window("Tab source", WINDOW_SIZE)}
+		if !testing.expect(test, source.win != nil) do return
+		defer platform.destroy_window(source.win)
+		target := Browser_Window {id = 2, win = platform.open_window("Tab receiver", WINDOW_SIZE)}
+		if !testing.expect(test, target.win != nil) do return
+		defer platform.destroy_window(target.win)
+		carried := Browser_Window {id = 3, win = platform.open_window("Detached tab", WINDOW_SIZE)}
+		if !testing.expect(test, carried.win != nil) do return
+		defer platform.destroy_window(carried.win)
+		console := platform.open_window("Detached console", WINDOW_SIZE)
+		if !testing.expect(test, console != nil) do return
+		defer platform.destroy_window(console)
+
+		position, positioned := platform.outer_origin_cached(source.win).?
+		if !testing.expect(test, positioned) do return
+
+		for window in [target.win, carried.win, console] {
+			platform.move_window(window, position.x, position.y)
+		}
+
+		app := test_app(test)
+		defer collections.destroy(&app.windows)
+		_    = collections.append_slice(&app.windows, []^Browser_Window {&source, &target, &carried})
+		tab := tab_new_bare(app, &carried)
+		defer collections.destroy(&carried.tabs)
+		TAB_COUNT :: 3
+		STRIP_LEFT :: 60
+		TAB_PITCH :: 100
+		STRIP_HEIGHT :: 30
+		tabs: [TAB_COUNT]Tab
+		_ = collections.append_slice(&target.tabs, []^Tab {&tabs[0], &tabs[1], &tabs[2]})
+		defer collections.destroy(&target.tabs)
+		target.zone = {rect = {{STRIP_LEFT, 0}, {f32(WINDOW_SIZE.x) - STRIP_LEFT, STRIP_HEIGHT}},
+			pitch = TAB_PITCH, n = TAB_COUNT, valid = true}
+
+		window_show(&source)
+		if !testing.expect(test, tab_drag_wait_key(source.win)) do return
+		app.active = &source
+		defer { app.active = nil; app.front = nil }
+		app.tab_drag = {active = true, source = source.id, window = carried.id, tab = tab.id}
+		window_show(&target, activate = false)
+		window_show(&carried, activate = false)
+
+		for event in platform.poll_events(source.win, false) {
+			if event.kind == .Activate { tab_drag_events(app, []platform.Event { event }) }
+		}
+
+		testing.expect(test, source.win.active && !target.win.active && !carried.win.active)
+		testing.expect(test, app.tab_drag.active)
+		testing.expect(test, platform.is_window_visible(carried.win))
+
+		// Past the first tab's midpoint, the nearest gap is after that tab.
+		AFTER_FIRST_TAB :: [2]f32 {STRIP_LEFT + 0.6 * TAB_PITCH, STRIP_HEIGHT / 3}
+		point      := tab_drag_screen_darwin(target.win, AFTER_FIRST_TAB)
+		dest, slot := tab_drop_target_darwin(app, &carried, nil, point)
+		testing.expect(test, dest == &target)
+		testing.expect_value(test, slot.index, 1)
+
+		// The console is a Trame window with no Browser_Window entry.
+		platform.show_window(console)
+		if !testing.expect(test, tab_drag_wait_key(console)) do return
+		testing.expect(test, !source.win.active)
+		events      := platform.poll_events(source.win, false)
+		deactivated := false
+
+		for event in events {
+			if event.kind == .Activate do deactivated = true
+		}
+
+		testing.expect(test, deactivated)
+		tab_drag_events(app, events)
+		testing.expect(test, !app.tab_drag.active)
+		dest, _ = tab_drop_target_darwin(app, &carried, nil, point)
+		testing.expect(test, dest == nil)
+
+		platform.hide_window(console)
+		window_focus(app, &target, true)
+		if !testing.expect(test, tab_drag_wait_key(target.win)) do return
+		dest, _ = tab_drop_target_darwin(app, &carried, nil, point)
+		testing.expect(test, app.front == &target && dest == &target)
+		platform.hide_window(target.win)
+		dest, _ = tab_drop_target_darwin(app, &carried, nil, point)
+		testing.expect(test, dest == nil)
+	}
+
+	@(private = "file")
+	tab_drag_wait_key :: proc(w: ^platform.Window) -> bool {
+		FOCUS_TIMEOUT :: 4 * time.Second
+		start := time.monotonic_now()
+
+		for !w.active && time.monotonic_since(start) < FOCUS_TIMEOUT {
+			_ = platform.poll_events(w, false)
+		}
+
+		return w.active
+	}
+}

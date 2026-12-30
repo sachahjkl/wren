@@ -1,0 +1,113 @@
+#module page
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:testing"
+#import "wb:base"
+#import "wb:fetch"
+#import "wb:host"
+#import "wb:testenv/fixture"
+
+@(test)
+service_worker_profile_prepares_before_install :: proc(t: ^testing.T) {
+	storage_write_check_allocations(t)
+	test_pages(t)
+	dir := fmt.temp("{}/wren-storage-startup-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(dir)
+	ORIGIN :: "https://startup.example"
+	SCOPE :: ORIGIN + "/app/"
+	SCRIPT :: ORIGIN + "/sw.js"
+	IMAGE :: "self.onfetch = () => {};"
+	REGISTRATION :: u64(4)
+	VERSION :: u64(17)
+	NEIGHBOR :: "https://neighbor.example"
+	NEIGHBOR_REGISTRATION :: u64(5)
+	NEIGHBOR_VERSION :: u64(16)
+	Fixture :: struct {
+		dir: string,
+		prepared, rejected: Storage_Prepared,
+		written, created, unpublished, removed: bool,
+	}
+	job := Fixture {.dir}
+	fixture.run(proc(data: rawptr) {
+			job        := (^Fixture)(data)
+			row        := fmt.temp("2\t{}\t{}\t{}\t{}\timports\t0\t0\ttrue\t{}\t0\n", REGISTRATION, ORIGIN, SCOPE, SCRIPT, VERSION)
+			neighbor   := fmt.temp("2\t{}\t{}\t{}/\t{}/sw.js\timports\t0\t0\ttrue\t{}\t0\n", NEIGHBOR_REGISTRATION, NEIGHBOR, NEIGHBOR, NEIGHBOR, NEIGHBOR_VERSION)
+			registry   := fmt.temp("{}{}", row, neighbor)
+			job.written = host.file_put(nil, sw_file(job.dir), transmute([]byte) registry) &&
+			host.file_put(nil, sw_script_file(job.dir, VERSION), transmute([]byte) string(IMAGE))
+			job.prepared    = storage_manager_prepare(job.dir)
+			job.rejected    = storage_manager_prepare(job.dir)
+			job.created     = os.is_dir(fmt.temp("{}/storage", job.dir))
+			job.unpublished = the_pages == nil && fetch.sw_hook.active == nil
+			_ = base.remove_tree(job.dir)
+			job.removed = !os.exists(job.dir)
+		}, &job)
+	defer fixture.run(proc(data: rawptr) {
+			job := (^Fixture)(data)
+			storage_prepared_destroy(&job.prepared)
+			storage_prepared_destroy(&job.rejected)
+		}, &job)
+	if !testing.expect(t, job.written, "seed the registry and script") do return
+	if !testing.expect(t, job.created, "preparation creates the storage directory") do return
+	if !testing.expect(t, job.unpublished, "preparation does not install a worker hook") do return
+	if !testing.expect(t, job.removed, "remove the profile before installation") do return
+	testing.expect(t, fetch.sw_hook.active == nil)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	pool: host.Blocking_Pool
+	host.blocking_init(&pool, &loop, 1)
+	defer host.blocking_destroy(&pool)
+	loader: fetch.Loader
+	settings: Settings
+	manager: Storage_Manager
+	storage_manager_install(&manager, &loop, &pool, &job.prepared, loader = &loader, settings = &settings)
+	defer storage_manager_destroy(&manager)
+	registration := sw_match(SCOPE + "first", ORIGIN, true)
+	if !testing.expect(t, registration != nil) do return
+	testing.expect_value(t, registration.id, REGISTRATION)
+	testing.expect_value(t, registration.active.id, VERSION)
+	testing.expect_value(t, string(registration.active.image), IMAGE)
+	testing.expect_value(t, the_pages.sw_registry.next, VERSION)
+	testing.expect(t, fetch.sw_hook.intercept != nil && fetch.sw_hook.active == &the_pages.sw_registry.active)
+	testing.expect_value(t, the_pages.sw_registry.active, 2)
+	testing.expect(t, the_pages.sw_registry.loader == &loader && the_pages.sw_registry.settings == &settings)
+	testing.expect(t, manager.writer == &manager.local_writer && manager.writer.ready && manager.writer.blocking == &pool)
+	testing.expect(t, the_pages.sw_registry.writer == manager.writer)
+	view := storage_sites_capture(&manager)
+	defer storage_sites_release(&view)
+	live  := storage_sites_live(view, context.temp_allocator)
+	sites := storage_sites_merge(nil, &live)
+	testing.expect_value(t, len(sites), 2)
+	fixture.run(proc(data: rawptr) {
+			job        := (^Fixture)(data)
+			job.created = os.is_dir(job.dir)
+			storage_prepared_destroy(&job.rejected)
+		}, &job)
+	testing.expect(t, !job.created, "installation does not recreate the deleted profile")
+	testing.expect(t, sw_match(SCOPE, ORIGIN, true) == registration, "discard does not affect the installed registry")
+	storage_site_clear_begin(&manager, ORIGIN, {.Indexed_Db})
+	REGISTRATION_BUDGET :: 1 // The prepared origin has exactly one registration.
+	budget := REGISTRATION_BUDGET
+	testing.expect(t, storage_site_clear_step(&manager, &budget))
+	testing.expect(t, sw_match(SCOPE, ORIGIN, true) == nil)
+	testing.expect(t, sw_first_registration(ORIGIN) == nil)
+	testing.expect_value(t, the_pages.sw_registry.active, 1)
+	neighbor := sw_match(NEIGHBOR + "/", NEIGHBOR, true)
+	if testing.expect(t, neighbor != nil) { testing.expect_value(t, neighbor.id, NEIGHBOR_REGISTRATION) }
+	after := storage_sites_capture(&manager)
+	defer storage_sites_release(&after)
+	current   := storage_sites_live(after, context.temp_allocator)
+	remaining := storage_sites_merge(nil, &current)
+	if testing.expect_value(t, len(remaining), 1) {
+		testing.expect_value(t, remaining[0].key, NEIGHBOR)
+		testing.expect_value(t, remaining[0].service_workers, 1)
+	}
+
+	storage_manager_destroy(&manager)
+	testing.expect(t, fetch.sw_hook.active == nil, "shutdown clears the loader hook")
+	empty := storage_manager_prepare("")
+	storage_manager_install(&manager, nil, nil, &empty)
+	testing.expect(t, sw_match(SCOPE, ORIGIN, true) == nil, "an ephemeral profile does not inherit registrations")
+}

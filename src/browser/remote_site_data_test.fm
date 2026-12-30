@@ -1,0 +1,457 @@
+#module browser
+
+fmt :: #import "std:format"
+#import "std:collections"
+#import "std:os"
+#import "std:strings"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:platform"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:cookies"
+#import "wb:fetch"
+#import "wb:host"
+#import "wb:page"
+#import "wb:remote"
+#import "wb:remote/api"
+#import "wb:testenv/fixture"
+#import "wb:url"
+
+// Bound each condition wait on a loaded test host. It normally ends as soon as the worker publishes.
+@(private = "file") SITE_TEST_BOUND :: 5 * time.Second
+
+// This image encodes one localStorage item, k=v.
+@(private = "file") SITE_TEST_IMAGE :: "WLS1\x01\x00\x00\x00\x01\x00\x00\x00k\x01\x00\x00\x00v"
+@(private = "file") SITE_TEST_ORIGIN :: "https://disk.example"
+@(private = "file") SITE_TEST_CONNECTION :: u64(9)
+
+@(private = "file")
+site_test_write_image :: proc(folder: string) -> bool {
+	file := struct { path: string, written: bool } { path = site_fixture_path(folder, "storage", SITE_TEST_ORIGIN, ".wls") }
+	fixture.run(proc(data: rawptr) {
+			file        := (^struct { path: string, written: bool })(data)
+			file.written = host.file_put(nil, file.path, transmute([]byte) string(SITE_TEST_IMAGE))
+		}, &file)
+	return file.written
+}
+
+@(private = "file")
+site_test_call :: proc(app: ^App, line: string, outcome: ^Control_Outcome = nil, conn: u64 = 0) -> Reply {
+	parsed, code, message := remote.parse_request(transmute([]byte) line)
+	if code != 0 do return fail(code, message)
+	call := Call {.conn, local = outcome, id = parsed.id, method = parsed.method, params = parsed.params}
+	return remote_dispatch(app, &call)
+}
+
+@(private = "file")
+site_test_wait_outcome :: proc(app: ^App, outcome: ^Control_Outcome) -> bool {
+	deadline := time.monotonic_advance(time.monotonic_now(), SITE_TEST_BOUND)
+
+	for !outcome.done {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do return false
+		_ = host.loop_wait(&app.loop, int(remaining / time.Millisecond))
+	}
+
+	return true
+}
+
+@(private = "file")
+site_test_cookie_context :: proc() -> cookies.Context {
+	address, _ := url.parse(SITE_TEST_ORIGIN + "/", nil, context.temp_allocator)
+	return {url = address, http_api = true, now_ms = cookies.now_ms()}
+}
+
+@(test)
+remote_checkpoint_saves_disk_later_and_keeps_a_refused_replacement :: proc(t: ^testing.T) {
+	app         := test_app(t)
+	app.headless = true
+	_ = app_prefs_init(app)
+	app_pools_init(app, 1)
+	app.profile.jar = cookies.jar_make(allocator = base.process_allocator())
+	defer profile_cookies_shutdown(app)
+	folder := fmt.temp("{}/wren-remote-save-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(folder)
+	page.storage_manager_init(&app.storage, &app.loop, &app.blocking, folder, &app.writer)
+	defer page.storage_manager_destroy(&app.storage)
+
+	native: platform.Window
+	native.offscreen = true
+	window := Browser_Window {id = 1, win = &native}
+	_       = collections.append(&app.windows, &window)
+	app.active = &window
+	fetch.loader_init(&app.loader, &app.loop, nil, nil, &app.profile)
+	defer {
+		for window.tabs.count > 0 { tab_free(app, collections.pop(&window.tabs) or_else nil) }
+
+		collections.destroy(&window.tabs)
+		fetch.loader_destroy(&app.loader)
+		app.active = nil
+		collections.destroy(&app.windows)
+	}
+	control_begin(app)
+	defer remote_stop(app)
+	app.remote.cfg.max_checkpoints = 2 // A third name must fail admission while both checkpoints exist.
+	app.remote.cfg.timeout_ms      = int(SITE_TEST_BOUND / time.Millisecond)
+	outcome, second: Control_Outcome
+	defer control_outcome_free(&outcome)
+	defer control_outcome_free(&second)
+	defer site_requests_stop(app)
+	if !testing.expect(t, site_test_write_image(folder)) do return
+	testing.expect_value(t, app.storage.areas.count, 0)
+	SAVE :: `{"id":11,"method":"Wren.checkpoint","params":{"action":"save","name":"kept"}}`
+	INITIAL :: `{"id":12,"method":"Wren.checkpoint","params":{"action":"save","name":"initial"}}`
+	QUEUED :: `{"id":14,"method":"Wren.checkpoint","params":{"action":"save","name":"queued"}}`
+	REFUSED :: `{"id":15,"method":"Wren.checkpoint","params":{"action":"save","name":"refused"}}`
+	testing.expect(t, !site_test_call(app, INITIAL).deferred)
+	jar := &app.profile.jar
+	cookie_context := site_test_cookie_context()
+	if !testing.expect_value(t, cookies.store(jar, "first=one", cookie_context), cookies.Store_Result.Stored) do return
+	if !testing.expect(t, site_test_call(app, SAVE, &outcome).deferred) do return
+	testing.expect(t, !outcome.done && app.remote.checkpoints.count == 0)
+	if !testing.expect(t, site_test_call(app, QUEUED, &second).deferred) do return
+	testing.expect_value(t, cookies.store(jar, "second=two", cookie_context), cookies.Store_Result.Stored)
+
+	// A posted worker result must wait for the outer loop before publishing the save.
+	app.chrome_frames.nested = true
+	parked := sites_inventory_wait(app, parked = true)
+	app.chrome_frames.nested = false
+	if !testing.expect(t, parked && !outcome.done) do return
+	testing.expect_value(t, app.remote.ops.data[0].id, "11")
+	testing.expect_value(t, site_test_call(app, `{"id":13,"method":"Remote.ping"}`).code, 0)
+	site_requests_resume(app)
+	if !testing.expect(t, outcome.done && outcome.code == 0) do return
+	checkpoint := collections.get(&app.remote.checkpoints, "kept") or_else nil
+	if !testing.expect(t, checkpoint != nil && len(checkpoint.storage) == 1) do return
+	testing.expect_value(t, checkpoint.storage[0].key, SITE_TEST_ORIGIN)
+	testing.expect_value(t, string(checkpoint.storage[0].data), SITE_TEST_IMAGE)
+	testing.expect_value(t, cookies.snapshot_count(checkpoint.cookies), 1)
+	app.chrome_frames.nested = true
+	parked = sites_inventory_wait(app, parked = true)
+	app.chrome_frames.nested = false
+	if !testing.expect(t, parked && !second.done) do return
+	testing.expect_value(t, cookies.store(jar, "third=three", cookie_context), cookies.Store_Result.Stored)
+	site_requests_resume(app)
+	if !testing.expect(t, second.done && second.code == 0) do return
+	queued := collections.get(&app.remote.checkpoints, "queued") or_else nil
+	if !testing.expect(t, queued != nil) do return
+	testing.expect_value(t, cookies.snapshot_count(queued.cookies), 2)
+	testing.expect_value(t, site_test_call(app, REFUSED).code, remote.ERR_FAILED)
+
+	// Simulate a disk inventory refusal with a missing storage directory in this private profile.
+	fixture.remove_tree(fmt.temp("{}/storage", folder))
+	control_outcome_free(&outcome)
+	if !testing.expect(t, site_test_call(app, SAVE, &outcome).deferred) do return
+	app.chrome_frames.nested = true
+	parked = sites_inventory_wait(app, parked = true)
+	app.chrome_frames.nested = false
+	if !testing.expect(t, parked) do return
+	site_requests_resume(app)
+	testing.expect(t, outcome.done)
+	testing.expect_value(t, outcome.code, remote.ERR_FAILED)
+	testing.expect(t, (collections.get(&app.remote.checkpoints, "kept") or_else nil) == checkpoint)
+
+	RESTORE :: `{"id":16,"method":"Wren.checkpoint","params":{"action":"restore","name":"kept","wait":"none"}}`
+	// Cancel a completed worker reply before the loop can commit the restore.
+	if !testing.expect(t, site_test_call(app, RESTORE, conn = SITE_TEST_CONNECTION).deferred) do return
+	app.chrome_frames.nested = true
+	parked = sites_inventory_wait(app, parked = true)
+	app.chrome_frames.nested = false
+	if !testing.expect(t, parked && app.site_requests.active.restore_prepared) do return
+	remote_closed(nil, SITE_TEST_CONNECTION)
+	site_requests_resume(app)
+	// Cancellation leaves the worker responsible for the retained data.
+	if !testing.expect(t, sites_inventory_wait(app)) do return
+	testing.expect(t, app.site_requests.queue.count == 0 && app.remote.ops.count == 0)
+	testing.expect_value(t, cookies.count(jar), 3)
+
+	RESTORE_ATTEMPTS :: 2 // The same checkpoint must remain usable after the first restore.
+
+	for _ in 0..<RESTORE_ATTEMPTS {
+		control_outcome_free(&outcome)
+		if !testing.expect(t, site_test_call(app, RESTORE, &outcome).deferred) do return
+		testing.expect(t, cookies.set_value(jar, "first", cookie_context.url.host, "/", "live"))
+		if !testing.expect(t, site_test_wait_outcome(app, &outcome) && outcome.code == 0) do return
+		testing.expect_value(t, cookies.count(jar), 1)
+		testing.expect(t, cookies.header_for(jar, cookie_context, context.temp_allocator) == "first=one")
+	}
+}
+
+@(test)
+remote_stats_defers_disk_inventory_and_ignores_a_disconnected_operation :: proc(t: ^testing.T) {
+	app         := test_app(t)
+	app.headless = true
+	app_pools_init(app, 1)
+	folder := fmt.temp("{}/wren-remote-stats-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(folder)
+	page.storage_manager_init(&app.storage, &app.loop, &app.blocking, folder, &app.writer)
+	defer page.storage_manager_destroy(&app.storage)
+
+	native: platform.Window
+	native.offscreen = true
+	state: ui.State
+	window := Browser_Window {id = 1, win = &native, ui = &state, primary = true}
+	other_native: platform.Window
+	other_native.offscreen = true
+	other_state: ui.State
+	other := Browser_Window {id = 2, win = &other_native, ui = &other_state, primary = true}
+	app.dc.renderer = &app.r
+	ui.use(&state)
+	defer ui.use(nil)
+	_ = collections.append(&app.windows, &window)
+	_ = collections.append(&app.windows, &other)
+	app.active = &window
+	defer { app.active = nil; collections.destroy(&app.windows) }
+	control_begin(app)
+	defer remote_stop(app)
+	app.remote.cfg.max_checkpoints = 1 // The disconnected client attempts one named save.
+	app.remote.cfg.timeout_ms      = int(SITE_TEST_BOUND / time.Millisecond)
+	sample: api.Stats
+	outcome := Control_Outcome {stats = &sample, stats_allocator = context.temp_allocator}
+	second: Control_Outcome
+	defer control_outcome_free(&outcome)
+	defer control_outcome_free(&second)
+	defer site_requests_stop(app)
+	if !testing.expect(t, site_test_write_image(folder)) do return
+
+	native.stats.ignored_size_moves       = 1 // A sentinel for the window's resetFrames counter.
+	other_native.stats.ignored_size_moves = 1
+	app.r.present.probe.on     = true
+	app.r.present.probe.frames = 1 // The reply includes this frame before resetLatency clears it.
+	STATS :: `{"id":21,"method":"Wren.stats","params":{"windowId":1,"resetFrames":true,"resetLatency":true}}`
+	SAVE :: `{"id":22,"method":"Wren.checkpoint","params":{"action":"save","name":"disconnected"}}`
+	if !testing.expect(t, site_test_call(app, STATS, &outcome).deferred) do return
+	if !testing.expect(t, site_test_call(app, SAVE, conn = SITE_TEST_CONNECTION).deferred) do return
+	testing.expect_value(t, app.site_requests.queue.count, 1)
+	remote_closed(nil, SITE_TEST_CONNECTION)
+	testing.expect_value(t, app.site_requests.queue.count, 0)
+	app.chrome_frames.nested = true
+	parked := sites_inventory_wait(app, parked = true)
+	app.chrome_frames.nested = false
+	if !testing.expect(t, parked && !outcome.done) do return
+	window_activate(app, &other)
+	site_requests_resume(app)
+	testing.expect(t, outcome.done && outcome.code == 0)
+	testing.expect(t, sample.pid > 0 && sample.window_thread == sync.current_thread_id())
+	testing.expect_value(t, sample.storage_sites, 1)
+	testing.expect_value(t, sample.pending_ops, 0)
+	testing.expect_value(t, sample.ignored_size_moves, 1)
+	testing.expect_value(t, native.stats.ignored_size_moves, 0)
+	testing.expect_value(t, other_native.stats.ignored_size_moves, 1)
+	testing.expect(t, app.active == &other)
+	testing.expect(t, sample.has_latency)
+	testing.expect_value(t, sample.latency.frames_shown, 1)
+	testing.expect_value(t, app.r.present.probe.frames, 0)
+	testing.expect_value(t, app.remote.checkpoints.count, 0)
+
+	// Closing the window before another reply refuses it even when the worker already finished.
+	if !testing.expect(t, site_test_call(app, STATS, &second).deferred) do return
+	app.chrome_frames.nested = true
+	parked = sites_inventory_wait(app, parked = true)
+	app.chrome_frames.nested = false
+	window.closing = true
+	if !testing.expect(t, parked) do return
+	site_requests_resume(app)
+	testing.expect(t, second.done && strings.contains(second.message, "window was closed"))
+	testing.expect_value(t, second.code, remote.ERR_FAILED)
+}
+
+@(test)
+remote_restore_failure_releases_the_next_profile_clear :: proc(t: ^testing.T) {
+	app         := test_app(t)
+	app.headless = true
+	// One worker makes the queue order observable while the first deletion is held.
+	app_pools_init(app, 1)
+	app.profile.jar = cookies.jar_make(allocator = base.process_allocator())
+	defer profile_cookies_shutdown(app)
+	folder := fmt.temp("{}/wren-remote-sites-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(folder)
+	page.storage_manager_init(&app.storage, &app.loop, &app.blocking, folder, &app.writer)
+	defer page.storage_manager_destroy(&app.storage)
+
+	native: platform.Window
+	native.offscreen = true
+	window := Browser_Window {id = 1, win = &native} // The only window record; no native window or renderer.
+	_       = collections.append(&app.windows, &window)
+	app.active = &window
+	defer {
+		app.active = nil
+		collections.destroy(&app.windows)
+	}
+	control_begin(app)
+	// This fixture saves one checkpoint.
+	app.remote.cfg.max_checkpoints = 1
+	// The production timer also needs a finite deadline while the test holds the worker.
+	app.remote.cfg.timeout_ms = int(SITE_TEST_BOUND / time.Millisecond)
+	defer remote_stop(app)
+
+	key     := "https://clear.example"
+	journal := site_fixture_path(folder, "idb", key, ".widb")
+	if !testing.expect(t, site_fixture_journal(folder, journal)) do return
+	jar := &app.profile.jar
+	cookie_context := site_test_cookie_context()
+	testing.expect_value(t, cookies.store(jar, "checkpoint=kept", cookie_context), cookies.Store_Result.Stored)
+	saved: Control_Outcome
+	defer control_outcome_free(&saved)
+	call  := Call {local = &saved}
+	reply := remote_site_read_start(app, &call, .Site_Data, .Save, "held", "local storage to read")
+	if !testing.expect(t, reply.deferred) do return
+	host.blocking_settle(&app.blocking)
+	if !testing.expect(t, saved.done && saved.code == 0) do return
+
+	// Initialize the manager before intercepting its next disk submission.
+	page.idb_clear_origin(&app.storage, "https://unused.example")
+	host.blocking_settle(&app.blocking)
+	manager := &app.storage.idb.m
+	Gate :: struct {
+		loop:        ^host.Loop,
+		pool:        ^host.Blocking_Pool,
+		manager:     type_of(manager),
+		submit:      type_of(manager.submit),
+		submit_user: rawptr,
+		mutex:       sync.Mutex,
+		changed:     sync.Cond,
+		started, released, expired: bool,
+		discard: host.Task_Proc,
+		data:    rawptr,
+	}
+	gate := Gate {loop = &app.loop, pool = &app.blocking, .manager, submit = manager.submit, submit_user = manager.submit_user}
+	manager.submit_user = &gate
+	manager.submit = proc(user: rawptr, work, done, discard: host.Task_Proc, data: rawptr) {
+		gate := (^Gate)(user)
+		gate.manager.submit, gate.manager.submit_user = gate.submit, gate.submit_user
+		gate.discard, gate.data = discard, data
+		reject :: proc(user: rawptr) {
+			gate := (^Gate)(user)
+			gate.discard(gate.data)
+		}
+		host.run_blocking(gate.pool, proc(user: rawptr) {
+				gate := (^Gate)(user)
+				sync.mutex_lock(&gate.mutex)
+				defer sync.mutex_unlock(&gate.mutex)
+				host.post(gate.loop, proc(user: rawptr) { ((^Gate)(user)).started = true }, gate)
+				deadline := time.monotonic_advance(time.monotonic_now(), SITE_TEST_BOUND)
+
+				for !gate.released {
+					remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+					if remaining <= 0 { gate.expired = true; return }
+					_ = sync.cond_wait_with_timeout(&gate.changed, &gate.mutex, remaining)
+				}
+			}, reject, gate, reject)
+	}
+	restore, reset: Control_Outcome
+	defer control_outcome_free(&restore)
+	defer control_outcome_free(&reset)
+	defer {
+		// The stack owns the gate and the outcomes until completion or explicit cancellation.
+		sync.mutex_lock(&gate.mutex)
+		gate.released = true
+		sync.cond_signal(&gate.changed)
+		sync.mutex_unlock(&gate.mutex)
+		site_requests_stop(app)
+		manager.submit, manager.submit_user = gate.submit, gate.submit_user
+	}
+
+	request :: proc(app: ^App, outcome: ^Control_Outcome, json_line: string) -> Reply {
+		parsed, code, message := remote.parse_request(transmute([]byte) json_line)
+		if code != 0 do return fail(code, message)
+		call := Call {local = outcome, id = parsed.id, method = parsed.method, params = parsed.params}
+		return remote_dispatch(app, &call)
+	}
+
+	wait_turn :: proc(loop: ^host.Loop, deadline: time.Monotonic_Instant) -> bool {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do return false
+		_ = host.loop_wait(loop, int(remaining / time.Millisecond))
+		return true
+	}
+
+	reply = request(app, &restore, `{"id":1,"method":"Wren.checkpoint","params":{"action":"restore","name":"held","wait":"none"}}`)
+	if !testing.expect(t, reply.deferred) do return
+	start_deadline := time.monotonic_advance(time.monotonic_now(), SITE_TEST_BOUND)
+
+	for !gate.started && !restore.done && wait_turn(&app.loop, start_deadline) {}
+
+	if !testing.expect(t, gate.started && !restore.done) do return
+	testing.expect(t, control_checkpoint_delete("held"), "The in-flight restore owns the selected checkpoint.")
+	testing.expect_value(t, cookies.store(jar, "live=updated", cookie_context), cookies.Store_Result.Stored)
+	testing.expect_value(t, cookies.count(jar), 2)
+
+	reply = request(app, &reset, `{"id":2,"method":"Wren.reset","params":{"keep":"tabs,prefs,history,window","wait":"none"}}`)
+	if !testing.expect(t, reply.deferred) do return
+	testing.expect_value(t, app.site_requests.queue.count, 1)
+	testing.expect(t, !restore.done && !reset.done && window.tabs.count == 0)
+	testing.expect_value(t, request(app, nil, `{"id":3,"method":"Remote.ping"}`).code, 0)
+
+	sync.mutex_lock(&gate.mutex)
+	testing.expect(t, !gate.expired, "The deletion must still be held when both calls are in flight.")
+	gate.released = true
+	sync.cond_signal(&gate.changed)
+	sync.mutex_unlock(&gate.mutex)
+	finish_deadline := time.monotonic_advance(time.monotonic_now(), SITE_TEST_BOUND)
+
+	for (!restore.done || !reset.done) && wait_turn(&app.loop, finish_deadline) {}
+
+	testing.expect(t, restore.done && reset.done)
+	testing.expect_value(t, restore.code, remote.ERR_FAILED)
+	testing.expect(t, strings.contains(restore.message, "site data"))
+	testing.expect_value(t, reset.code, 0)
+	testing.expect_value(t, cookies.count(jar), 0)
+	if !testing.expect(t, sites_inventory_wait(app)) do return
+	testing.expect(t, app.site_requests.queue.count == 0 && app.remote.ops.count == 0)
+	testing.expect_value(t, window.tabs.count, 0)
+	testing.expect(t, !os.exists(journal), "Only the successful reset removes the journal.")
+}
+
+@(test)
+profile_cookie_autosave_keeps_mutations_for_the_next_write :: proc(t: ^testing.T) {
+	app    := test_app(t)
+	folder := fmt.temp("{}/wren-cookie-autosave-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(folder)
+	cookie_path := fmt.temp("{}/cookies.txt", folder)
+	hsts\ _path := fmt.temp("{}/hsts.txt", folder)
+	app.cfg.persist_profile = true
+	app.profile = fetch.profile_make({}, cookies.settings_default())
+	defer fetch.profile_destroy(&app.profile)
+	jar := &app.profile.jar
+	cookie_context := site_test_cookie_context()
+	testing.expect_value(t, cookies.store(jar, "permanent=first; Max-Age=3600", cookie_context), cookies.Store_Result.Stored)
+	testing.expect_value(t, cookies.store(jar, "session=local", cookie_context), cookies.Store_Result.Stored)
+
+	profile_stores_save(app, cookie_path, hsts_path, false)
+	testing.expect(t, jar.dirty && !app.recovery.writes.stores_busy)
+	testing.expect(t, fixture.read_text(cookie_path) == "")
+	app_pools_init(app, 1)
+	defer browser_shutdown_settle(app, "test autosave completions")
+
+	profile_stores_save(app, cookie_path, hsts_path, false)
+	if !testing.expect(t, app.recovery.writes.stores_busy && !jar.dirty) do return
+	testing.expect(t, cookies.set_value(jar, "permanent", cookie_context.url.host, "/", "second"))
+	profile_stores_save(app, cookie_path, hsts_path, false)
+	testing.expect(t, app.recovery.writes.stores_busy && jar.dirty)
+	deadline := time.monotonic_advance(time.monotonic_now(), SITE_TEST_BOUND)
+
+	for app.recovery.writes.stores_busy {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if !testing.expect(t, remaining > 0) do return
+		_ = host.loop_wait(&app.loop, int(remaining / time.Millisecond))
+	}
+
+	first := fixture.read_text(cookie_path)
+	testing.expect(t, strings.contains(first, "permanent\tfirst\t") && !strings.contains(first, "session\t"))
+	testing.expect(t, jar.dirty)
+
+	profile_stores_save(app, cookie_path, hsts_path, false)
+	deadline = time.monotonic_advance(time.monotonic_now(), SITE_TEST_BOUND)
+
+	for app.recovery.writes.stores_busy {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if !testing.expect(t, remaining > 0) do return
+		_ = host.loop_wait(&app.loop, int(remaining / time.Millisecond))
+	}
+
+	testing.expect(t, strings.contains(fixture.read_text(cookie_path), "permanent\tsecond\t"))
+	testing.expect(t, !jar.dirty)
+}

@@ -1,0 +1,38 @@
+#+build darwin
+#module remote
+
+address :: #import "std:net/address"
+#import "std:net/socket"
+#import "std:sys/darwin"
+
+@(private)
+tcp_test_begin_connect :: proc(port: u16) -> (socket.Tcp_Stream, socket.Socket_Error) {
+	descriptor := darwin.socket(darwin.AF_INET, darwin.SOCK_STREAM, darwin.IPPROTO_TCP)
+	if descriptor < 0 do return {}, .Io_Error
+	client := socket.Tcp_Stream {handle = {raw = uintptr(descriptor), open = true}}
+	if !prepare_socket(descriptor) {
+		socket.close(&client)
+		return {}, .Io_Error
+	}
+	peer := darwin.Sockaddr_In {
+		sin_len    = size_of(darwin.Sockaddr_In),
+		sin_family = u8(darwin.AF_INET),
+		sin_port   = u16be(port),
+		sin_addr   = transmute([4]byte)(address.IP4_LOOPBACK),
+	}
+	if darwin.connect(descriptor, &peer, size_of(darwin.Sockaddr_In)) == 0 do return client
+	status := darwin.__error()^
+	if status == darwin.EINPROGRESS || status == darwin.EINTR do return client, .Would_Block
+	socket.close(&client)
+	return {}, .Connect_Failed
+}
+
+@(private)
+tcp_test_connect_status :: proc(descriptor: i32) -> socket.Socket_Error {
+	pending_error: i32
+	length := darwin.Socklen(size_of(i32))
+	if darwin.getsockopt(descriptor, darwin.SOL_SOCKET, darwin.SO_ERROR, &pending_error, &length) != 0 || pending_error != 0 {
+		return .Connect_Failed
+	}
+	return .None
+}

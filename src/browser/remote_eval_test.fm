@@ -1,0 +1,608 @@
+#module browser
+
+#import "base:target"
+#import "std:collections"
+#import "std:net/http"
+#import "std:sync"
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:fetch"
+#import "wb:host"
+js_code :: #import "wb:js/image/code"
+#import "wb:page"
+#import "wb:remote"
+#import "wb:remote/api"
+#import "wb:testenv/fixture"
+#import "wb:wasm"
+
+@(private = "file") EVAL_TEST_ORIGIN :: "http://127.0.0.1"
+// A debug build without the shipped image compiles the engine during the first document load.
+@(private = "file") EVAL_TEST_BOUND :: 20 * time.Second
+// One localStorage item, k=disk, in the on-disk WLS1 format.
+@(private = "file") EVAL_TEST_IMAGE :: "WLS1\x01\x00\x00\x00\x01\x00\x00\x00k\x04\x00\x00\x00disk"
+@(private = "file") EVAL_TEST_INLINE :: `<script>globalThis.first = localStorage.getItem('k')</script>`
+
+@(private = "file")
+eval_test_app :: proc(t: ^testing.T, folder: string, image: string) -> ^App {
+	file := struct { path, image: string, written: bool } { path = site_fixture_path(folder, "storage", EVAL_TEST_ORIGIN, ".wls"), .image }
+	fixture.run(proc(data: rawptr) {
+			file        := (^struct { path, image: string, written: bool })(data)
+			file.written = host.file_put(nil, file.path, transmute([]byte) file.image)
+		}, &file)
+	if !testing.expect(t, file.written) do return nil
+	host.main_stack_ensure()
+	app := test_app(t)
+	if !testing.expect(t, page.register_imports()) do return nil
+	if len(js_code.CODE) != 0 { wasm.shipped_set(js_code.CODE) }
+	app.headless      = true
+	app.page_settings = page.settings_default()
+	app.page_settings.threads.parse_html    = false
+	app.page_settings.js_load.pump_slice_ms = 0
+	app_pools_init(app, 1)
+	page.storage_manager_init(&app.storage, &app.loop, &app.blocking, folder, &app.writer)
+	app.remote.active         = true
+	app.remote.cfg.poll_ms    = CONTROL_POLL_MS
+	app.remote.cfg.timeout_ms = int(EVAL_TEST_BOUND / time.Millisecond)
+	return app
+}
+
+@(private = "file")
+eval_test_app_end :: proc(app: ^App, tab: ^Tab) {
+	remote_stop(app)
+	windows_forget_tabs(app)
+	if tab != nil { tab_free(app, tab) }
+	app_pools_end(app)
+	page.storage_manager_destroy(&app.storage)
+	page.settings_destroy(&app.page_settings)
+	page.process_shutdown()
+	if len(js_code.CODE) != 0 { wasm.shipped_set(nil) }
+}
+
+@(private = "file")
+eval_test_run :: proc(t: ^testing.T, run: proc(t: ^testing.T, app: ^App, tab: ^Tab), image: string = EVAL_TEST_IMAGE) {
+	folder := fmt.temp("{}/wren-eval-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(folder)
+	app := eval_test_app(t, folder, image)
+	if app == nil do return
+	state: ui.State
+	ui.use(&state)
+	defer ui.use(nil)
+	tab    := tab_new(app)
+	before := base.mem_stats()
+	defer testing.expect_value(t, base.mem_stats().bad_frees, before.bad_frees)
+	defer eval_test_app_end(app, tab)
+	run(t, app, tab)
+}
+
+@(private = "file")
+eval_test_response :: proc(tab: ^Tab) -> ^Doc_Load {
+	nav_fresh(tab, .Web)
+	load    := memory.new(Doc_Load, context.allocator) or_else nil
+	load.tab = tab
+	tab.load = load
+	base.on_close(tab.nav, load_closed, load)
+	response := fetch.Response {status = 200, url = EVAL_TEST_ORIGIN}
+	document_event(load, base.NIL_HANDLE, &fetch.Event {kind = .Response, response = &response})
+	return load
+}
+
+@(private = "file")
+eval_test_body :: proc(load: ^Doc_Load) {
+	document_event(load, base.NIL_HANDLE, &fetch.Event {kind = .Done, data = transmute([]byte) string(EVAL_TEST_INLINE)})
+}
+
+@(private = "file")
+eval_test_turn :: proc(app: ^App, deadline: time.Monotonic_Instant) -> bool {
+	remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+	if remaining <= 0 do return false
+	_ = host.loop_wait(&app.loop, max(1, int(remaining / time.Millisecond)))
+	remote_after_frame(app)
+	return true
+}
+
+@(test)
+remote_eval_waits_for_storage_and_the_inline_script :: proc(t: ^testing.T) {
+	eval_test_run(t, proc(t: ^testing.T, app: ^App, tab: ^Tab) {
+			load := eval_test_response(tab)
+			if !testing.expect(t, page.storage_loading(tab.page)) do return
+			outcome: Control_Outcome
+			defer control_outcome_free(&outcome)
+			call  := control_call(&outcome)
+			reply := control_eval(app, &call, tab, `Promise.resolve(globalThis.first + ':' + localStorage.getItem('k'))`, true)
+			if !testing.expectf(t, reply.deferred && !outcome.done, "evaluation must wait; code {}, message {}", outcome.code, outcome.message) do return
+
+			// The body is still withheld when the storage worker publishes the file.
+			deadline := time.monotonic_advance(time.monotonic_now(), EVAL_TEST_BOUND)
+
+			for page.storage_loading(tab.page) && eval_test_turn(app, deadline) {}
+
+			if !testing.expect(t, !page.storage_loading(tab.page) && !outcome.done) do return
+			eval_test_body(load)
+			remote_after_frame(app)
+
+			for !outcome.done && eval_test_turn(app, deadline) {}
+
+			testing.expectf(t, outcome.done && outcome.has_value, "code {}, message {}", outcome.code, outcome.message)
+			testing.expect_value(t, outcome.text, "disk:disk")
+		})
+}
+
+@(test)
+remote_eval_does_not_run_on_cancelled_targets :: proc(t: ^testing.T) {
+	eval_test_run(t, proc(t: ^testing.T, app: ^App, tab: ^Tab) {
+			load     := eval_test_response(tab)
+			deadline := time.monotonic_advance(time.monotonic_now(), EVAL_TEST_BOUND)
+			FORBIDDEN :: "globalThis.cancelledEvaluation = true"
+			CONNECTION :: u64(9)
+			expired, disconnected, closed, replaced: Control_Outcome
+			defer control_outcome_free(&expired)
+			defer control_outcome_free(&disconnected)
+			defer control_outcome_free(&closed)
+			defer control_outcome_free(&replaced)
+			clock: host.Virtual_Clock
+			host.clock_virtual(&app.loop, &clock)
+			defer host.clock_virtual(&app.loop, nil)
+			timeout    := control_call(&expired)
+			disconnect := Call {conn = CONNECTION, local = &disconnected}
+			close      := control_call(&closed)
+			replace    := control_call(&replaced)
+			TIMEOUT :: time.Millisecond
+			if !testing.expect(t, control_eval(app, &timeout, tab, FORBIDDEN, false, int(TIMEOUT / time.Millisecond)).deferred) do return
+			if !testing.expect(t, control_eval(app, &disconnect, tab, FORBIDDEN, false).deferred) do return
+			remote_closed(nil, CONNECTION)
+			host.clock_move(&app.loop, TIMEOUT)
+			remote_after_frame(app)
+			testing.expect_value(t, expired.code, remote.ERR_TIMEOUT)
+			testing.expect(t, !disconnected.done)
+			testing.expect_value(t, app.remote.ops.count, 0)
+
+			if !testing.expect(t, control_eval(app, &close, tab, FORBIDDEN, false).deferred) do return
+			app.bare.closing = true
+			remote_after_frame(app)
+			app.bare.closing = false
+			testing.expect_value(t, closed.code, remote.ERR_FAILED)
+
+			if !testing.expect(t, control_eval(app, &replace, tab, FORBIDDEN, false).deferred) do return
+			// Register the body, then replace the document before the read can publish it.
+			eval_test_body(load)
+			replacement := eval_test_response(tab)
+			remote_after_frame(app)
+			testing.expect_value(t, replaced.code, remote.ERR_FAILED)
+			testing.expect_value(t, app.remote.ops.count, 0)
+			host.clock_virtual(&app.loop, nil)
+
+			for page.storage_loading(tab.page) && eval_test_turn(app, deadline) {}
+
+			if !testing.expect(t, !page.storage_loading(tab.page)) do return
+			eval_test_body(replacement)
+			value, _, error := eval_sync(tab, "typeof globalThis.cancelledEvaluation")
+			testing.expect_value(t, error, "")
+			testing.expect_value(t, value, `"undefined"`)
+		})
+}
+
+@(test)
+remote_eval_refuses_request_allocation_and_queue_admission :: proc(t: ^testing.T) {
+	eval_test_run(t, proc(t: ^testing.T, app: ^App, tab: ^Tab) {
+			_ = eval_test_response(tab)
+			if !testing.expect(t, page.storage_loading(tab.page)) do return
+			refused := false
+			refuse :: proc "contextless" (data: rawptr, _: memory.Allocator_Mode, _: int, _: int, _: rawptr, _: int, _: Source_Place) -> ([]byte, memory.Allocator_Error) {
+				(^bool)(data)^ = true
+				return nil, .Out_Of_Memory
+			}
+			allocator := Allocator {procedure = rawptr(refuse), data = &refused}
+			outcome: Control_Outcome
+			defer control_outcome_free(&outcome)
+			call := Call {id = "1", local = &outcome}
+			EXPRESSION :: "globalThis.refusedEvaluation = true"
+
+			original := context
+			refusing := original
+			refusing.allocator = allocator
+			context     = refusing
+			no_request := control_eval(app, &call, tab, EXPRESSION, false)
+			context     = original
+			testing.expect(t, refused && !no_request.deferred && !outcome.done)
+			testing.expect_value(t, no_request.code, remote.ERR_FAILED)
+
+			refused = false
+			app.remote.ops.allocator = allocator
+			no_queue := control_eval(app, &call, tab, EXPRESSION, false)
+			app.remote.ops.allocator = {}
+			testing.expect(t, refused && !no_queue.deferred && !outcome.done)
+			testing.expect_value(t, no_queue.code, remote.ERR_FAILED)
+			testing.expect_value(t, app.remote.ops.count, 0)
+		})
+}
+
+@(test)
+remote_eval_reports_a_real_storage_failure :: proc(t: ^testing.T) {
+	eval_test_run(t, proc(t: ^testing.T, app: ^App, tab: ^Tab) {
+			load := eval_test_response(tab)
+			outcome: Control_Outcome
+			defer control_outcome_free(&outcome)
+			call := control_call(&outcome)
+			if !testing.expect(t, control_eval(app, &call, tab, "localStorage.getItem('k')", false).deferred && !outcome.done) do return
+			document_event(load, base.NIL_HANDLE, &fetch.Event {kind = .Done, data = transmute([]byte) string("<p>ready</p>")})
+			deadline := time.monotonic_advance(time.monotonic_now(), EVAL_TEST_BOUND)
+
+			for !outcome.done && eval_test_turn(app, deadline) {}
+
+			testing.expect(t, outcome.done && !outcome.has_value)
+			testing.expect_value(t, outcome.code, remote.ERR_FAILED)
+			testing.expect(t, strings.contains(outcome.message, "InvalidStateError"))
+		}, "invalid storage image")
+}
+
+@(test)
+remote_eval_drops_a_promise_answer_after_its_original_deadline :: proc(t: ^testing.T) {
+	eval_test_run(t, proc(t: ^testing.T, app: ^App, tab: ^Tab) {
+			clock: host.Virtual_Clock
+			host.clock_virtual(&app.loop, &clock)
+			defer host.clock_virtual(&app.loop, nil)
+			load := eval_test_response(tab)
+			outcome: Control_Outcome
+			defer control_outcome_free(&outcome)
+			call := control_call(&outcome)
+			LIMIT :: 2 * time.Second
+			WAITED :: time.Second
+			if !testing.expect(t, control_eval(app, &call, tab,
+					"new Promise(resolve => { globalThis.finishEval = resolve })", true, int(LIMIT / time.Millisecond)).deferred) do return
+			request := app.remote.ops.data[0]
+			host.clock_move(&app.loop, WAITED)
+			eval_test_body(load)
+			deadline := time.monotonic_advance(time.monotonic_now(), EVAL_TEST_BOUND)
+
+			for !outcome.done && request.eval_id == 0 && eval_test_turn(app, deadline) {}
+
+			if !testing.expect(t, !outcome.done && request.eval_id != 0) do return
+			testing.expect_value(t, request.deadline, i64(LIMIT))
+			testing.expect_value(t, request.arg, "")
+
+			// Resolve before the timeout callback runs. The reply still misses the original deadline.
+			host.clock_move(&app.loop, LIMIT - WAITED)
+			_, _, error := eval_sync(tab, "finishEval('too late')")
+			page.js_checkpoint(tab.page)
+			testing.expect_value(t, error, "")
+			testing.expect(t, !outcome.done)
+			remote_after_frame(app)
+			testing.expect_value(t, outcome.code, remote.ERR_TIMEOUT)
+			testing.expect_value(t, app.remote.ops.count, 0)
+		})
+}
+
+@(private = "file")
+Cdp_Eval_Reply :: struct {
+	id:    int,
+	code:  int,
+	value: string,
+	seen:  bool,
+}
+
+@(private = "file")
+Cdp_Eval_Client :: struct {
+	loop:        ^host.Loop,
+	port:        int,
+	requests:    []string,
+	replies:     []Cdp_Eval_Reply,
+	disconnect:  ^sync.Sema,
+	deadline:    time.Monotonic_Instant,
+	done:        Atomic(bool),
+	reply_count: Atomic(int),
+	error:       string,
+	reply_id, reply_code: int,
+}
+
+@(private = "file")
+cdp_eval_client_run :: proc(data: rawptr) {
+	client := (^Cdp_Eval_Client)(data)
+	defer {
+		client.done.store(true, .Release)
+		host.signal(client.loop)
+	}
+	address := fmt.temp("ws://127.0.0.1:{}/devtools/browser", client.port)
+	connection, failure := http.websocket_connect(address, {timeout_milliseconds = i32(EVAL_TEST_BOUND / time.Millisecond)})
+	if failure != .None { client.error = "WebSocket handshake failed"; return }
+	defer http.websocket_connection_destroy(&connection)
+
+	for request in client.requests {
+		if !http.websocket_write_frame(&connection, .Text, transmute([]byte) request) {
+			client.error = "WebSocket write failed"
+			return
+		}
+	}
+
+	// Only small primitive results and the version reply belong to these scenarios.
+	REPLY_CAPACITY :: 4096
+	payload: [REPLY_CAPACITY]byte
+
+	for index := 0; index < len(client.replies); {
+		remaining := time.monotonic_diff(time.monotonic_now(), client.deadline)
+		if remaining <= 0 { client.error = "reply deadline elapsed"; return }
+		frame, received := http.websocket_read_frame(&connection, payload, remaining)
+		if !received || frame.opcode != .Text { client.error = "missing WebSocket text reply"; return }
+		root, parsed       := json_parse(string(frame.payload))
+		reply, object      := root.(json_obj)
+		identifier, has_id := remote.param_int(reply, "id")
+		if !parsed || !object { client.error = "invalid CDP message"; return }
+		// Load events share the socket with the deferred evaluation replies.
+		if !has_id {
+			if _, event := remote.param_string(reply, "method"); event do continue
+			client.error = "missing CDP reply id"
+			return
+		}
+		result, has_result := remote.param_object(reply, "result")
+		fault, has_error   := remote.param_object(reply, "error")
+		code, has_code     := remote.param_int(fault, "code")
+		if has_result == has_error || (has_error && !has_code) { client.error = "invalid CDP reply envelope"; return }
+		client.reply_id, client.reply_code = identifier, code
+		matched := false
+
+		for &expected in client.replies {
+			if expected.id != identifier || expected.seen || expected.code != code do continue
+			if expected.value != "" {
+				value, has_value := remote.param_object(result, "result")
+				text, has_text   := remote.param_string(value, "value")
+				if !has_value || !has_text || text != expected.value do continue
+			}
+			expected.seen = true
+			matched       = true
+			break
+		}
+
+		if !matched { client.error = "unexpected CDP reply"; return }
+		index += 1
+		client.reply_count.store(index, .Release)
+		host.signal(client.loop)
+	}
+
+	if client.disconnect != nil {
+		remaining := time.monotonic_diff(time.monotonic_now(), client.deadline)
+		if remaining <= 0 || !sync.sema_wait_with_timeout(client.disconnect, remaining) {
+			client.error = "disconnect was not released"
+		}
+	}
+}
+
+@(private = "file")
+cdp_eval_request :: proc(tab: ^Tab, identifier: int, method, expression: string, await_promise: bool, timeout: int = 0) -> string {
+	return fmt.temp(`{{"id":{},"method":{},"params":{{"targetId":"{}","expression":{},"awaitPromise":{},"timeout":{}}}}}`,
+		identifier, base.json_quote(method), tab.id, base.json_quote(expression), await_promise, timeout)
+}
+
+@(private = "file")
+cdp_eval_admitted :: proc(t: ^testing.T, app: ^App, client: ^Cdp_Eval_Client, count: int) -> bool {
+	for app.remote.ops.count < count && !client.done.load(.Acquire) && eval_test_turn(app, client.deadline) {}
+
+	if client.done.load(.Acquire) {
+		return testing.expectf(t, false, "CDP client ended before admission: {}, reply id {}, code {}",
+			client.error, client.reply_id, client.reply_code)
+	}
+	if !testing.expectf(t, app.remote.ops.count == count && the_cdp.clients.count == 1,
+		"expected {} pending CDP evaluations, got {}", count, app.remote.ops.count) do return false
+
+	for op in collections.to_slice(&app.remote.ops) {
+		if !testing.expect(t, op.kind == .Eval && op.conn & CDP_CONN_TAG != 0 && op.eval_id == 0) do return false
+	}
+
+	return true
+}
+
+@(private = "file")
+cdp_eval_complete :: proc(t: ^testing.T, app: ^App, client: ^Cdp_Eval_Client) -> bool {
+	for !client.done.load(.Acquire) && eval_test_turn(app, client.deadline) {}
+
+	if !testing.expect(t, client.done.load(.Acquire)) do return false
+	if !testing.expectf(t, client.error == "", "{}, last CDP reply id {}, code {}", client.error, client.reply_id, client.reply_code) do return false
+
+	for reply in client.replies {
+		if !testing.expectf(t, reply.seen, "missing CDP reply {}; last reply id {}, code {}", reply.id, client.reply_id, client.reply_code) do return false
+	}
+
+	for the_cdp.clients.count != 0 && eval_test_turn(app, client.deadline) {}
+
+	return testing.expect(t, the_cdp.clients.count == 0 && app.remote.ops.count == 0)
+}
+
+@(private = "file")
+cdp_eval_test_run :: proc(t: ^testing.T, run: proc(t: ^testing.T, app: ^App, tab: ^Tab, storage: ^sync.Sema)) {
+	// Keep the gate and callback arguments alive until the blocking pool has stopped.
+	folder := fmt.temp("{}/wren-cdp-eval-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(folder)
+	app := eval_test_app(t, folder, EVAL_TEST_IMAGE)
+	if app == nil do return
+	_ = app_prefs_init(app)
+	state: ui.State
+	ui.use(&state)
+	defer ui.use(nil)
+	tab    := tab_new(app)
+	before := base.mem_stats()
+	defer testing.expect_value(t, base.mem_stats().bad_frees, before.bad_frees)
+	Storage_Gate :: struct { permit: sync.Sema, released: Atomic(bool) }
+	storage: Storage_Gate
+	defer testing.expect(t, storage.released.load(.Acquire), "the storage worker received its permit")
+	defer eval_test_app_end(app, tab)
+	app.profile_dir = folder
+	defer app.profile_dir = ""
+	cdp_start(app, 0, true, "")
+	defer cdp_stop(app)
+	if !testing.expect(t, cdp_running() && cdp_port() > 0) do return
+
+	// The single blocking worker takes this job before it can read the storage image.
+	host.run_blocking(&app.blocking, proc(data: rawptr) {
+			gate := (^Storage_Gate)(data)
+			gate.released.store(sync.sema_wait_with_timeout(&gate.permit, EVAL_TEST_BOUND), .Release)
+		}, nil, &storage)
+	defer sync.sema_post(&storage.permit)
+	run(t, app, tab, &storage.permit)
+}
+
+@(test)
+cdp_eval_waits_for_document_delivery :: proc(t: ^testing.T) {
+	cdp_eval_test_run(t, proc(t: ^testing.T, app: ^App, tab: ^Tab, storage: ^sync.Sema) {
+			// A promise started after this wait must still expire at the request's original deadline.
+			LIMIT :: 2 * time.Second
+			WAITED :: time.Second
+			LATE_BY :: time.Millisecond
+			clock: host.Virtual_Clock
+			host.clock_virtual(&app.loop, &clock)
+			defer host.clock_virtual(&app.loop, nil)
+			load := eval_test_response(tab)
+			requests := []string {
+				cdp_eval_request(tab, 1, "Runtime.evaluate", `Promise.resolve(first + ':' + localStorage.getItem('k'))`, true),
+				cdp_eval_request(tab, 2, "Wren.eval", `Promise.resolve(localStorage.getItem('k') + ':' + first)`, true),
+				cdp_eval_request(tab, 3, "Runtime.evaluate", `new Promise(resolve => { globalThis.finishCdpEval = resolve })`, true,
+					int(LIMIT / time.Millisecond)),
+			}
+			replies := []Cdp_Eval_Reply {
+				{id = 1, value = "disk:disk"},
+				{id = 2, value = "disk:disk"},
+				{id = 3, code = remote.ERR_TIMEOUT},
+			}
+			client := Cdp_Eval_Client {loop = &app.loop, port = cdp_port(), .requests, .replies,
+				deadline = time.monotonic_advance(time.monotonic_now(), EVAL_TEST_BOUND)}
+			worker := host.thread_start(cdp_eval_client_run, &client)
+			if !testing.expect(t, worker != nil) do return
+			defer host.thread_join(worker)
+
+			if !cdp_eval_admitted(t, app, &client, len(requests)) do return
+			if !testing.expect(t, page.storage_loading(tab.page) && client.reply_count.load(.Acquire) == 0) do return
+			host.clock_move(&app.loop, WAITED)
+			sync.sema_post(storage)
+
+			for page.storage_loading(tab.page) && eval_test_turn(app, client.deadline) {}
+
+			if !testing.expect(t, !page.storage_loading(tab.page) && app.remote.ops.count == len(requests)) do return
+
+			eval_test_body(load)
+			remote_after_frame(app)
+
+			for (app.remote.ops.count != 1 || app.remote.ops.data[0].eval_id == 0) && eval_test_turn(app, client.deadline) {}
+
+			if !testing.expect(t, app.remote.ops.count == 1 && app.remote.ops.data[0].eval_id != 0) do return
+			host.clock_move(&app.loop, LIMIT - WAITED + LATE_BY)
+			// Resolve before the timeout tick. The promise reply is already too late.
+			_, _, error := eval_sync(tab, "finishCdpEval('too late')")
+			if !testing.expect_value(t, error, "") do return
+			page.js_checkpoint(tab.page)
+			remote_after_frame(app)
+			_ = cdp_eval_complete(t, app, &client)
+		})
+}
+
+@(test)
+cdp_eval_cancels_on_replacement_and_disconnect :: proc(t: ^testing.T) {
+	cdp_eval_test_run(t, proc(t: ^testing.T, app: ^App, tab: ^Tab, storage: ^sync.Sema) {
+			MUTATION :: `localStorage.setItem('cancelled', 'yes')`
+			_         = eval_test_response(tab)
+			deadline := time.monotonic_advance(time.monotonic_now(), EVAL_TEST_BOUND)
+			client   := Cdp_Eval_Client {loop = &app.loop, port = cdp_port(), .deadline}
+			client.requests = []string {cdp_eval_request(tab, 1, "Runtime.evaluate", MUTATION, false)}
+			client.replies  = []Cdp_Eval_Reply {{id = 1, code = remote.ERR_FAILED}}
+			worker         := host.thread_start(cdp_eval_client_run, &client)
+			if !testing.expect(t, worker != nil) do return
+			defer { if worker != nil { host.thread_join(worker) } }
+
+			if !cdp_eval_admitted(t, app, &client, 1) do return
+			if !testing.expect(t, page.storage_loading(tab.page)) do return
+			replacement := eval_test_response(tab)
+			remote_after_frame(app)
+			if !cdp_eval_complete(t, app, &client) do return
+			host.thread_join(worker)
+			worker = nil
+
+			disconnect: sync.Sema
+			client = Cdp_Eval_Client {loop = &app.loop, port = cdp_port(), .deadline, disconnect = &disconnect}
+			// The version reply proves the socket received a command after the pending evaluation.
+			client.requests = []string {cdp_eval_request(tab, 2, "Runtime.evaluate", MUTATION, false),
+				`{"id":3,"method":"Browser.getVersion"}`}
+			client.replies = []Cdp_Eval_Reply {{id = 3}}
+			worker         = host.thread_start(cdp_eval_client_run, &client)
+			if !testing.expect(t, worker != nil) do return
+			defer sync.sema_post(&disconnect)
+
+			if !cdp_eval_admitted(t, app, &client, 1) do return
+			if !testing.expect(t, page.storage_loading(tab.page)) do return
+			sync.sema_post(&disconnect)
+			if !cdp_eval_complete(t, app, &client) do return
+			host.thread_join(worker)
+			worker = nil
+
+			sync.sema_post(storage)
+			eval_test_body(replacement)
+			client = Cdp_Eval_Client {loop = &app.loop, port = cdp_port(), .deadline}
+			client.requests = []string {cdp_eval_request(tab, 4, "Runtime.evaluate",
+					`first + ':' + String(localStorage.getItem('cancelled'))`, false)}
+			client.replies = []Cdp_Eval_Reply {{id = 4, value = "disk:null"}}
+			worker         = host.thread_start(cdp_eval_client_run, &client)
+			if !testing.expect(t, worker != nil) do return
+			_ = cdp_eval_complete(t, app, &client)
+		})
+}
+
+#if target.OS == .Linux || target.OS == .Darwin {
+	@(private = "file")
+	Eval_Channel_Client :: struct {
+		name:    string,
+		loop:    ^host.Loop,
+		done:    Atomic(bool),
+		error:   api.Error,
+		correct: bool,
+	}
+
+	@(test)
+	remote_eval_waits_through_the_local_channel :: proc(t: ^testing.T) {
+		eval_test_run(t, proc(t: ^testing.T, app: ^App, tab: ^Tab) {
+				// Start only the control transport. The test drives document delivery and the loop itself.
+				name := fmt.temp("eval-{}-{}", os.pid(), base.unique_id())
+				MESSAGE_CAPACITY :: 4096 // Allow a complete evaluation and its JSON reply in one protocol line.
+				CLIENT_COUNT :: 1 // Only the worker below can issue an evaluation.
+				err := remote.start(&app.loop, name, MESSAGE_CAPACITY, CLIENT_COUNT, remote_handle, remote_closed, nil)
+				if !testing.expect_value(t, err, "") do return
+				defer remote.stop()
+				load   := eval_test_response(tab)
+				client := Eval_Channel_Client {.name, loop = &app.loop}
+				worker := host.thread_start(proc(data: rawptr) {
+						client := (^Eval_Channel_Client)(data)
+						defer {
+							client.done.store(true, .Release)
+							host.signal(client.loop)
+						}
+						wait := int(EVAL_TEST_BOUND / time.Millisecond)
+						connection: api.Conn
+						if !api.connect(&connection, client.name, wait) { client.error = .No_Server; return }
+						defer api.disconnect(&connection)
+						reply, error := api.call(&connection, "Runtime.evaluate",
+							`{"expression":"Promise.resolve(first + ':' + localStorage.getItem('k'))","awaitPromise":true}`, wait)
+						client.error   = error
+						client.correct = reply.result == `{"result":{"type":"string","value":"disk:disk"}}`
+					}, &client)
+				if !testing.expect(t, worker != nil) do return
+				defer host.thread_join(worker)
+				deadline := time.monotonic_advance(time.monotonic_now(), EVAL_TEST_BOUND)
+
+				for app.remote.ops.count == 0 && !client.done.load(.Acquire) && eval_test_turn(app, deadline) {}
+
+				if !testing.expect(t, app.remote.ops.count == 1 && !client.done.load(.Acquire)) do return
+				// A tab selected after the request is queued cannot become the evaluation target.
+				other := tab_new(app)
+				defer tab_free(app, other)
+				app.bare.current = app.bare.tabs.count - 1
+				eval_test_body(load)
+				remote_after_frame(app)
+
+				for !client.done.load(.Acquire) && eval_test_turn(app, deadline) {}
+
+				if !testing.expect(t, client.done.load(.Acquire)) do return
+				testing.expect_value(t, client.error, api.Error.None)
+				testing.expect(t, client.correct)
+			})
+	}
+}

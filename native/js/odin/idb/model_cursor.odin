@@ -32,52 +32,53 @@ cursor_tx :: proc "contextless" (ctx: ^wj.Context, C: wj.JSValue) -> wj.JSValue 
 	return T
 }
 
-// cursorExec(C, target, targetPk, count): execCursor, update C; returns C.wrapper or null
-cursor_exec :: proc "contextless" (ctx: ^wj.Context, C: wj.JSValue, target: wj.JSValue, target_pk: wj.JSValue, count: u32) -> wj.JSValue {
+// Encode the next cursor step. The result changes the cursor only in the read event.
+cursor_exec :: proc "contextless" (ctx: ^wj.Context, C, target, target_pk: wj.JSValue, count: u32) -> wj.JSValue {
 	S := pget(ctx, C, "store")
 	meta := pget(ctx, S, "meta")
-	store := u64(pint(ctx, meta, "id"))
 	index := pget(ctx, C, "index")
-	index_id := wj.is_null(index) ? 0 : u64(pint(ctx, index, "id"))
 	T := cursor_tx(ctx, C)
-	txid := u64(pint(ctx, T, "id"))
 	range := pget(ctx, C, "range")
-	rbytes := pack_range(ctx, range)
-	dir := i32(pint(ctx, C, "direction"))
+	packed := pack_range(ctx, range)
 	key := pget(ctx, C, "key")
 	pk := pget(ctx, C, "pk")
-	key_only := pbool(ctx, C, "keyOnly")
-	a := [11]wj.JSValue{
-		wj.new_int64(ctx, i64(txid)), wj.new_int64(ctx, i64(store)), wj.new_int64(ctx, i64(index_id)), rbytes, wj.new_int32(dir),
-		key, pk, target, target_pk, wj.new_int64(ctx, i64(count)), wj.new_bool(key_only),
+	defer {
+		wj.JS_FreeValue(ctx, pk)
+		wj.JS_FreeValue(ctx, key)
+		wj.JS_FreeValue(ctx, packed)
+		wj.JS_FreeValue(ctx, range)
+		wj.JS_FreeValue(ctx, T)
+		wj.JS_FreeValue(ctx, index)
+		wj.JS_FreeValue(ctx, meta)
+		wj.JS_FreeValue(ctx, S)
 	}
-	rep := wj.JS_Call(ctx, M.h_execCursor, M.host, 11, &a[0])
-	wj.JS_FreeValue(ctx, rbytes)
-	wj.JS_FreeValue(ctx, range)
-	wj.JS_FreeValue(ctx, key)
-	wj.JS_FreeValue(ctx, pk)
-	wj.JS_FreeValue(ctx, index)
-	wj.JS_FreeValue(ctx, meta)
-	wj.JS_FreeValue(ctx, S)
-	wj.JS_FreeValue(ctx, T)
-	if wj.is_exception(rep) { return rep }
-	if wj.is_null(rep) {
-		pset(ctx, C, "key", wj.NULL)
-		pset(ctx, C, "pk", wj.NULL)
-		pset(ctx, C, "kv_cached", wj.FALSE)
-		pset(ctx, C, "pv_cached", wj.FALSE)
-		pset(ctx, C, "value", wj.UNDEFINED)
-		pset(ctx, C, "gotValue", wj.FALSE)
-		return wj.NULL
-	}
-	pset(ctx, C, "key", wj.JS_GetPropertyUint32(ctx, rep, 0))
-	pset(ctx, C, "pk", wj.JS_GetPropertyUint32(ctx, rep, 1))
-	pset(ctx, C, "kv_cached", wj.FALSE)
-	pset(ctx, C, "pv_cached", wj.FALSE)
-	pset(ctx, C, "value", wj.JS_GetPropertyUint32(ctx, rep, 2))
-	pset(ctx, C, "gotValue", wj.TRUE)
-	wj.JS_FreeValue(ctx, rep)
-	return pget(ctx, C, "wrapper")
+	if wj.is_exception(packed) { return packed }
+	bytes, ok := reply_bytes(ctx, packed)
+	if !ok { return wj.EXCEPTION }
+	w := Wr{ ctx = ctx }
+	defer wr_free(&w)
+	req_writer(ctx, &w, T, REQ_CURSOR, meta_id(ctx, meta))
+	wr_uv(&w, meta_id(ctx, index))
+	wr_raw(&w, bytes)
+	wr_u8(&w, u8(pint(ctx, C, "direction")))
+	wr_u8(&w, wj.is_null(key) ? 0 : 1)
+	if !cursor_write_key(ctx, &w, key) || !cursor_write_key(ctx, &w, pk) { return wj.EXCEPTION }
+	wr_u8(&w, wj.is_null(target) ? 0 : 1)
+	if !cursor_write_key(ctx, &w, target) { return wj.EXCEPTION }
+	wr_u8(&w, wj.is_null(target_pk) ? 0 : 1)
+	if !cursor_write_key(ctx, &w, target_pk) { return wj.EXCEPTION }
+	wr_uv(&w, u64(count))
+	wr_u8(&w, pbool(ctx, C, "keyOnly") ? 1 : 0)
+	return read_cursor(ctx, T, C, &w)
+}
+
+@(private = "file")
+cursor_write_key :: proc "contextless" (ctx: ^wj.Context, w: ^Wr, key: wj.JSValue) -> bool {
+	if wj.is_null(key) { wr_bytes(w, nil); return true }
+	bytes, ok := reply_bytes(ctx, key)
+	if !ok { return false }
+	wr_bytes(w, bytes)
+	return true
 }
 
 // step(C, target, targetPk, count): re-ask through the cursor's own request
@@ -769,14 +770,24 @@ Host_Event :: struct {
 	kind:                       u8,
 	id, conn, tx, v1, v2, a:    u64,
 	err:                        u8,
-	data:                       []u8,   // a copy on the engine's heap (values may call back)
+	data:                       []u8,   // borrowed from the owned reply
 }
 
-on_event_inner :: proc "contextless" (ctx: ^wj.Context) {
+on_event_inner :: proc "contextless" (ctx: ^wj.Context, read_tx: u64) {
 	rep := host_call0(ctx, OP_EVENT)
-	if wj.is_exception(rep) { wj.JS_FreeValue(ctx, wj.JS_GetException(ctx)); return }
+	defer wj.JS_FreeValue(ctx, rep)
+	if !wj.is_exception(rep) && decode_event(ctx, rep, read_tx) { return }
+	if wj.JS_HasException(ctx) { wj.JS_FreeValue(ctx, wj.JS_GetException(ctx)) }
+	if read_tx != 0 {
+		e := Host_Event{kind = EV_READ_RESULT, tx = read_tx, err = E_UNKNOWN}
+		handle_event(ctx, &e)
+	}
+}
+
+@(private = "file")
+decode_event :: proc "contextless" (ctx: ^wj.Context, rep: wj.JSValue, read_tx: u64) -> bool {
 	rp, ok := reply_bytes(ctx, rep)
-	if !ok { wj.JS_FreeValue(ctx, wj.JS_GetException(ctx)); wj.JS_FreeValue(ctx, rep); return }
+	if !ok || len(rp) == 0 || rp[0] != 0 { return false }
 	r := Rd{ p = rp, pos = 1 }
 	e: Host_Event
 	e.kind = rd_u8(&r)
@@ -787,15 +798,12 @@ on_event_inner :: proc "contextless" (ctx: ^wj.Context) {
 	e.v2 = rd_uv(&r)
 	e.a = rd_uv(&r)
 	e.err = rd_u8(&r)
-	payload := rd_bytes(&r)
-	// keep the payload alive and position-independent: copy it (values may call back)
-	dcopy := ([^]u8)(wj.js_malloc(ctx, uint(max(len(payload), 1))))
-	if dcopy == nil { wj.JS_FreeValue(ctx, wj.JS_GetException(ctx)); wj.JS_FreeValue(ctx, rep); return }
-	if len(payload) > 0 { wj.memcpy(dcopy, raw_data(payload), uint(len(payload))) }
-	e.data = dcopy[:len(payload)]
-	wj.JS_FreeValue(ctx, rep)   // rp is now dangling; use e.data
+	e.data = rd_bytes(&r)
+	if r.bad || r.pos != len(rp) { return false }
+	if read_tx != 0 && (e.kind != EV_READ_RESULT || e.tx != read_tx) { return false }
+	// Nested host calls write to scratch. The reply owns a separate ArrayBuffer.
 	handle_event(ctx, &e)
-	wj.js_free(ctx, dcopy)
+	return true
 }
 
 @(private = "file")
@@ -966,17 +974,33 @@ handle_event :: proc "contextless" (ctx: ^wj.Context, e: ^Host_Event) {
 		dispatch(ctx, w, plain_event(ctx, "close", false, false))
 		wj.JS_FreeValue(ctx, w)
 		wj.JS_FreeValue(ctx, c)
-	case EV_LIST:
-		entry := by_id(ctx, M.listReqs, e.id, true)
+	case EV_READ_RESULT:
+		T := by_id(ctx, M.txs, e.tx, false)
+		defer wj.JS_FreeValue(ctx, T)
+		if !wj.is_undefined(T) && !pbool(ctx, T, "dead") { read_result(ctx, T, e.err, e.data) }
+	case EV_LIST, EV_BUCKET_DELETE:
+		entry := by_id(ctx, M.storageReqs, e.id, true)
 		if wj.is_undefined(entry) { return }
-		lr := Rd{ p = e.data }
-		n := rd_uv(&lr)
-		out := wj.JS_NewArray(ctx)
-		for i: u64 = 0; i < n && !lr.bad; i += 1 {
-			o := wj.JS_NewObject(ctx)
-			wj.JS_SetPropertyStr(ctx, o, "name", wj.string_of_wtf8(ctx, rd_bytes(&lr)))
-			wj.JS_SetPropertyStr(ctx, o, "version", wj.new_int64(ctx, i64(rd_uv(&lr))))
-			wj.JS_SetPropertyUint32(ctx, out, u32(i), o)
+		if e.err != 0 {
+			reject := wj.JS_GetPropertyStr(ctx, entry, "reject")
+			failure := fail_value(ctx, i32(e.err), nil)
+			wj.JS_FreeValue(ctx, wj.JS_Call(ctx, reject, wj.UNDEFINED, 1, &failure))
+			wj.JS_FreeValue(ctx, failure)
+			wj.JS_FreeValue(ctx, reject)
+			wj.JS_FreeValue(ctx, entry)
+			return
+		}
+		out := wj.UNDEFINED
+		if e.kind == EV_LIST {
+			lr := Rd{ p = e.data }
+			n := rd_uv(&lr)
+			out = wj.JS_NewArray(ctx)
+			for i: u64 = 0; i < n && !lr.bad; i += 1 {
+				o := wj.JS_NewObject(ctx)
+				wj.JS_SetPropertyStr(ctx, o, "name", wj.string_of_wtf8(ctx, rd_bytes(&lr)))
+				wj.JS_SetPropertyStr(ctx, o, "version", wj.new_int64(ctx, i64(rd_uv(&lr))))
+				wj.JS_SetPropertyUint32(ctx, out, u32(i), o)
+			}
 		}
 		resolve := wj.JS_GetPropertyStr(ctx, entry, "resolve")
 		wj.JS_FreeValue(ctx, wj.JS_Call(ctx, resolve, wj.UNDEFINED, 1, &out))
@@ -987,8 +1011,13 @@ handle_event :: proc "contextless" (ctx: ^wj.Context, e: ^Host_Event) {
 }
 
 hook_event :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv: [^]wj.JSValue) -> wj.JSValue {
+	if M.inHostEvent { return wj.UNDEFINED }
+	low, high: i32
+	wj.JS_ToInt32(ctx, &low, wj.arg(argc, argv, 0))
+	wj.JS_ToInt32(ctx, &high, wj.arg(argc, argv, 1))
+	read_tx := u64(u32(low)) | (u64(u32(high)) << 32)
 	M.inHostEvent = true
-	on_event_inner(ctx)
+	on_event_inner(ctx, read_tx)
 	M.inHostEvent = false
 	return wj.UNDEFINED
 }

@@ -12,6 +12,7 @@
 #import "std:sync"
 #import "wb:base"
 #import "wb:idb"
+#import "wb:inventory"
 #import "wb:url"
 #import "std:collections"
 #import "std:memory"
@@ -66,50 +67,85 @@ key_of_file :: proc(name, ext: string) -> (key: string, ok: bool) {
 }
 
 @(private = "file")
-storage_site_slot :: proc(out: ^collections.Map(string, ^Site_Data), key: string) -> ^Site_Data {
+storage_site_slot :: proc(out: ^collections.Map(string, ^Site_Data), key: string, allocator: Allocator = context.temp_allocator) -> ^Site_Data {
 	if s, ok := collections.map_get(out, key); ok { return s }
-	s    := (memory.new(Site_Data, context.temp_allocator) or_else nil)
-	s.key = (strings.clone(key, context.temp_allocator) or_else "")
+	s    := memory.new(Site_Data, allocator) or { return nil }
+	s.key = strings.clone(key, allocator) or { memory.free_ptr(s, allocator); return nil }
 	s.local_keys, s.idb_dbs = -1, -1
-	_ = collections.map_set(out, s.key, s)
+	if collections.map_set(out, s.key, s) != .None {
+		memory.free_string(s.key, allocator)
+		memory.free_ptr(s, allocator)
+		return nil
+	}
 	return s
 }
 
 // Reads the disk-backed inventory on a worker bound to the profile's Pages.
 // The keys and array live in the caller's arena.
-storage_sites_read :: proc(m: ^Storage_Manager, allocator: Allocator) -> []Site_Data {
+storage_sites_read :: proc(m: ^Storage_Manager, allocator: Allocator, files_listed: ^bool = nil) -> ([]Site_Data, bool) {
+	if files_listed != nil { files_listed^ = true }
+	if m == nil || !m.ready do return nil, true
 	out := collections.map_make(string, ^Site_Data, 0, context.temp_allocator)
-	if m == nil || !m.ready do return nil
+	list: collections.Array(Site_Data)
+	complete := false
+	defer {
+		if !complete {
+			if files_listed != nil { files_listed^ = false }
+
+			for index := list.count - 1; index >= 0; index -= 1 { memory.free_string(list.data[index].key, allocator) }
+
+			collections.destroy(&list)
+		}
+	}
+	idb_listed := true
 	if m.dir != "" {
 		if files, err := os.read_directory(storage_dir(m), context.temp_allocator); err == .None {
 			for f in files {
-				if k, ok := key_of_file(f.name, ".wls"); ok { s := storage_site_slot(&out, k); s.local_bytes = f.size }
-			}
-		}
-		if files, err := os.read_directory((strings.concatenate([]string { m.dir, "/idb" }, context.temp_allocator) or_else ""), context.temp_allocator); err == .None {
-			for f in files {
-				if stem, valid := idb.storage_file_stem(f.name); valid {
-					if k, ok := key_of_file(stem, ""); ok { s := storage_site_slot(&out, k); s.idb_bytes += f.size }
+				if key, ok := key_of_file(f.name, ".wls"); ok {
+					site := storage_site_slot(&out, key)
+					if site == nil do return nil, false
+					site.local_bytes = f.size
 				}
 			}
+		} else if err != .Not_Found && files_listed != nil {
+			files_listed^ = false
 		}
+		files, listed := idb.storage_files(m.dir)
+		idb_listed     = listed
+
+		for file in files {
+			if key, ok := key_of_file(file.stem, ""); ok {
+				site := storage_site_slot(&out, key)
+				if site == nil do return nil, false
+				site.idb_bytes += file.size
+			}
+		}
+
 		// the origin private file systems (counted with IndexedDB: "Clear site data" removes both)
-		opfs_root := (strings.concatenate([]string {m.dir, "/opfs"}, context.temp_allocator) or_else "")
+		opfs_root := strings.concatenate([]string { m.dir, "/opfs" }, context.temp_allocator) or { return nil, false }
 		if dirs, err := os.read_directory(opfs_root, context.temp_allocator); err == .None {
 			for d in dirs {
 				if d.type != .Directory do continue
-				if k, ok := key_of_file(d.name, ""); ok {
-					if bytes := fs_dir_bytes((strings.concatenate([]string { opfs_root, "/", d.name }, context.temp_allocator) or_else "")); bytes > 0 { s := storage_site_slot(&out, k); s.opfs_bytes = bytes }
+				if key, ok := key_of_file(d.name, ""); ok {
+					path := strings.concatenate([]string { opfs_root, "/", d.name }, context.temp_allocator) or { return nil, false }
+					if bytes := fs_dir_bytes(path, files_listed); bytes > 0 {
+						site := storage_site_slot(&out, key)
+						if site == nil do return nil, false
+						site.opfs_bytes = bytes
+					}
 				}
 			}
+		} else if err != .Not_Found && files_listed != nil {
+			files_listed^ = false
 		}
 
 	}
 
-	for key in cache_keys(m.dir) {
+	for key in cache_keys(m.dir, files_listed) {
 		bytes, count := cache_site_usage(m.dir, key)
 		if count == 0 do continue
 		site := storage_site_slot(&out, key)
+		if site == nil do return nil, false
 		site.cache_bytes, site.cache_count = bytes, count
 	}
 
@@ -120,102 +156,170 @@ storage_sites_read :: proc(m: ^Storage_Manager, allocator: Allocator) -> []Site_
 		for key in idb.manager_loaded_keys(&idb_host.m, context.temp_allocator) {
 			bytes, databases := idb.manager_usage(&idb_host.m, key) or_continue
 			site := storage_site_slot(&out, key)
+			if site == nil do return nil, false
 			site.idb_bytes, site.idb_dbs = max(site.idb_bytes, bytes), databases
 		}
 	}
-	list := collections.array_make(Site_Data, out.count, allocator)
+	list = collections.array_make(Site_Data, out.count, allocator)
 
 	for slot in out.entries {
 		if slot.state != .Occupied do continue
 		site    := slot.value^
-		site.key = strings.clone(site.key, allocator) or_continue
-		if collections.append(&list, site) != .None { memory.free(site.key, allocator) }
-	}
-
-	return collections.to_slice(&list)
-}
-
-// Merge with the current page-owned state, on the loop that owns it.
-storage_sites_merge :: proc(m: ^Storage_Manager, disk: []Site_Data, allocator: Allocator = context.temp_allocator) -> []Site_Data {
-	if m == nil || !m.ready do return nil
-	out := collections.map_make(string, ^Site_Data, len(disk), context.temp_allocator)
-
-	for site in disk {
-		slot    := storage_site_slot(&out, site.key)
-		key     := slot.key
-		slot^    = site
-		slot.key = key
-	}
-
-	// the service worker registrations (service_worker.odin), per storage key
-	for r in collections.array_to_slice(&the_pages.sw_registry.regs) { if !r.uninstalling { s := storage_site_slot(&out, r.origin); s.service_workers += 1 } }
-
-	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value;
-		if a.state != .Loaded do continue
-		s := storage_site_slot(&out, a.origin)
-		switch a.kind {
-		case .Local:
-			s.local_keys = a.items.count
-			// Loaded memory is authoritative over a stale disk file whose async clear or write is still in flight.
-			s.local_bytes = a.items.count == 0 ?0: max(s.local_bytes, i64(a.used) * 2)
-		case .Session:
-			s.session_keys  += a.items.count
-			s.session_bytes += i64(a.used) * 2
+		site.key = strings.clone(site.key, allocator) or { return nil, false }
+		if collections.append(&list, site) != .None {
+			memory.free_string(site.key, allocator)
+			return nil, false
 		}
 	}
 
-	list := collections.array_make(Site_Data, out.count, allocator)
+	complete = true
+	return collections.to_slice(&list), idb_listed
+}
 
-	for _me2 in out.entries { if _me2.state != .Occupied do continue; s := _me2.value;
-		s.idb_bytes += s.opfs_bytes + s.cache_bytes
-		// (an area that was cleared leaves an empty file: nothing to list)
-		if s.local_bytes <= 8 && s.local_keys <= 0 { s.local_bytes = 0 }
-		extra := s.opfs_bytes + s.cache_bytes
-		if s.local_bytes == 0 && s.local_keys <= 0 && s.session_bytes == 0 && s.session_keys == 0 && s.idb_bytes - extra <= 8 && s.idb_dbs <= 0 && extra == 0 && s.cache_count == 0 && s.service_workers == 0 { continue }
-		_ = collections.array_append(&list, s^)
+@(private)
+Storage_Area_Usage :: struct {
+	kind:  Storage_Kind,
+	bytes: i64,
+	keys:  int,
+}
+
+@(private)
+storage_area_inventory_update :: proc(area: ^Storage_Area) {
+	if area.manager == nil do return
+	index := &area.manager.inventory
+	if area.state != .Loaded || (area.kind == .Session && area.items.count == 0) {
+		inventory.remove(index, area.inventory_slot)
+		area.inventory_slot = 0
+		return
+	}
+	inventory.set(index, &area.inventory_slot, area.origin, Storage_Area_Usage {area.kind, i64(area.used) * size_of(u16), area.items.count})
+}
+
+Storage_Site_View :: struct {
+	@(private) areas: inventory.View(Storage_Area_Usage),
+	@(private) registrations: inventory.View(bool),
+}
+
+storage_sites_capture :: proc(manager: ^Storage_Manager) -> Storage_Site_View {
+	if manager == nil || !manager.ready do return {}
+	return {areas = inventory.take(&manager.inventory), registrations = inventory.take(&the_pages.sw_registry.inventory)}
+}
+
+storage_sites_release :: proc(view: ^Storage_Site_View) {
+	inventory.release(&view.areas)
+	inventory.release(&view.registrations)
+}
+
+// Only the worker builds the map. All strings in the view remain owned by the retained roots.
+storage_sites_live :: proc(view: Storage_Site_View, allocator: Allocator) -> (out: collections.Map(string, ^Site_Data)) {
+	out = collections.map_make(string, ^Site_Data, 0, allocator)
+	inventory.visit(view.registrations, &out, proc(rows: ^collections.Map(string, ^Site_Data), key: string, _: bool) {
+			site := storage_site_slot(rows, key, rows.allocator)
+			assert(site != nil, "Cannot allocate a live service worker inventory row.")
+			site.service_workers += 1
+		})
+	inventory.visit(view.areas, &out, proc(rows: ^collections.Map(string, ^Site_Data), key: string, usage: Storage_Area_Usage) {
+			site := storage_site_slot(rows, key, rows.allocator)
+			assert(site != nil, "Cannot allocate a live storage inventory row.")
+			switch usage.kind {
+			case .Local:
+				site.local_keys  = usage.keys
+				site.local_bytes = usage.bytes
+			case .Session:
+				site.session_keys  += usage.keys
+				site.session_bytes += usage.bytes
+			}
+		})
+	return
+}
+
+@(private = "file")
+storage_site_overlay :: proc(disk: ^Site_Data, live: ^Site_Data) {
+	if live.local_keys >= 0 {
+		disk.local_keys = live.local_keys
+		// An empty loaded area hides a stale file whose clear has not reached disk.
+		disk.local_bytes = live.local_keys == 0 ?0: max(disk.local_bytes, live.local_bytes)
+	}
+	disk.session_keys, disk.session_bytes, disk.service_workers = live.session_keys, live.session_bytes, live.service_workers
+}
+
+@(private = "file")
+storage_site_visible :: proc(site: Site_Data) -> bool {
+	// An empty Web Storage file and an empty IndexedDB journal contain only their headers.
+	EMPTY_JOURNAL_BYTES :: 8
+	return site.local_bytes > i64(len(EMPTY_LOCAL_IMAGE)) || site.local_keys > 0 ||
+	site.session_bytes > 0 || site.session_keys > 0 || site.idb_bytes > EMPTY_JOURNAL_BYTES ||
+	site.idb_dbs > 0 || site.opfs_bytes > 0 || site.cache_bytes > 0 || site.cache_count > 0 || site.service_workers > 0
+}
+
+// Count on a worker; the live map belongs to this request.
+storage_sites_count :: proc(disk: []Site_Data, live: ^collections.Map(string, ^Site_Data)) -> (count: int) {
+	for site in disk {
+		value := site
+		if overlay := collections.get(live, value.key) or_else nil; overlay != nil {
+			storage_site_overlay(&value, overlay)
+			collections.remove(live, value.key)
+		}
+		if storage_site_visible(value) { count += 1 }
+	}
+
+	for slot in live.entries {
+		if slot.state == .Occupied && storage_site_visible(slot.value^) { count += 1 }
+	}
+
+	return
+}
+
+// Consume the request's live map. Neither source refers to a mutable store.
+storage_sites_merge :: proc(disk: []Site_Data, live: ^collections.Map(string, ^Site_Data)) -> []Site_Data {
+	list := collections.array_make(Site_Data, len(disk) + live.count, context.temp_allocator)
+
+	add :: proc(list: ^collections.Array(Site_Data), site: Site_Data) {
+		if !storage_site_visible(site) do return
+		value := site
+		value.idb_bytes += value.opfs_bytes + value.cache_bytes
+		if value.local_keys <= 0 && value.local_bytes <= i64(len(EMPTY_LOCAL_IMAGE)) { value.local_bytes = 0 }
+		_ = collections.append(list, value)
+	}
+
+	for site in disk {
+		value := site
+		if overlay := collections.get(live, site.key) or_else nil; overlay != nil {
+			storage_site_overlay(&value, overlay)
+			collections.remove(live, site.key)
+		}
+		add(&list, value)
+	}
+
+	for slot in live.entries {
+		if slot.state == .Occupied { add(&list, slot.value^) }
 	}
 
 	slice.sort_by(collections.array_to_slice(&list), proc(a, b: Site_Data) -> bool { return a.key < b.key })
 	return collections.array_to_slice(&list)
 }
 
-// Synchronous inventory for callers that already own the storage manager's loop outside a frame.
-storage_sites :: proc(m: ^Storage_Manager, allocator: Allocator = context.temp_allocator) -> []Site_Data {
-	return storage_sites_merge(m, storage_sites_read(m, context.temp_allocator), allocator)
-}
-
-// Removes what the kinds name for one storage key. Open pages see empty areas; IndexedDB connections get "close".
-storage_clear_site :: proc(m: ^Storage_Manager, key: string, kinds: Site_Kinds) {
-	storage_clear_live(m, key, kinds)
-	if .Indexed_Db in kinds {
-		storage_clear_disk(m, key)
-		storage_clear_registrations(key)
-	}
+// Inventory for callers that can read the disk. Interface code reads and merges in separate stages.
+storage_sites :: proc(m: ^Storage_Manager) -> []Site_Data {
+	view := storage_sites_capture(m)
+	defer storage_sites_release(&view)
+	disk, _ := storage_sites_read(m, context.temp_allocator)
+	live    := storage_sites_live(view, context.temp_allocator)
+	return storage_sites_merge(disk, &live)
 }
 
 storage_clear_live :: proc(m: ^Storage_Manager, key: string, kinds: Site_Kinds) {
 	if m == nil || !m.ready do return
 	if .Local in kinds {
-		if a, ok := collections.map_get(&m.areas, key); ok && a.kind == .Local {
-			area_clear(a)
-			a.state = .Loaded // authoritative empty: discards any in-flight storage_prefetch and hides stale disk bytes
-			a.dirty = false
-			area_write(m, a) // an empty snapshot: ordered with the writes in flight, never overtaken by an older one
-		} else if m.dir != "" {
-			// an empty area in memory, written empty: a page that comes back reads it there, not the file being written
-			e      := area_new(m, key, key, .Local)
-			e.state = .Loaded
-			area_write(m, e)
-		}
+		a := collections.map_get(&m.areas, key) or_else nil
+		if a == nil && m.dir != "" { a = area_new(m, key, key, .Local) }
+		if a != nil { storage_replace_area(a) }
 	}
-	if .Session in kinds {
-		for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value; if a.kind == .Session && a.origin == key { area_clear(a) } }
-	}
+	if .Session in kinds { storage_session_clear(m, key) }
 }
 
 storage_clear_disk :: proc(m: ^Storage_Manager, key: string) {
 	if m == nil || !m.ready do return
-	idb_clear_origin(m, key)
 	opfs_clear(m.dir, key)
 	cache_clear_key(m.dir, key)
 }
@@ -223,6 +327,86 @@ storage_clear_disk :: proc(m: ^Storage_Manager, key: string) {
 storage_clear_registrations :: proc(key: string) {
 	sw_clear_key(key)
 	storage_access_forget(storage_key_site(key))
+}
+
+@(private)
+Site_Clear :: struct {
+	active: bool,
+	key:    string,
+	kinds:  Site_Kinds,
+	local_pending, notify: bool,
+	session:      ^Storage_Session_Link,
+	registration: ^Sw_Registration,
+	document:     ^Page,
+}
+
+// The site request owns the key until completion or cancellation. Start at most one clear per manager.
+storage_site_clear_begin :: proc(manager: ^Storage_Manager, key: string, kinds: Site_Kinds) {
+	assert(manager.ready && !manager.site_clear.active, "site clears must run in request order")
+	clear := &manager.site_clear
+	clear^ = {active = true, .key, .kinds, local_pending = .Local in kinds}
+	if .Session in kinds {
+		if bucket := collections.map_get(&manager.session_origins, key) or_else nil; bucket != nil { clear.session = bucket.first }
+	}
+	if .Indexed_Db in kinds { clear.registration = sw_first_registration(key) }
+}
+
+// Share the budget across keys in one turn. Disk operations belong to the caller's worker.
+storage_site_clear_step :: proc(manager: ^Storage_Manager, budget: ^int) -> bool {
+	clear := &manager.site_clear
+	if !clear.active do return true
+	if clear.local_pending {
+		if budget^ <= 0 do return false
+		budget^ -= 1
+		clear.local_pending = false
+		storage_clear_live(manager, clear.key, {.Local})
+	}
+
+	for clear.session != nil {
+		if budget^ <= 0 do return false
+		budget^      -= 1
+		link         := clear.session
+		clear.session = link.next
+		storage_clear_area(link.area)
+	}
+
+	for clear.registration != nil {
+		if budget^ <= 0 do return false
+		budget^      -= 1
+		registration := clear.registration
+		clear.registration = registration.next_origin
+		if !registration.uninstalling {
+			sw_unregister(registration, notify_pages = false)
+			clear.notify = true
+		}
+	}
+
+	if clear.notify {
+		clear.notify = false
+		if origin := sw_origin(clear.key); origin != nil { clear.document = origin.pages }
+	}
+
+	for clear.document != nil {
+		if budget^ <= 0 do return false
+		budget^       -= 1
+		document      := clear.document
+		clear.document = document.web.sw_next
+		if !document.closed { sw_notify_page(document, SW_REGISTRATION_CHANGED, nil) }
+	}
+
+	if .Indexed_Db in clear.kinds && !storage_access_forget_step(storage_key_site(clear.key), budget) do return false
+	clear^ = {}
+	return true
+}
+
+// Drop remaining mutations and release the key. Keep stepping to deliver notices before starting another clear.
+storage_site_clear_cancel :: proc(manager: ^Storage_Manager) {
+	clear    := &manager.site_clear
+	document := clear.document
+	if clear.notify {
+		if origin := sw_origin(clear.key); origin != nil { document = origin.pages }
+	}
+	clear^ = {active = document != nil, .document}
 }
 
 // The domain of a storage key's top-level site ("https://t.example^https://a.example" -> a.example; "" unpartitioned).

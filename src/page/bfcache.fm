@@ -76,6 +76,7 @@ bfcache_blockers :: proc(p: ^Page) -> Bfcache_Blockers {
 	for _me1 in p.fonts.faces.entries { if _me1.state != .Occupied do continue; f := _me1.value; if f.state == .Queued || f.state == .Loading { out += { .Request_In_Flight } } }
 
 	if webauthn_busy(p) { out += { .Request_In_Flight } } // a passkey dialog is open for it
+	if storage_loading(p) { out += { .Loading } }
 	if has_content_scripts(p) { out += { .Content_Scripts } }
 	if s := p.scripts; s != nil {
 		for f in collections.array_to_slice(&s.fetches) { if f.task != base.NIL_HANDLE { out += { .Request_In_Flight } } }
@@ -97,6 +98,10 @@ page_freeze :: proc(p: ^Page) {
 	if p.closed do return
 	w       := p.web
 	w.frozen = true
+	if registration := w.sw_registration; registration != nil {
+		registration.active_clients -= 1
+		sw_client_released(registration)
+	}
 	if w.idle_timer != base.NIL_HANDLE { host.clear_timer(p.loop, w.idle_timer); w.idle_timer = base.NIL_HANDLE }
 	if p.engine != nil { style.engine_release_spares(p.engine) }
 }
@@ -107,7 +112,8 @@ page_thaw :: proc(p: ^Page, visible: bool = true) {
 	if p == nil || p.closed || !p.web.frozen do return
 	w       := p.web
 	w.frozen = false
-	tasks   := w.frozen_tasks
+	if registration := w.sw_registration; registration != nil { registration.active_clients += 1 }
+	tasks         := w.frozen_tasks
 	w.frozen_tasks = nil
 
 	for d in collections.array_to_slice(&tasks) { host.post(p.loop, run_page_task, d) } // (run_page_task frees them)

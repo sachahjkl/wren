@@ -6,6 +6,10 @@ With horizontal tabs, the tab strip is the only caption. The navigation row stil
 
 The title row uses the current window's state, including in a detached window. Offscreen windows keep Trame's caption buttons. A separate system title bar and full screen leave the AppKit controls in the system's layout. No title geometry comes from a screenshot or from the interface zoom.
 
+The startup preferences worker captures the home path. Address submission, suggestions and navigation, including the target of `view-source:`, expand `~` from this snapshot. The lookup can lock, so none of these paths reads the environment. Convert a source view's local path before the navigation check so it sees the same file URL as the loader.
+
+The geometry tests build the real rows on a dedicated thread because Trame marks a thread that builds frames for its lifetime. Select the fixture's UI state before reading its layout. If the worker misses its deadline, stop the test process because the worker still borrows the test state.
+
 ## Live system appearance
 
 The AppKit event pump publishes the system color scheme in Trame's cache. Wren records the serial before its

@@ -2,17 +2,14 @@
 #module remote
 
 #import "std:memory"
-address :: #import "std:net/address"
 #import "std:net/socket"
 #import "std:sync"
 time :: #import "std:temporal"
 #import "std:testing"
-thread :: #import "std:threads"
 #import "wb:base"
 #import "wb:host"
 
 @(private = "file") TEST_LIMIT :: 5 * time.Second // Bound each condition on a busy runner.
-@(private = "file") TEST_WAIT_MS :: 5 // Recheck sockets even when no loop task is posted.
 @(private = "file") TEST_BACKPRESSURE_BYTES :: 2 * TCP_QUEUE_CHUNKS * TCP_READ_BYTES // Exceed one inbox.
 @(private = "file") TEST_BYTE :: byte(0xa7) // Detect corruption or extra bytes in the stream fixture.
 @(private = "file") TEST_PATTERN_PERIOD :: 251 // The pattern does not repeat at a chunk boundary.
@@ -45,24 +42,49 @@ tcp_test_closed :: proc(user: rawptr, identifier: u64) {
 }
 
 @(private = "file")
-tcp_test_connect :: proc(t: ^testing.T) -> socket.Tcp_Stream {
+tcp_test_connect :: proc(t: ^testing.T, deadline := time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)) -> socket.Tcp_Stream {
 	if !testing.expect(t, tcp_worker.port > 0) do return {}
-	client, failure := socket.tcp_connect(address.socket_address(address.IP4_LOOPBACK, u16(tcp_worker.port)))
-	if !testing.expect_value(t, failure, socket.Socket_Error.None) do return {}
-	if !testing.expect_value(t, socket.tcp_set_nonblocking(client, true), socket.Socket_Error.None) {
+	if !testing.expect(t, time.monotonic_diff(time.monotonic_now(), deadline) > 0, "time remains to start the connection") do return {}
+	client, failure := tcp_test_begin_connect(u16(tcp_worker.port))
+	if failure == .Would_Block {
+		events, poll_error := tcp_test_wait_write(client, deadline)
+		failure = poll_error
+		if events != 0 {
+			// A refused connection also signals readiness. Read its socket error.
+			failure = tcp_test_connect_status(i32(client.handle.raw))
+		}
+	}
+	if !testing.expect_value(t, failure, socket.Socket_Error.None) {
 		socket.close(&client)
+		return {}
 	}
 	return client
 }
 
 @(private = "file")
-tcp_test_write :: proc(client: socket.Tcp_Stream, data: []byte) -> bool {
-	started   := time.monotonic_now()
+tcp_test_wait_write :: proc(client: socket.Tcp_Stream, deadline: time.Monotonic_Instant) -> (i16, socket.Socket_Error) {
+	polls := [Tcp_Worker_Poll {descriptor = i32(client.handle.raw), events = TCP_POLL_WRITE}]
+
+	for {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do return 0, .Timed_Out
+		count := tcp_worker_poll(polls, i32((remaining + time.Millisecond - 1) / time.Millisecond))
+		if count < 0 do return 0, .Io_Error
+		if count > 0 do return polls[0].returned_events
+	}
+}
+
+@(private = "file")
+tcp_test_write :: proc(client: socket.Tcp_Stream, data: []byte, deadline := time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)) -> bool {
 	remaining := data
 
-	for len(remaining) != 0 && time.monotonic_since(started) < TEST_LIMIT {
+	for len(remaining) != 0 && time.monotonic_diff(time.monotonic_now(), deadline) > 0 {
 		count, failure := socket.tcp_write_nonblocking(client, remaining)
-		if failure == .Would_Block { thread.yield(); continue }
+		if failure == .Would_Block {
+			events, poll_error := tcp_test_wait_write(client, deadline)
+			if poll_error != .None || events & TCP_POLL_FAILURE != 0 || events & TCP_POLL_WRITE == 0 do return false
+			continue
+		}
 		if failure != .None || count <= 0 do return false
 		remaining = remaining[count:]
 	}
@@ -71,10 +93,25 @@ tcp_test_write :: proc(client: socket.Tcp_Stream, data: []byte) -> bool {
 }
 
 @(private = "file")
-tcp_test_receive :: proc(seen: ^Tcp_Test_Seen, loop: ^host.Loop, want: int) -> bool {
-	started := time.monotonic_now()
+tcp_test_loop_wait :: proc(loop: ^host.Loop, deadline: time.Monotonic_Instant) -> int {
+	for {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do return 0
+		if ran := host.loop_wait(loop, int((remaining + time.Millisecond - 1) / time.Millisecond)); ran > 0 do return ran
+	}
+}
 
-	for seen.bytes < want && time.monotonic_since(started) < TEST_LIMIT { host.loop_wait(loop, TEST_WAIT_MS) }
+@(private = "file")
+tcp_test_relay_wake :: proc(data: rawptr) {
+	// Observe publication without running the TCP callback on its own loop.
+	host.post((^host.Loop)(data), proc(_: rawptr) {}, nil)
+}
+
+@(private = "file")
+tcp_test_receive :: proc(seen: ^Tcp_Test_Seen, loop: ^host.Loop, want: int) -> bool {
+	deadline := time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)
+
+	for seen.bytes < want && tcp_test_loop_wait(loop, deadline) > 0 {}
 
 	return seen.bytes == want && seen.correct
 }
@@ -117,10 +154,13 @@ tcp_worker_delivers_replies_and_orderly_close :: proc(t: ^testing.T) {
 	testing.expect(t, !tcp_worker_send(seen.identifier, request))
 	received := 0
 	ended    := false
-	started  := time.monotonic_now()
+	deadline := time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)
 
-	for !ended && time.monotonic_since(started) < TEST_LIMIT {
-		host.loop_wait(&loop, TEST_WAIT_MS)
+	for {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do break
+		readable, poll_error := socket.poll_readable(client, remaining)
+		if !readable || poll_error != .None do break
 		count, failure := socket.tcp_read_nonblocking(client, buffer[received:])
 		received       += count
 		if failure == .Closed { ended = true; break }
@@ -130,9 +170,9 @@ tcp_worker_delivers_replies_and_orderly_close :: proc(t: ^testing.T) {
 	testing.expect(t, ended)
 	testing.expect_value(t, received, reply_length)
 	testing.expect(t, buffer[0] == first_reply[0] && buffer[1] == second_reply[0])
-	started = time.monotonic_now()
+	deadline = time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)
 
-	for seen.closes == 0 && time.monotonic_since(started) < TEST_LIMIT { host.loop_wait(&loop, TEST_WAIT_MS) }
+	for seen.closes == 0 && tcp_test_loop_wait(&loop, deadline) > 0 {}
 
 	testing.expect_value(t, seen.closed, seen.identifier)
 	testing.expect_value(t, seen.closes, 1)
@@ -141,8 +181,10 @@ tcp_worker_delivers_replies_and_orderly_close :: proc(t: ^testing.T) {
 
 @(test)
 tcp_worker_resumes_a_full_inbox :: proc(t: ^testing.T) {
-	loop: host.Loop
-	host.loop_init(&loop)
+	loop, wake: host.Loop
+	host.loop_init(&wake)
+	defer host.loop_destroy(&wake)
+	host.loop_init(&loop, tcp_test_relay_wake, &wake)
 	defer host.loop_destroy(&loop)
 	seen: Tcp_Test_Seen
 	if !testing.expect_value(t, tcp_worker_start(&loop, 0, 1, tcp_test_input, tcp_test_closed, &seen), "") do return
@@ -154,33 +196,54 @@ tcp_worker_resumes_a_full_inbox :: proc(t: ^testing.T) {
 	for &value in buffer { value = TEST_BYTE }
 
 	// Withhold loop callbacks until the inbox fills, then finish the same stream.
-	slot    := &tcp_worker.slots[0]
-	sent    := 0
-	started := time.monotonic_now()
-	full    := false
+	slot     := &tcp_worker.slots[0]
+	deadline := time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)
+	if !testing.expect(t, tcp_test_write(client, buffer, deadline)) do return
+	if !testing.expect(t, tcp_test_loop_wait(&wake, deadline) > 0, "the only slot has queued input") do return
+	sent := len(buffer)
+	full := false
 
-	for time.monotonic_since(started) < TEST_LIMIT {
+	for time.monotonic_diff(time.monotonic_now(), deadline) > 0 {
 		if slot.state.load(.Acquire) == .Open && sync.spsc_is_full(&slot.inbox) { full = true; break }
-		if sent == TEST_BACKPRESSURE_BYTES { thread.yield(); continue }
-		count, failure := socket.tcp_write_nonblocking(client, buffer[:min(len(buffer), TEST_BACKPRESSURE_BYTES - sent)])
-		if failure == .Would_Block { thread.yield(); continue }
-		if failure != .None || count <= 0 do break
-		sent += count
+		if sent < TEST_BACKPRESSURE_BYTES {
+			count, failure := socket.tcp_write_nonblocking(client, buffer[:min(len(buffer), TEST_BACKPRESSURE_BYTES - sent)])
+			if failure == .None && count > 0 { sent += count; continue }
+			if failure != .Would_Block do break
+		}
+		// The occupied slot refuses new clients. Each refusal confirms that the
+		// worker has had another chance to read without consuming the inbox.
+		probe := tcp_test_connect(t, deadline)
+		if !probe.handle.open do return
+		defer socket.close(&probe)
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do break
+		ready, failure := socket.poll_readable(probe, remaining)
+		if !ready || failure != .None do break
+		probe_byte: [1]byte
+		_, read_error := socket.tcp_read_nonblocking(probe, probe_byte)
+		if read_error != .Closed do break
 	}
 
 	if !testing.expect(t, full) do return
-	started = time.monotonic_now()
 
-	for sent < TEST_BACKPRESSURE_BYTES && time.monotonic_since(started) < TEST_LIMIT {
-		host.loop_wait(&loop, TEST_WAIT_MS)
-		count, failure := socket.tcp_write_nonblocking(client, buffer[:min(len(buffer), TEST_BACKPRESSURE_BYTES - sent)])
-		if failure == .Would_Block do continue
-		if failure != .None || count <= 0 do break
-		sent += count
-	}
+	// Wait for writable socket space on the sender while the test drains loop callbacks.
+	Sender :: struct { client: socket.Tcp_Stream, data: []byte, sent: int }
+	sender := Sender {client, data = buffer[:], .sent}
+	writer := host.thread_start(proc(data: rawptr) {
+			sender   := (^Sender)(data)
+			deadline := time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)
 
-	testing.expect_value(t, sent, TEST_BACKPRESSURE_BYTES)
-	testing.expect(t, tcp_test_receive(&seen, &loop, TEST_BACKPRESSURE_BYTES))
+			for sender.sent < TEST_BACKPRESSURE_BYTES {
+				part := sender.data[:min(len(sender.data), TEST_BACKPRESSURE_BYTES - sender.sent)]
+				if !tcp_test_write(sender.client, part, deadline) do return
+				sender.sent += len(part)
+			}
+		}, &sender, name = "tcp test sender")
+	if !testing.expect(t, writer != nil) do return
+	received_all := tcp_test_receive(&seen, &loop, TEST_BACKPRESSURE_BYTES)
+	host.thread_join(writer)
+	testing.expect_value(t, sender.sent, TEST_BACKPRESSURE_BYTES)
+	testing.expect(t, received_all)
 	testing.expect_value(t, seen.closes, 0)
 
 	reply := memory.make_slice(byte, TEST_BACKPRESSURE_BYTES, context.allocator) or { testing.failf(t, "allocate fixture reply"); return }
@@ -190,12 +253,14 @@ tcp_worker_resumes_a_full_inbox :: proc(t: ^testing.T) {
 
 	if !testing.expect(t, tcp_worker_send(seen.identifier, reply)) do return
 	received := 0
-	started   = time.monotonic_now()
+	deadline  = time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)
 
-	for received < len(reply) && time.monotonic_since(started) < TEST_LIMIT {
-		ready, failure := socket.poll_readable(client, TEST_WAIT_MS * time.Millisecond)
+	for received < len(reply) {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do break
+		ready, failure := socket.poll_readable(client, remaining)
 		if !testing.expect_value(t, failure, socket.Socket_Error.None) do return
-		if !ready do continue
+		if !ready do break
 		count, read_error := socket.tcp_read_nonblocking(client, buffer[:min(len(buffer), len(reply) - received)])
 		if !testing.expect_value(t, read_error, socket.Socket_Error.None) do return
 
@@ -208,9 +273,9 @@ tcp_worker_resumes_a_full_inbox :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, received, len(reply))
 	testing.expect_value(t, socket.shutdown(client, .Send), socket.Socket_Error.None)
-	started = time.monotonic_now()
+	deadline = time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)
 
-	for seen.closes == 0 && time.monotonic_since(started) < TEST_LIMIT { host.loop_wait(&loop, TEST_WAIT_MS) }
+	for seen.closes == 0 && tcp_test_loop_wait(&loop, deadline) > 0 {}
 
 	testing.expect_value(t, seen.closes, 1)
 	testing.expect_value(t, seen.closed, seen.identifier)
@@ -258,10 +323,12 @@ tcp_worker_stops_with_an_unread_reply :: proc(t: ^testing.T) {
 
 @(test)
 tcp_worker_restart_rejects_stale_work :: proc(t: ^testing.T) {
-	old_loop, new_loop: host.Loop
-	host.loop_init(&old_loop)
+	old_loop, new_loop, wake: host.Loop
+	host.loop_init(&wake)
+	defer host.loop_destroy(&wake)
+	host.loop_init(&old_loop, tcp_test_relay_wake, &wake)
 	defer host.loop_destroy(&old_loop)
-	host.loop_init(&new_loop)
+	host.loop_init(&new_loop, tcp_test_relay_wake, &wake)
 	defer host.loop_destroy(&new_loop)
 	old_seen, new_seen: Tcp_Test_Seen
 	if !testing.expect_value(t, tcp_worker_start(&old_loop, 0, 1, tcp_test_input, tcp_test_closed, &old_seen), "") do return
@@ -270,12 +337,12 @@ tcp_worker_restart_rejects_stale_work :: proc(t: ^testing.T) {
 	defer socket.close(&old_client)
 	request := [TEST_BYTE]
 	if !testing.expect(t, tcp_test_write(old_client, request)) do return
+	deadline := time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)
+	if !testing.expect(t, tcp_test_loop_wait(&wake, deadline) > 0) do return
 	if !testing.expect(t, tcp_test_receive(&old_seen, &old_loop, len(request))) do return
 	if !testing.expect(t, tcp_test_write(old_client, request)) do return
-	started := time.monotonic_now()
-
-	for !tcp_worker.input_posted.load(.Acquire) && time.monotonic_since(started) < TEST_LIMIT { thread.yield() }
-
+	deadline = time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)
+	if !testing.expect(t, tcp_test_loop_wait(&wake, deadline) > 0) do return
 	if !testing.expect(t, tcp_worker.input_posted.load(.Acquire)) do return
 	tcp_worker_stop()
 
@@ -283,10 +350,8 @@ tcp_worker_restart_rejects_stale_work :: proc(t: ^testing.T) {
 	new_client := tcp_test_connect(t)
 	defer socket.close(&new_client)
 	if !testing.expect(t, tcp_test_write(new_client, request)) do return
-	started = time.monotonic_now()
-
-	for !tcp_worker.input_posted.load(.Acquire) && time.monotonic_since(started) < TEST_LIMIT { thread.yield() }
-
+	deadline = time.monotonic_advance(time.monotonic_now(), TEST_LIMIT)
+	if !testing.expect(t, tcp_test_loop_wait(&wake, deadline) > 0) do return
 	if !testing.expect(t, tcp_worker.input_posted.load(.Acquire)) do return
 	testing.expect(t, host.run_ready(&old_loop) > 0)
 	testing.expect_value(t, old_seen.bytes, len(request))

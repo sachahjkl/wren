@@ -1,0 +1,53 @@
+#+build windows
+#module media
+
+#import "std:testing"
+
+@(test)
+wasapi_position_uses_padding_when_the_clock_is_unavailable :: proc(t: ^testing.T) {
+	// Two submissions each contain two source frames followed by two underrun frames.
+	SOURCE :: 2
+	SUBMISSION :: 2 * SOURCE
+	END :: 2 * SUBMISSION
+	RATE :: 1000
+	vtable := IAudioClock_VTable {
+		GetFrequency = proc "system" (_: ^IAudioClock, frequency: ^u64) -> HRESULT {
+			frequency^ = RATE
+			return 0
+		},
+		GetPosition = proc "system" (_: ^IAudioClock, position, counter: ^u64) -> HRESULT {
+			position^, counter^ = 0, 1
+			return 0
+		},
+	}
+	clock := IAudioClock {vtable = &vtable}
+	wasapi: Wasapi
+	wasapi.clock, wasapi.rate = &clock, RATE
+	wasapi.total, wasapi.audio_total, wasapi.sub_n = END, 2 * SOURCE, 2
+	wasapi.subs[0]  = {begin = 0, end = SUBMISSION, audio_end = SOURCE, audio = SOURCE}
+	wasapi.subs[1]  = {begin = SUBMISSION, end = END, audio_end = 2 * SOURCE, audio = SOURCE}
+	wasapi.out.impl = &wasapi
+	publish(&wasapi, AUDIO_POSITION_UNAVAILABLE)
+	frames, at := wasapi_position(&wasapi.out)
+	testing.expect_value(t, frames, AUDIO_POSITION_UNAVAILABLE)
+	testing.expect_value(t, at, i64(0))
+
+	testing.expect(t, measure(&wasapi, END, true))
+	frames, at = wasapi_position(&wasapi.out)
+	testing.expect_value(t, frames, i64(0))
+	testing.expect(t, at > 0, "a measured zero has a clock timestamp")
+
+	vtable.GetPosition = proc "system" (_: ^IAudioClock, _, _: ^u64) -> HRESULT { return -1 }
+	testing.expect(t, measure(&wasapi, END - (SUBMISSION - 1), true))
+	frames, at = wasapi_position(&wasapi.out)
+	testing.expect_value(t, frames, i64(SOURCE))
+	testing.expect_value(t, at, i64(0))
+	testing.expect(t, measure(&wasapi, 0, true))
+	testing.expect(t, measure(&wasapi, END, true), "a lagging measurement does not move the published position back")
+	testing.expect(t, !measure(&wasapi, 0, false), "loss of both measurements fails the output")
+	frames, _ = wasapi_position(&wasapi.out)
+	testing.expect_value(t, frames, i64(2 * SOURCE))
+	publish(&wasapi, AUDIO_POSITION_UNAVAILABLE)
+	frames, _ = wasapi_position(&wasapi.out)
+	testing.expect_value(t, frames, AUDIO_POSITION_UNAVAILABLE)
+}

@@ -49,7 +49,7 @@ setup_config :: proc(app: ^App) -> setup.Setup_Options {
 	return setup.Setup_Options {
 		identity = desktop_identity(), version = APP_VERSION, icons = desktop_icons(), choices = app.stp.choices[:SETUP_CHOICES],
 		prepare = setup_prepare, folder = true, square = true, user = app,
-		running = instance_running, quit = instance_quit, // instance_shell.odin: the Wren that runs on this profile
+		running = instance_running, quit = instance_quit,
 	}
 }
 

@@ -1,0 +1,293 @@
+#module idb
+
+endian :: #import "std:bytes"
+fmt :: #import "std:format"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:testing"
+
+@(test)
+journal_repair_rejects_a_broken_first_batch :: proc(t: ^testing.T) {
+	dir := temp_path("broken-first-batch")
+	if !testing.expect(t, os.make_directory(dir) == .None) do return
+	defer _ = os.remove(dir)
+	STEM :: "origin"
+	OLD_VERSION :: 1 // The predecessor must survive the failed replay.
+	NEW_VERSION :: 2 // The damaged batch was the first batch of the replacement.
+	NEW_GENERATION :: 1 // The first compacted generation must include a complete schema batch.
+	old_path := fmt.temp("{}/{}.widb", dir, STEM)
+	new_path := fmt.temp("{}/{}~{}.widb", dir, STEM, NEW_GENERATION)
+	defer _ = os.remove(old_path)
+	defer _ = os.remove(new_path)
+
+	Fault :: enum { Header_Only, Torn_Batch, Bad_Checksum }
+
+	for fault in ([]Fault { .Header_Only, .Torn_Batch, .Bad_Checksum }) {
+		if !testing.expect(t, write_test_generation(old_path, OLD_VERSION)) do return
+		if !testing.expect(t, write_test_generation(new_path, NEW_VERSION)) do return
+		bytes, status := os.read_entire_file(new_path, context.temp_allocator)
+		if !testing.expect(t, status == .None && len(bytes) > HEADER_SIZE + FRAME_HEADER) do return
+		switch fault {
+		case .Header_Only:
+			bytes = bytes[:HEADER_SIZE] // A compacted origin always writes a schema batch.
+		case .Torn_Batch:
+			bytes = bytes[:len(bytes) - 1] // Cut the last byte of the first batch.
+		case .Bad_Checksum:
+			bytes[HEADER_SIZE + FRAME_HEADER] = 0 // This batch kind change also invalidates its checksum.
+		}
+		if !testing.expect(t, os.write_entire_file(new_path, bytes) == .None) do return
+		result := load_origin(dir, STEM, context.allocator)
+		defer data_destroy(&result.data)
+		defer file_close(&result.jfile)
+		testing.expect(t, result.failed && !file_valid(result.jfile))
+		testing.expect(t, file_exists(old_path))
+		actual, read := os.read_entire_file(new_path, context.temp_allocator)
+		testing.expect(t, read == .None && string(actual) == string(bytes))
+	}
+}
+
+@(test)
+journal_repair_reopens_an_empty_compacted_image :: proc(t: ^testing.T) {
+	dir := temp_path("empty-compacted-journal")
+	if !testing.expect(t, os.make_directory(dir) == .None) do return
+	defer _ = os.remove(dir)
+	STEM :: "origin"
+	OLD_VERSION :: 1 // The stale origin still has a database that compaction removed.
+	NEW_GENERATION :: 1 // The empty snapshot replaces generation zero.
+	old_path := fmt.temp("{}/{}.widb", dir, STEM)
+	new_path := fmt.temp("{}/{}~{}.widb", dir, STEM, NEW_GENERATION)
+	defer _ = os.remove(old_path)
+	defer _ = os.remove(new_path)
+	if !testing.expect(t, write_test_generation(old_path, OLD_VERSION)) do return
+	image  := collections.array_make(byte, 0, context.temp_allocator)
+	header := file_header()
+	if !testing.expect(t, collections.append_slice(&image, header) == .None && frame_payload(&image, nil)) do return
+	complete_length := image.count
+	// No schema operations are needed. A torn frame after the empty schema batch is still an interrupted append.
+	if !testing.expect(t, collections.append(&image, 0) == .None) do return
+	if !testing.expect(t, os.write_entire_file(new_path, collections.to_slice(&image)) == .None) do return
+	result := load_origin(dir, STEM, context.allocator)
+	defer data_destroy(&result.data)
+	defer file_close(&result.jfile)
+	testing.expect(t, !result.failed && !result.alien)
+	testing.expect_value(t, result.jgen, NEW_GENERATION)
+	testing.expect_value(t, result.good_len, i64(complete_length))
+	testing.expect_value(t, result.data.dbs.count, 0)
+	testing.expect(t, !file_exists(old_path))
+}
+
+@(test)
+journal_repair_keeps_predecessor_when_materialization_fails :: proc(t: ^testing.T) {
+	dir := temp_path("failed-value-materialization")
+	if !testing.expect(t, os.make_directory(dir) == .None) do return
+	defer _ = os.remove(dir)
+	STEM :: "origin"
+	OLD_VERSION :: 1 // The journal that must survive a failed load.
+	NEW_VERSION :: 2 // The candidate requires a resident value.
+	NEW_GENERATION :: 1 // The candidate takes precedence during selection.
+	STORE :: 1 // The only store in the candidate.
+	VALUE_SIZE :: 1013 // This exact allocation size identifies the resident value.
+	old_path := fmt.temp("{}/{}.widb", dir, STEM)
+	new_path := fmt.temp("{}/{}~{}.widb", dir, STEM, NEW_GENERATION)
+	defer _ = os.remove(old_path)
+	defer _ = os.remove(new_path)
+	if !testing.expect(t, write_test_generation(old_path, OLD_VERSION)) do return
+	writer: Writer
+	defer writer_destroy(&writer)
+	value: [VALUE_SIZE]byte
+	op_encode(&writer, Op {kind = .Db_Version, db = "db", version = NEW_VERSION})
+	op_encode(&writer, Op {kind = .Store_Create, db = "db", store = STORE, name = "store"})
+	op_encode(&writer, Op {kind = .Put, db = "db", store = STORE, key = str_key("key"), value = value[:]})
+	image  := collections.array_make(byte, 0, context.temp_allocator)
+	header := file_header()
+	if !testing.expect(t, collections.append_slice(&image, header) == .None &&
+		frame_payload(&image, collections.to_slice(&writer.data))) do return
+	if !testing.expect(t, os.write_entire_file(new_path, collections.to_slice(&image)) == .None) do return
+
+	Fail_Value :: struct { parent: Allocator, refused: bool }
+	allocate :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, location := #caller_location) -> ([]byte, memory.Allocator_Error) {
+		fixture := (^Fail_Value)(data)
+		if size == VALUE_SIZE && mode == .Allocate {
+			fixture.refused = true
+			return nil, .Out_Of_Memory
+		}
+		next := transmute(memory.Allocator_Proc) fixture.parent.procedure
+		return next(fixture.parent.data, mode, size, alignment, old_memory, old_size, location)
+	}
+	fixture := Fail_Value {parent = context.allocator}
+	result  := load_origin(dir, STEM, Allocator {transmute(rawptr) allocate, &fixture}, retain_values = true)
+	defer data_destroy(&result.data)
+	defer file_close(&result.jfile)
+	testing.expect(t, fixture.refused && result.failed && !file_valid(result.jfile))
+	testing.expect(t, file_exists(old_path) && file_exists(new_path))
+	expect_test_generation(t, dir, STEM, NEW_GENERATION, NEW_VERSION)
+}
+
+@(test)
+journal_repair_checks_creation_prefix_and_version :: proc(t: ^testing.T) {
+	dir := temp_path("journal-prefix")
+	if !testing.expect(t, os.make_directory(dir) == .None) do return
+	defer _ = os.remove(dir)
+	STEM :: "origin"
+	path := fmt.temp("{}/{}.widb", dir, STEM)
+	defer _ = os.remove(path)
+	header := file_header()
+	wrong  := header
+	endian.put_u32(wrong[len(FILE_MAGIC):], FILE_FORMAT + 1, .Little)
+	VERSION_PREFIX :: len(FILE_MAGIC) + 1 // The first version byte already distinguishes these formats.
+	cases := []struct { bytes: []byte, alien: bool } {
+		{nil, false}, {header[:1], false}, {header[:VERSION_PREFIX], false}, {header[:], false},
+		{transmute([]byte)("abc"), true}, {wrong[:VERSION_PREFIX], true},
+	}
+
+	for fixture in cases {
+		if !testing.expect(t, os.write_entire_file(path, fixture.bytes) == .None) do return
+		result := load_origin(dir, STEM, context.allocator)
+		defer data_destroy(&result.data)
+		defer file_close(&result.jfile)
+		testing.expect(t, !result.failed)
+		testing.expect_value(t, result.alien, fixture.alien)
+		testing.expect_value(t, file_valid(result.jfile), !fixture.alien)
+	}
+}
+
+@(test)
+journal_repair_checks_compaction_temporary_files :: proc(t: ^testing.T) {
+	Fault :: enum { Foreign_Before_Copy, Missing_Journal, Short_Journal, Foreign_Journal, Foreign_Checkpoint }
+
+	for fault in ([]Fault { .Foreign_Before_Copy, .Missing_Journal, .Short_Journal, .Foreign_Journal, .Foreign_Checkpoint }) {
+		harness: Harness
+		harness_init(&harness, "journal-temp-fault")
+		defer harness_destroy(&harness)
+		client := new_client(&harness)
+		defer client_destroy(client)
+		connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+		close_connection(client, connection)
+		origin   := collections.get(&harness.m.origins, client.origin) or_else nil
+		old_path := origin_file(origin, origin.jgen)
+		next_generation := origin.jgen + 1
+		new_path        := origin_file(origin, next_generation)
+		new_checkpoint  := origin_file(origin, next_generation, ".widx")
+		journal\  _temp := fmt.temp("{}.tmp", new_path)
+		checkpoint_temp := fmt.temp("{}.tmp", new_checkpoint)
+		foreign         := transmute([]byte)("abc")
+		defer _ = os.remove(journal_temp)
+		defer _ = os.remove(checkpoint_temp)
+		if fault == .Foreign_Before_Copy {
+			if !testing.expect(t, os.write_entire_file(journal_temp, foreign) == .None) do return
+		} else {
+			// A genuine prefix from an interrupted copy must allow compaction to restart.
+			header := file_header()
+			if !testing.expect(t, os.write_entire_file(journal_temp, header[:1]) == .None) do return
+		}
+		harness.m.submit = test_submit
+		// Make this schema-only journal eligible for compaction.
+		harness.m.settings.compact_min_bytes = 0
+		harness.m.settings.compact_ratio     = 0
+		manager_compact(&harness.m, client.origin)
+		if !testing.expect(t, run_next_job()) do return
+		foreign_path := ""
+		if fault == .Foreign_Before_Copy {
+			foreign_path = journal_temp
+		} else {
+			if !testing.expect_value(t, jobs.count, 1) do return
+			switch fault {
+			case .Missing_Journal:
+				if !testing.expect(t, os.remove(journal_temp) == .None) do return
+			case .Short_Journal:
+				header := file_header()
+				if !testing.expect(t, os.write_entire_file(journal_temp, header) == .None) do return
+			case .Foreign_Journal:
+				foreign_path = journal_temp
+			case .Foreign_Checkpoint:
+				foreign_path = checkpoint_temp
+			case .Foreign_Before_Copy:
+			}
+			if foreign_path != "" && !testing.expect(t, os.write_entire_file(foreign_path, foreign) == .None) do return
+		}
+		_ = run_jobs()
+		testing.expect(t, file_exists(old_path) && !file_exists(new_path) && !file_exists(new_checkpoint))
+		testing.expect(t, origin.jgen != next_generation && !origin.hold_writes)
+		if foreign_path != "" {
+			bytes, status := os.read_entire_file(foreign_path, context.temp_allocator)
+			testing.expect(t, status == .None && string(bytes) == string(foreign))
+		}
+	}
+}
+
+@(test)
+journal_repair_store_fallback_requires_the_complete_range :: proc(t: ^testing.T) {
+	for short_read in ([]bool { false, true }) {
+		harness: Harness
+		harness_init(&harness, "journal-store-range")
+		defer harness_destroy(&harness)
+		client := new_client(&harness)
+		defer client_destroy(client)
+		connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+		transaction   := txn(client, connection, {test_store}, .Read_Write)
+		testing.expect_value(t, put(client, transaction, test_store, str_key("key"), "saved"), Error.None)
+		testing.expect_value(t, tx_commit(client, transaction), Error.None)
+		origin := collections.get(&harness.m.origins, client.origin) or_else nil
+		maybe_checkpoint(&harness.m, origin, true)
+		database := find_db(&origin.data, "db")
+		store    := find_store(database, test_store)
+		if !testing.expect(t, store.has_section && store.section.len > 0) do return
+		store_contents_free(&origin.data, store)
+		store.resident = false
+		journal       := origin_file(origin, origin.jgen)
+		checkpoint    := origin_file(origin, origin.jgen, ".widx")
+		damaged       := []byte {0}
+		if !testing.expect(t, os.write_entire_file(checkpoint, damaged) == .None) do return
+		image, status := os.read_entire_file(journal, context.temp_allocator)
+		if !testing.expect(t, status == .None && len(image) > HEADER_SIZE) do return
+		if short_read {
+			image = image[:len(image) - 1] // EOF before the last byte promised to the store worker.
+		} else {
+			last       := len(image) - 1
+			image[last] = ~image[last] // Same file size, but the last batch fails its checksum.
+		}
+		if !testing.expect(t, os.write_entire_file(journal, image) == .None) do return
+		ready, ok := store_load_start(origin, database, store)
+		testing.expect(t, !ready && !ok && !store.resident)
+		testing.expect_value(t, store.records.count, 0)
+	}
+}
+
+@(test)
+journal_repair_retries_with_an_orphan_checkpoint :: proc(t: ^testing.T) {
+	harness: Harness
+	harness_init(&harness, "orphan-compaction-checkpoint")
+	defer harness_destroy(&harness)
+	client := new_client(&harness)
+	defer client_destroy(client)
+	connection, _ := open_and_upgrade(&harness, client, "db", 1, true, make_store)
+	close_connection(client, connection)
+	origin   := collections.get(&harness.m.origins, client.origin) or_else nil
+	old_path := origin_file(origin, origin.jgen)
+	next_generation := origin.jgen + 1
+	new_path        := origin_file(origin, next_generation)
+	new_checkpoint  := origin_file(origin, next_generation, ".widx")
+	harness.m.submit = test_submit
+	// Make the schema-only journal eligible for compaction.
+	harness.m.settings.compact_min_bytes = 0
+	harness.m.settings.compact_ratio     = 0
+	manager_compact(&harness.m, client.origin)
+	if !testing.expect(t, run_next_job()) do return
+	if !testing.expect_value(t, jobs.count, 1) do return
+	// Stop before journal publication, leaving the checkpoint at its final path.
+	tail := jobs.data[0]
+	collections.ordered_remove(&jobs, 0)
+	checkpoint_temp := fmt.temp("{}.tmp", new_checkpoint)
+	moved := file_rename(checkpoint_temp, new_checkpoint)
+	tail.discard(tail.data)
+	if !testing.expect(t, moved && file_exists(old_path) && !file_exists(new_path)) do return
+
+	origin.compact_retry = 0 // Retry without unrelated journal writes.
+	manager_compact(&harness.m, client.origin)
+	JOBS_TO_PUBLISH :: 3 // Copy, publish, and retire the old generation.
+	if !testing.expect_value(t, run_jobs(), JOBS_TO_PUBLISH) do return
+	testing.expect(t, !file_exists(old_path) && file_exists(new_path) && file_exists(new_checkpoint))
+	testing.expect_value(t, origin.jgen, next_generation)
+	testing.expect_value(t, origin.ck_len, origin.file_len)
+}

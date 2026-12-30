@@ -27,21 +27,44 @@ Use a fresh browser profile with no shared code cache. The default configuration
 built on this Mac without compiling the engine. A different stack limit must reject that image and compile
 the engine once. The compile thread uses the same decision as the page. A successful script alone cannot
 distinguish these paths.
+Use that same native engine image for the browser and headless tests. The evaluation tests hold the document
+between headers and body. Compiling a cold engine in that interval can consume the whole request deadline.
+Send an evaluation through the local Unix socket while the tab waits for its first script.
+Change the selected tab before releasing the document. The original tab must supply the saved value.
+
+Restore a local session whose first document comes only from its saved service worker.
+Check the first navigation and a clean restart with both the embedded code and the development override.
+Keep the shared code cache off. A previous run must not supply the machine code.
+Run the IndexedDB pages and the final allocation check in the same process. A process per test hides retained storage.
+Require every JavaScript assertion and both runner summaries before packaging.
 
 Use the registered tests in fresh ARM64 debug objects to count each filter. Source counts can include tests
 excluded by the target or its build flags. Check remote ownership, profile recovery, native menus and drag
 delivery. Also check media capture, frame callbacks, Opus, container parsing, Media Source and the Web Audio
 graph. Use the clocked null audio output so playback tests do not depend on the runner's audio device.
+Keep the four offscreen tab drag cases separate from the AppKit focus and stacking check.
+Only `test darwin -Ui` can open native test windows. The packaging job opts in on its private desktop.
+Verify menu order in both the browser and the detached console. Include physical modifiers, clipboard replies
+and document changes during site data operations. A stale test count must block the disk image.
+Exercise the saved selection across page callbacks, worker refusals and shutdown. Test clear and restore
+while a second view holds the old cookie, cache or storage inventory. Decoder completion can follow a clear.
 Exercise the loopback transport under backpressure and after a listener restart. Closing the first window
 must finish its interface endpoint before the process stops the shared workers. Cover a pending startup,
 a refused submission and a window that never opened. Check the settings owner after an intermediate close.
 A local page loads a script and a web font and checks underline geometry in an offscreen capture.
 Another page reads a green pixel from WebGL in a dedicated JavaScript worker. Require a separate GPU process.
+Repeat the check over the remote JSON connection to a fresh browser. After the worker closes, match the GPU
+process identifier and start counter to its normal exit. A missing status or an older child's exit fails the check.
 The blank page must stop drawing at rest. A separate child stalls during shutdown to verify the diagnostic,
 exit 124 and the recovery marker. Require all scenarios, the unit tests and the Metal process tests before packaging.
 LaunchServices opens the installed copy in an empty profile with a process serial number as its only argument.
 Require the [initial document and browser controls](installed-window.md) in the same Metal frame.
 WindowServer must show that frame before the test asks Wren to quit.
+Verify the saved WindowServer pixels with wrentool before uploading the image.
+Require the start page's search button, field and wordmark in the page region.
+Check the native caption buttons and a separate address text band above the page.
+The verifier does not read browser state or accept the Finder debug screenshot as evidence.
+If the verifier rejects the capture, discard the disk image.
 
 The deployment target records the minimum OS in the executable. Running the image on macOS 26 checks that
 runner's SDK and runtime. It does not establish that each imported symbol exists on macOS 13.
@@ -77,6 +100,23 @@ This tests document delivery, navigation, script execution and painting without 
 Keep the second page capture as `finder.png`. It records the content of the private debugging window.
 Trame replaces the private executable with an optimised development build before it creates the disk image.
 Only the installed copy supplies the WindowServer capture `window.png` and the final exit status.
+
+## Open a scripted page in the installed copy
+
+The [Darwin workflow](../../../.github/workflows/darwin.yml) sets `installed-document: build/wrentool`
+with `window-test: "true"` on Trame's package action. The action first opens the signed copy from the disk
+image with only the process serial argument. Wren shows `about:home`, saves `window.png` and exits normally.
+Then the action runs `build/wrentool installed-document <absolute-app-bundle> <absolute-install-root>`.
+The first path identifies the signed copy under `Applications/` in the private installation root.
+The second path identifies that root, the parent of `Applications/`. Trame resolves both paths before invoking wrentool.
+A nonzero exit fails packaging before the action removes the copy or the workflow uploads the disk image.
+
+The second test starts a new process with a fresh private home and profile. LaunchServices passes the local
+HTML path as a startup argument. The separate Finder test sends open-document events to the private debug bundle.
+
+The fixture starts with a plain background. Inline JavaScript gives four viewport regions distinct colours.
+Require the four colours in their respective parts of the visible window and check the same browser controls.
+Keep the fixture outside the application bundle. Use neither a server nor an interface endpoint.
 
 ## Stage local demos for the test app
 

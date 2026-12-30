@@ -63,7 +63,7 @@ ix_input :: proc(f: ^Ix) -> Input {
 @(private = "file")
 ix_load :: proc(src: string, vw: f32 = FIXTURE_VP_W, vh: f32 = FIXTURE_VP_H) -> ^Ix {
 	f := (memory.new(Ix, context.allocator) or_else nil)
-	fixture_init(f, src, vw, vh, {journal = true, timeline = true})
+	fixture_init(&f.fx, src, vw, vh, {journal = true, timeline = true})
 	f.sizes = collections.map_make(base.Handle, [2]f32, 0, context.allocator)
 	run(&f.l, ix_input(f))
 	return f
@@ -71,7 +71,7 @@ ix_load :: proc(src: string, vw: f32 = FIXTURE_VP_W, vh: f32 = FIXTURE_VP_H) -> 
 
 @(private = "file")
 ix_unload :: proc(f: ^Ix) {
-	fixture_destroy(f)
+	fixture_destroy(&f.fx)
 	collections.destroy(&f.sizes)
 	memory.free(f, context.allocator)
 }

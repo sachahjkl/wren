@@ -54,23 +54,35 @@ jobs:
         id: transport
         run: |
           set -euo pipefail
-          cargo test --locked --manifest-path native/Cargo.toml --target aarch64-apple-darwin -p wren_webgl --lib -- \
+          cargo test --locked --profile quick --manifest-path native/Cargo.toml --target aarch64-apple-darwin -p wren_webgl --lib -- \
             --test-threads=1 ipc_tests::darwin:: ipc::sys::tests:: 2>&1 | tee "$RUNNER_TEMP/transport.log"
           grep -F 'test result: ok. 8 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/transport.log"
       - name: Require a clean GPU exit and detect forced termination
         run: |
           set -euo pipefail
-          cargo test --locked --manifest-path native/Cargo.toml --target aarch64-apple-darwin -p wren_webgl --lib -- \
+          cargo test --locked --profile quick --manifest-path native/Cargo.toml --target aarch64-apple-darwin -p wren_webgl --lib -- \
             --test-threads=1 parent::tests::idle_exit_ 2>&1 | tee "$RUNNER_TEMP/exit.log"
           grep -F 'test result: ok. 2 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/exit.log"
+      - name: Reject a Metal selection without opt-in
+        env:
+          WREN_WEBGL_TEST_GPU: "0"
+        run: |
+          set -euo pipefail
+          if cargo test --locked --profile quick --manifest-path native/Cargo.toml --target aarch64-apple-darwin -p wren_webgl --lib -- \
+            --test-threads=1 --ignored --exact tests::a_triangle_is_read_back 2>&1 | tee "$RUNNER_TEMP/metal-opt-in.log"; then
+            echo "The Metal check accepted WREN_WEBGL_TEST_GPU=0"
+            exit 1
+          fi
+          grep -F 'Metal checks require WREN_WEBGL_TEST_GPU=1' "$RUNNER_TEMP/metal-opt-in.log"
+          grep -F 'test result: FAILED. 0 passed; 1 failed; 0 ignored;' "$RUNNER_TEMP/metal-opt-in.log"
       - name: Read Metal pixels and queries from the GPU child
         if: ${{ !cancelled() && steps.transport.outcome != 'skipped' }}
         env:
           WREN_WEBGL_TEST_GPU: "1"
         run: |
           set -euo pipefail
-          cargo test --locked --manifest-path native/Cargo.toml --target aarch64-apple-darwin -p wren_webgl --lib -- \
-            --test-threads=1 --exact tests::a_triangle_is_read_back tests::the_rows_are_gls \
+          cargo test --locked --profile quick --manifest-path native/Cargo.toml --target aarch64-apple-darwin -p wren_webgl --lib -- \
+            --test-threads=1 --ignored --exact tests::a_triangle_is_read_back tests::the_rows_are_gls \
             tests::counter_clockwise_is_the_front tests::a_framebuffer_mipmaps_blending_depth_and_scissor \
             tests::occlusion_queries_say_whether_samples_passed 2>&1 | tee "$RUNNER_TEMP/metal.log"
           grep -F 'test result: ok. 5 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/metal.log"
@@ -206,6 +218,34 @@ jobs:
             -tests:another_configuration_passes_the_shipped_code_by_and_scripts_run \
             2>&1 | tee "$RUNNER_TEMP/engine.log"
           grep -Fx 'PASS 2 FAIL 0 TOTAL 2' "$RUNNER_TEMP/engine.log"
+      - name: Restore the first page and check IndexedDB through engine shutdown
+        id: storage
+        if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          WREN_NETWORK_LOOPBACK_ONLY: "1"
+          WREN_NO_TEST_CACHE: "1"
+          WREN_AUDIO_OUTPUT: "null"
+        run: |
+          set -euo pipefail
+          unset WREN_TEST_WASM_CACHE WREN_JS_CODE
+          scenario=service_worker_intercepts_first_navigation_after_profile_load
+          for source in embedded override; do
+            if [[ "$source" == override ]]; then
+              export WREN_JS_CODE="$PWD/build/js/wren_js.code"
+            fi
+            log="$RUNNER_TEMP/service-worker-$source.log"
+            build/e2e_test "-tests:$scenario" 2>&1 | tee "$log"
+            grep -Fx "[RUN] $scenario" "$log"
+            grep -Fx 'PASS 1 FAIL 0 TOTAL 1' "$log"
+          done
+          unset WREN_JS_CODE
+          log="$RUNNER_TEMP/indexeddb.log"
+          build/e2e_test -tests:jsweb_idb_pages,zz_the_process_ends_with_nothing_left 2>&1 | tee "$log"
+          grep -Fx '[RUN] jsweb_idb_pages' "$log"
+          grep -Fx '[RUN] zz_the_process_ends_with_nothing_left' "$log"
+          grep -Fx '39 passed, 0 failure(s), 0 skipped' "$log"
+          grep -Fx 'PASS 2 FAIL 0 TOTAL 2' "$log"
       - name: Check page pixels and idle frames
         id: page
         if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
@@ -217,8 +257,10 @@ jobs:
           build/e2e_test \
             -tests:each_style_of_a_line_is_drawn_as_it_says \
             -tests:about_blank_draws_nothing_at_rest \
+            -tests:css_effects_use_composed_page_pixels \
             2>&1 | tee "$RUNNER_TEMP/local-page.log"
-          grep -Fx 'PASS 2 FAIL 0 TOTAL 2' "$RUNNER_TEMP/local-page.log"
+          grep -Fx '[RUN] css_effects_use_composed_page_pixels' "$RUNNER_TEMP/local-page.log"
+          grep -Fx 'PASS 3 FAIL 0 TOTAL 3' "$RUNNER_TEMP/local-page.log"
       - name: Retain the recovery marker when the shutdown deadline expires
         id: shutdown
         if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
@@ -229,7 +271,7 @@ jobs:
           set -euo pipefail
           build/e2e_test -tests:a_teardown_that_hangs_says_where_on_its_standard_error 2>&1 | tee "$RUNNER_TEMP/shutdown.log"
           grep -Fx 'PASS 1 FAIL 0 TOTAL 1' "$RUNNER_TEMP/shutdown.log"
-      - name: Read WebGL pixels from a dedicated JavaScript worker
+      - name: Read WebGL pixels and verify the GPU child exit through the browser and JSON
         id: worker
         if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
         timeout-minutes: 5
@@ -238,8 +280,13 @@ jobs:
           WREN_WEBGL_TEST_GPU: "1"
         run: |
           set -euo pipefail
-          build/e2e_test -tests:webgl_dedicated_worker_readback 2>&1 | tee "$RUNNER_TEMP/worker.log"
-          grep -Fx 'PASS 1 FAIL 0 TOTAL 1' "$RUNNER_TEMP/worker.log"
+          build/e2e_test \
+            -tests:webgl_dedicated_worker_readback \
+            -tests:webgl_idle_exit_over_json \
+            2>&1 | tee "$RUNNER_TEMP/worker.log"
+          grep -Fx '[RUN] webgl_dedicated_worker_readback' "$RUNNER_TEMP/worker.log"
+          grep -Fx '[RUN] webgl_idle_exit_over_json' "$RUNNER_TEMP/worker.log"
+          grep -Fx 'PASS 2 FAIL 0 TOTAL 2' "$RUNNER_TEMP/worker.log"
       - name: Forward documents and restore the profile after a clean exit
         id: instance
         if: ${{ !cancelled() && steps.scenarios.outcome == 'success' }}
@@ -254,6 +301,24 @@ jobs:
           trap 'rm -rf -- "$runtime"' EXIT
           build/e2e_test -tests:darwin_profile_handoff 2>&1 | tee "$RUNNER_TEMP/instance.log"
           grep -Fx 'PASS 1 FAIL 0 TOTAL 1' "$RUNNER_TEMP/instance.log"
+      - name: Keep the failed browser scenarios and private child diagnostics
+        if: ${{ failure() && steps.scenarios.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wren-darwin-failed-scenarios
+          path: |
+            build/e2e/children/*/pid
+            build/e2e/children/*/exit-code
+            build/e2e/children/*/stderr.log
+            ${{ runner.temp }}/engine.log
+            ${{ runner.temp }}/service-worker-*.log
+            ${{ runner.temp }}/indexeddb.log
+            ${{ runner.temp }}/local-page.log
+            ${{ runner.temp }}/shutdown.log
+            ${{ runner.temp }}/worker.log
+            ${{ runner.temp }}/instance.log
+          if-no-files-found: warn
+          retention-days: 3
       - name: Check the platform, storage and browser unit tests
         id: tests
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
@@ -261,7 +326,7 @@ jobs:
         run: |
           set -euo pipefail
           build/wrentool build tests
-          build/wrentool test darwin
+          build/wrentool test darwin -Ui
       - name: Stage local pages, fonts, notices and WebAssembly modules
         id: demos
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
@@ -273,7 +338,8 @@ jobs:
       - uses: ./ext/trame/.github/actions/package-darwin
         id: package
         if: >-
-          ${{ success() && steps.engine.outcome == 'success' && steps.page.outcome == 'success'
+          ${{ success() && steps.engine.outcome == 'success' && steps.storage.outcome == 'success'
+              && steps.page.outcome == 'success'
               && steps.shutdown.outcome == 'success' && steps.worker.outcome == 'success'
               && steps.instance.outcome == 'success' && steps.tests.outcome == 'success'
               && steps.demos.outcome == 'success' }}
@@ -292,13 +358,18 @@ jobs:
           window-test: "true"
           window-test-argument: "-psn_0_1"
           window-screenshot: "true"
-      - name: Check both captures before upload
+          installed-document: build/wrentool
+      - name: Verify the installed page and controls before upload
+        id: installed
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |
-          test -s build/macos/finder.png
-          test -s build/macos/window.png
+          set -euo pipefail
+          if ! test -s build/macos/finder.png || ! build/wrentool installed-window build/macos/window.png; then
+            rm -f -- build/macos/Wren.dmg
+            exit 1
+          fi
       - name: Keep the Finder page and the installed window
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: wren-window
@@ -307,7 +378,7 @@ jobs:
             build/macos/window.png
           if-no-files-found: error
       - name: Keep the verified test image
-        if: ${{ github.event_name != 'pull_request' && steps.package.outcome == 'success' }}
+        if: ${{ github.event_name != 'pull_request' && steps.installed.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: wren-darwin-arm64

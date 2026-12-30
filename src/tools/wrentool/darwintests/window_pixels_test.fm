@@ -1,0 +1,178 @@
+#module darwintests
+
+#import "std:memory"
+#import "std:testing"
+cdp :: #import "trame:cdp"
+
+// The logical size of the reference offscreen capture; Retina doubles both axes.
+@(private = "file") FIXTURE_WIDTH :: 1000
+@(private = "file") FIXTURE_HEIGHT :: 750
+// A default 39-point tab strip and 42-point toolbar leave the page below them.
+@(private = "file") FIXTURE_PAGE_TOP :: 81
+@(private = "file") FIXTURE_SCALES :: [1, 2]
+@(private = "file") Fixture_Rect :: [4]int // Left, top, right, bottom; in points.
+@(private = "file") Fixture_Colour :: [4]u8 // Opaque RGBA, as decoded from a WindowServer PNG.
+@(private = "file") FIXTURE_CHROME :: Fixture_Colour {214, 218, 227, 255} // Pale grey gives the text contrast.
+@(private = "file") FIXTURE_ADDRESS :: Fixture_Rect {240, 54, 280, 65} // Inside the field of the 1000-point window.
+@(private = "file") CONTROLS_MISSING :: "active caption buttons or address text are missing from the WindowServer capture"
+
+@(private = "file")
+synthetic_window :: proc(scale: int) -> cdp.Picture {
+	width, height := FIXTURE_WIDTH * scale, FIXTURE_HEIGHT * scale
+	picture := cdp.Picture {
+		.width, .height,
+		pixels = memory.make_slice(u8, width * height * size_of(Fixture_Colour), context.temp_allocator) or_else nil,
+	}
+	paint_rectangle(picture, {0, 0, FIXTURE_WIDTH, FIXTURE_PAGE_TOP}, FIXTURE_CHROME, scale)
+	return picture
+}
+
+@(private = "file")
+paint_rectangle :: proc(picture: cdp.Picture, rectangle: Fixture_Rect, colour: Fixture_Colour, scale: int) {
+	left, top, right, bottom := rectangle[0], rectangle[1], rectangle[2], rectangle[3]
+
+	for y in top * scale..<bottom * scale {
+		for x in left * scale..<right * scale {
+			first := (y * picture.width + x) * len(colour)
+			copy(picture.pixels[first:first + len(colour)], colour[:])
+		}
+	}
+}
+
+// Use opaque AppKit button interiors with 20 points between their centres.
+@(private = "file")
+paint_caption :: proc(picture: cdp.Picture, scale: int) {
+	paint_rectangle(picture, {12, 12, 23, 23}, {255, 95, 87, 255}, scale) // Close.
+	paint_rectangle(picture, {32, 12, 43, 23}, {255, 189, 46, 255}, scale) // Minimise.
+	paint_rectangle(picture, {52, 12, 63, 23}, {40, 200, 64, 255}, scale) // Zoom.
+}
+
+@(private = "file")
+paint_text :: proc(picture: cdp.Picture, rectangle: Fixture_Rect, scale: int) {
+	// Five dark glyph stems give ten edges. Gaps keep the stems distinct at both scales.
+	GLYPH_ADVANCE :: 8
+	STEM_WIDTH :: 3
+	INK :: Fixture_Colour {18, 19, 20, 255}
+
+	for x := rectangle[0]; x < rectangle[2]; x += GLYPH_ADVANCE {
+		paint_rectangle(picture, {x, rectangle[1], x + STEM_WIDTH, rectangle[3]}, INK, scale)
+	}
+}
+
+@(test)
+darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing.T) {
+	// The light development page has a white 680-point input and a 38-point blue button.
+	// Use a patch in the coloured W rather than a font-dependent silhouette.
+	INPUT :: Fixture_Rect {160, 283, 840, 333}
+	BUTTON :: Fixture_Rect {796, 289, 834, 327}
+	WORDMARK_STROKE :: Fixture_Rect {488, 198, 493, 233}
+	PAGE :: Fixture_Colour {245, 246, 250, 255}
+	INPUT_BACKGROUND :: Fixture_Colour {255, 255, 255, 255}
+	ACCENT :: Fixture_Colour {29, 90, 168, 255}
+	ZOOM_BUTTON :: Fixture_Rect {52, 12, 63, 23}
+
+	for scale in FIXTURE_SCALES {
+		picture := synthetic_window(scale)
+		paint_rectangle(picture, {0, FIXTURE_PAGE_TOP, FIXTURE_WIDTH, FIXTURE_HEIGHT}, PAGE, scale)
+		paint_caption(picture, scale)
+		paint_text(picture, FIXTURE_ADDRESS, scale)
+		paint_rectangle(picture, INPUT, INPUT_BACKGROUND, scale)
+		paint_rectangle(picture, BUTTON, ACCENT, scale)
+		testing.expect_value(test, window_pixel_error(picture, .Home), "about:home search and wordmark are missing from the WindowServer capture")
+
+		paint_rectangle(picture, WORDMARK_STROKE, ACCENT, scale)
+		testing.expect_value(test, window_pixel_error(picture, .Home), "")
+		paint_rectangle(picture, FIXTURE_ADDRESS, FIXTURE_CHROME, scale)
+		testing.expect_value(test, window_pixel_error(picture, .Home), CONTROLS_MISSING)
+		paint_text(picture, FIXTURE_ADDRESS, scale)
+		paint_rectangle(picture, ZOOM_BUTTON, FIXTURE_CHROME, scale)
+		testing.expect_value(test, window_pixel_error(picture, .Home), CONTROLS_MISSING)
+	}
+}
+
+@(private = "file")
+paint_document :: proc(picture: cdp.Picture, scale: int, swap_top: bool = false) {
+	// Split the fixture viewport below the toolbar into four equal rectangles.
+	// Keep these pixel values independent of the verifier and the script source.
+	MIDDLE_X :: FIXTURE_WIDTH / 2
+	MIDDLE_Y :: (FIXTURE_PAGE_TOP + FIXTURE_HEIGHT) / 2
+	ROSE :: Fixture_Colour {235, 27, 128, 255}
+	MINT :: Fixture_Colour {12, 207, 165, 255}
+	VIOLET :: Fixture_Colour {112, 46, 234, 255}
+	AMBER :: Fixture_Colour {238, 165, 22, 255}
+	paint_rectangle(picture, { 0, FIXTURE_PAGE_TOP, MIDDLE_X, MIDDLE_Y }, MINT if swap_top else ROSE, scale)
+	paint_rectangle(picture, { MIDDLE_X, FIXTURE_PAGE_TOP, FIXTURE_WIDTH, MIDDLE_Y }, ROSE if swap_top else MINT, scale)
+	paint_rectangle(picture, {0, MIDDLE_Y, MIDDLE_X, FIXTURE_HEIGHT}, VIOLET, scale)
+	paint_rectangle(picture, {MIDDLE_X, MIDDLE_Y, FIXTURE_WIDTH, FIXTURE_HEIGHT}, AMBER, scale)
+}
+
+@(test)
+darwin_window_pixels_document_requires_script_colours_in_order :: proc(test: ^testing.T) {
+	SCRIPT_MISSING :: "scripted page colours are missing from the WindowServer capture"
+	// The fixture starts with a plain #222 background. Only the script adds the quadrants.
+	UNSCRIPTED :: Fixture_Colour {34, 34, 34, 255}
+
+	for scale in FIXTURE_SCALES {
+		picture := synthetic_window(scale)
+		paint_caption(picture, scale)
+		paint_text(picture, FIXTURE_ADDRESS, scale)
+		paint_rectangle(picture, {0, FIXTURE_PAGE_TOP, FIXTURE_WIDTH, FIXTURE_HEIGHT}, UNSCRIPTED, scale)
+		testing.expect_value(test, window_pixel_error(picture, .Document), SCRIPT_MISSING)
+
+		paint_document(picture, scale)
+		testing.expect_value(test, window_pixel_error(picture, .Document), "")
+		testing.expect(test, window_pixel_error(picture, .Home) != "")
+		paint_document(picture, scale, swap_top = true)
+		testing.expect_value(test, window_pixel_error(picture, .Document), SCRIPT_MISSING)
+	}
+}
+
+@(test)
+darwin_window_pixels_rejects_text_outside_the_address_field :: proc(test: ^testing.T) {
+	// Put the tab title over the address text's x range, at the edge of a taller title row.
+	// Put a labelled control in the leading chip area, on the address baseline.
+	TAB_TITLE :: Fixture_Rect {240, 29, 280, 42}
+	CHIP_LABEL :: Fixture_Rect {144, 54, 184, 65}
+
+	for scale in FIXTURE_SCALES {
+		picture := synthetic_window(scale)
+		paint_caption(picture, scale)
+		paint_document(picture, scale)
+
+		for unrelated_text in ([2]Fixture_Rect { TAB_TITLE, CHIP_LABEL }) {
+			paint_text(picture, unrelated_text, scale)
+			png := cdp.png_encode(picture, context.temp_allocator) or {
+				testing.expect(test, false)
+				return
+			}
+			decoded := cdp.png_decode(png, context.allocator) or {
+				testing.expect(test, false)
+				return
+			}
+			defer cdp.picture_destroy(&decoded)
+			testing.expect_value(test, window_pixel_error(decoded, .Document), CONTROLS_MISSING)
+			paint_rectangle(picture, unrelated_text, FIXTURE_CHROME, scale)
+		}
+
+		paint_text(picture, FIXTURE_ADDRESS, scale)
+		testing.expect_value(test, window_pixel_error(picture, .Document), "")
+	}
+}
+
+@(test)
+darwin_window_pixels_rejects_impossible_dimensions :: proc(test: ^testing.T) {
+	INVALID_DIMENSIONS :: "invalid WindowServer capture dimensions"
+	OVERFLOWING_DIMENSION :: 1 << 32 // Two such dimensions overflow a 64-bit pixel count.
+	picture := synthetic_window(1)
+
+	for invalid in ([6]cdp.Picture {
+			{0, picture.height, picture.pixels},
+			{picture.width, -1, picture.pixels},
+			{OVERFLOWING_DIMENSION, OVERFLOWING_DIMENSION, picture.pixels},
+			{picture.width + 1, picture.height, picture.pixels}, // The buffer has no such row stride.
+			{picture.width, picture.height + 1, picture.pixels}, // A whole row is missing.
+			{picture.width, picture.height, picture.pixels[:len(picture.pixels) - 1]}, // A partial pixel.
+		}) {
+		testing.expect_value(test, window_pixel_error(invalid, .Document), INVALID_DIMENSIONS)
+	}
+}

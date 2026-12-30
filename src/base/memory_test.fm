@@ -3,6 +3,7 @@
 // The tracker of the check builds (run with -define:WREN_TRACK_MEMORY=true; a normal build checks that the process
 // allocators are the heap). Counters are compared before / after: other tests run at the same time.
 
+@(require) #import "base:intrinsics"
 #import "std:sync"
 #import "std:testing"
 thread :: #import "std:threads"
@@ -61,6 +62,32 @@ process_allocators :: proc(t: ^testing.T) {
 	testing.expect_value(t, mem_stats().bad_frees - s0.bad_frees, 1)
 	sync.mutex_lock(&tracker.lock); defer sync.mutex_unlock(&tracker.lock)
 	collections.clear(&tracker.bad); tracker.stats.bad_frees = s0.bad_frees
+}
+
+#if QUEUE_MEMORY {
+	@(test)
+	memory_queue_crash_record :: proc(t: ^testing.T) {
+		sync.mutex_lock(&mem_test_lock); defer sync.mutex_unlock(&mem_test_lock)
+		// A diagnostic can only format the address. It must not read the block.
+		inaccessible :: uintptr(0x1a2b)
+		double_free :: "memory: fatal: double free: 0x1a2b\n"
+		decommit :: "memory: fatal: cannot decommit a guarded block: 0x1a2b\n"
+		buffer: [len(decommit)]u8
+		if !testing.expect_value(t, memory_crash_text(nil, buffer), 0) do return
+		intrinsics.atomic_store(&memory_queue.double_free, rawptr(inaccessible))
+		count := memory_crash_text(nil, buffer)
+		intrinsics.atomic_store(&memory_queue.double_free, nil)
+		testing.expect_value(t, string(buffer[:count]), double_free)
+		intrinsics.atomic_store(&memory_queue.decommit_failure, rawptr(inaccessible))
+		count = memory_crash_text(nil, buffer)
+		testing.expect_value(t, string(buffer[:count]), decommit)
+		// A full report can leave the log tail with space for only part of the address.
+		short := len(decommit) - len("b\n")
+		testing.expect_value(t, memory_crash_text(nil, buffer[:short]), short)
+		intrinsics.atomic_store(&memory_queue.decommit_failure, nil)
+		testing.expect_value(t, string(buffer[:short]), decommit[:short])
+		testing.expect_value(t, memory_crash_text(nil, buffer), 0)
+	}
 }
 
 @(test)

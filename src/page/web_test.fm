@@ -204,7 +204,7 @@ storage_quota_order_events_persistence :: proc(t: ^testing.T) {
 
 	m := (memory.new(Storage_Manager, context.allocator) or_else nil)
 	defer memory.free_ptr(m, context.allocator)
-	storage_manager_init(m, &f.loop, nil, dir)
+	storage_manager_init(m, nil, nil, dir)
 	a := page_create(&f.loop, nil, &f.settings, f.process, "https://site.example/a")
 	b := page_create(&f.loop, nil, &f.settings, f.process, "https://site.example/b")
 	c := page_create(&f.loop, nil, &f.settings, f.process, "https://other.example/")
@@ -259,7 +259,7 @@ storage_quota_order_events_persistence :: proc(t: ^testing.T) {
 	// persistence: a new manager on the same directory ("restart") sees localStorage, not sessionStorage
 	page_close(a); page_close(b); page_close(c); page_close(o)
 	storage_manager_destroy(m)
-	storage_manager_init(m, &f.loop, nil, dir)
+	storage_manager_init(m, nil, nil, dir)
 	defer storage_manager_destroy(m)
 	a2 := page_create(&f.loop, nil, &f.settings, f.process, "https://site.example/again")
 	set_embedder(a2, {storage = m, tab_key = "tab1"})

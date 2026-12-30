@@ -1,0 +1,323 @@
+#+build linux
+#module e2e
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "std:sys/linux"
+#import "std:testing"
+#import "std:text/strconv"
+time :: #import "std:temporal"
+#import "wb:remote/api"
+
+// Bound fixture setup and teardown independently of the scenario deadline.
+@(private = "file") PROCESS_TREE_TEST_LIMIT :: 5 * time.Second
+
+@(private = "file")
+start_process_tree_test :: proc(t: ^testing.T, mode: string, exit_code: int) -> ^Program {
+	// Give the fixture time to outlive both deadlines, but let it expire if cleanup breaks.
+	grandchild_lifetime_seconds :: 15
+	leader :: `
+		/bin/sh -c '
+			sleep "$1" &
+			printf "%s %s\n" "$$" "$!"
+			if [ "$2" = timeout ]; then wait; fi
+		' child "$1" "$2" &
+		wait "$!"
+		printf 'leader finished\n' >&2
+		exit "$3"
+	`
+	return program(t, {"/bin/sh", "-c", leader, "leader",
+			fmt.temp("{}", grandchild_lifetime_seconds), mode, fmt.temp("{}", exit_code)})
+}
+
+@(private = "file")
+process_tree_test_pids :: proc(p: ^Program) -> (int, int, bool) {
+	wait_for(p.t, p, proc(p: ^Program) -> bool {
+			out, _ := program_output(p)
+			return strings.contains(out, "\n")
+		}, "the child to publish its PID and its child's PID", PROCESS_TREE_TEST_LIMIT)
+	out, _    := program_output(p)
+	fields, _ := strings.fields(out, context.temp_allocator)
+	published_pid_count :: 2 // The child reports its own PID and the PID returned by its fork.
+	if !testing.expect_value(p.t, len(fields), published_pid_count) do return 0, 0, false
+	child, child_valid := strconv.parse_int(fields[0])
+	grandchild, grandchild_valid := strconv.parse_int(fields[1])
+	valid := testing.expect(p.t, child_valid && grandchild_valid && child > 0 && grandchild > 0 &&
+		child != p.pid && grandchild != p.pid && child != grandchild)
+	return child, grandchild, valid
+}
+
+@(private = "file")
+process_tree_test_parent :: proc(t: ^testing.T, pid: int) -> int {
+	stat, error := os.read_entire_file(fmt.temp("/proc/{}/stat", pid), context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return 0
+	text        := string(stat)
+	command_end := strings.last_index_byte(text, ')')
+	if !testing.expect(t, command_end >= 0) do return 0
+	fields, _ := strings.fields(text[command_end + 1:], context.temp_allocator)
+	// After the parenthesized command, Linux reports the state and then PPID.
+	parent_index :: 1
+	if !testing.expect(t, len(fields) > parent_index) do return 0
+	parent, valid := strconv.parse_int(fields[parent_index])
+	if !testing.expect(t, valid) do return 0
+	return parent
+}
+
+@(private = "file")
+expect_process_tree_gone :: proc(p: ^Program, child, grandchild: int) {
+	wait_ms  := ms_of(PROCESS_TREE_TEST_LIMIT)
+	_, ended := api.wait_process_exit(grandchild, wait_ms)
+	testing.expect(p.t, ended, "the grandchild must cease to run after cleanup")
+	_, ended = api.wait_process_exit(child, wait_ms)
+	testing.expect(p.t, ended, "the child must cease to run after cleanup")
+	information: linux.Sig_Info
+	result := linux.waitid(.PID, linux.Id(p.pid), &information, {.WEXITED, .WNOHANG, .WNOWAIT})
+	testing.expect_value(p.t, result, linux.Errno.ECHILD)
+}
+
+@(test)
+linux_program_cleans_tree_after_normal_exit :: proc(t: ^testing.T) {
+	// An ordinary exit with the shell's SIGKILL status must keep its exact code.
+	exit_code :: 137
+	p := start_process_tree_test(t, "exit", exit_code)
+	child, grandchild, valid := process_tree_test_pids(p)
+	if !valid do return
+	testing.expect_value(t, program_wait(p, PROCESS_TREE_TEST_LIMIT), exit_code)
+	_, stderr := program_output(p)
+	testing.expect_value(t, stderr, "leader finished\n")
+	_, parent_ended := api.wait_process_exit(child, 0)
+	testing.expect(t, parent_ended, "the grandchild's parent has already exited")
+	_, grandchild_ended := api.wait_process_exit(grandchild, 0)
+	testing.expect(t, !grandchild_ended, "the grandchild outlives its parent")
+	testing.expect(t, process_tree_test_parent(t, grandchild) != child, "the grandchild has been reparented")
+	information: linux.Sig_Info
+	result := linux.waitid(.PID, linux.Id(p.pid), &information, {.WEXITED, .WNOHANG, .WNOWAIT})
+	testing.expect_value(t, result, linux.Errno.NONE)
+	testing.expect_value(t, int(information.pid), p.pid)
+	testing.expect_value(t, program_end(p), "")
+	testing.expect_value(t, program_wait(p), exit_code)
+	expect_process_tree_gone(p, child, grandchild)
+}
+
+@(test)
+linux_program_end_closes_a_live_tree_before_any_exit_query :: proc(t: ^testing.T) {
+	p := start_process_tree_test(t, "timeout", 0)
+	child, grandchild, valid := process_tree_test_pids(p)
+	if !valid do return
+	testing.expect_value(t, program_end(p), "")
+	expect_process_tree_gone(p, child, grandchild)
+}
+
+@(test)
+linux_program_keeps_exited_leader_when_group_signal_is_refused :: proc(t: ^testing.T) {
+	exit_code :: 124 // The shell wrapper's timeout status is also an ordinary exit code.
+	p := start_process_tree_test(t, "exit", exit_code)
+	child, grandchild, valid := process_tree_test_pids(p)
+	if !valid do return
+	testing.expect_value(t, program_wait(p, PROCESS_TREE_TEST_LIMIT), exit_code)
+	refusal := program_end(p, signal = proc(_: ^api.Process) -> (os.Error, bool) {
+			// Inject the first signal's error without changing the child's credentials or wait status.
+			return .Permission_Denied, false
+		})
+	testing.expect(t, strings.contains(refusal, "permission denied"))
+	testing.expect(t, p.registered, "a refused signal cannot release the registry entry")
+	information: linux.Sig_Info
+	result := linux.waitid(.PID, linux.Id(p.pid), &information, {.WEXITED, .WNOHANG, .WNOWAIT})
+	testing.expect_value(t, result, linux.Errno.NONE)
+	testing.expect_value(t, int(information.pid), p.pid)
+	_, ended := api.wait_process_exit(grandchild, 0)
+	testing.expect(t, !ended, "the descendant survives the refusal")
+	testing.expect_value(t, program_end(p), "")
+	expect_process_tree_gone(p, child, grandchild)
+}
+
+@(test)
+linux_program_cleans_live_tree_on_timeout :: proc(t: ^testing.T) {
+	p := start_process_tree_test(t, "timeout", 0)
+	child, grandchild, valid := process_tree_test_pids(p)
+	if !valid do return
+	testing.expect_value(t, process_tree_test_parent(t, child), p.pid)
+	testing.expect_value(t, process_tree_test_parent(t, grandchild), child)
+	testing.expect(t, api.process_alive(&p.process), "the direct child still runs before the timeout")
+	// The fixture is ready and cannot exit on its own yet. Expire the deadline on its first check.
+	expired_deadline :: time.Duration(0)
+	code, failure := program_wait_result(p, expired_deadline)
+	testing.expect_value(t, code, PROGRAM_EXIT_UNKNOWN)
+	testing.expect(t, strings.contains(failure, "did not end within"))
+	testing.expect(t, !strings.contains(failure, "could not close child process tree"))
+	expect_process_tree_gone(p, child, grandchild)
+}
+
+@(test)
+linux_program_distinguishes_exit_from_signal :: proc(t: ^testing.T) {
+	// An ordinary exit can use the shell's SIGCHLD status.
+	exit_code :: 145
+	directory, directory_error := os.make_directory_temp("", "wren-process-tree-*", context.temp_allocator)
+	if !testing.expect_value(t, directory_error, os.Error.None) do return
+	defer _ = os.remove(directory)
+	output := fmt.temp("{}/output", directory)
+	defer _ = os.remove(output)
+	if !testing.expect_value(t, os.write_entire_file(output, transmute([]u8) "old output must be truncated"), os.Error.None) do return
+	command :: `printf stdout; printf stderr >&2; exit "$1"`
+	normal := run(t, {"/bin/sh", "-c", command, "sh", fmt.temp("{}", exit_code)},
+		{stdout = {file = output}, merged = true}, PROCESS_TREE_TEST_LIMIT)
+	testing.expect_value(t, normal.code, exit_code)
+	testing.expect(t, normal.out == "" && normal.err == "", "merged file output does not enter the pipes")
+	text, read_error := os.read_entire_file(output, context.temp_allocator)
+	testing.expect_value(t, read_error, os.Error.None)
+	testing.expect_value(t, string(text), "stdoutstderr")
+	signaled := run(t, {"/bin/sh", "-c", "kill -KILL \"$$\""}, deadline = PROCESS_TREE_TEST_LIMIT)
+	testing.expect_value(t, signaled.code, PROGRAM_EXIT_UNKNOWN)
+
+	stopped := program(t, {"/bin/sh", "-c", `kill -STOP "$$"; exit "$1"`, "sh", fmt.temp("{}", exit_code)})
+	wait_for(t, stopped.pid, proc(pid: int) -> bool {
+			information: linux.Sig_Info
+			error := linux.waitid(.PID, linux.Id(pid), &information, {.WSTOPPED, .WNOHANG, .WNOWAIT})
+			return error == .NONE && int(information.pid) == pid && information.code == i32(linux.Sig_Child_Code.STOPPED)
+		}, "the leader to stop", PROCESS_TREE_TEST_LIMIT)
+	testing.expect(t, !api.process_wait(&stopped.process, 0), "SIGSTOP does not record an exit")
+	if !testing.expect_value(t, linux.kill(i32(stopped.pid), .SIGCONT), linux.Errno.NONE) do return
+	testing.expect_value(t, program_wait(stopped, PROCESS_TREE_TEST_LIMIT), exit_code)
+}
+
+@(test)
+linux_program_fatal_wait_closes_every_group :: proc(t: ^testing.T) {
+	child_marker :: "WREN_PROCESS_FATAL_FIXTURE"
+	cause :: "intentional fatal process fixture"
+	fatal_exit :: 1 // stop_test reports a fatal test failure to the runner.
+	if _, inside := os.lookup_env(child_marker, context.temp_allocator); inside {
+		first  := start_process_tree_test(t, "exit", 0)
+		second := start_process_tree_test(t, "timeout", 0)
+		first_child, first_grandchild, first_valid    := process_tree_test_pids(first)
+		second_child, second_grandchild, second_valid := process_tree_test_pids(second)
+		if !first_valid || !second_valid do return
+		testing.expect_value(t, program_wait(first, PROCESS_TREE_TEST_LIMIT), 0)
+		refusal := program_end(first, signal = proc(_: ^api.Process) -> (os.Error, bool) { return .Permission_Denied, false })
+		testing.expect(t, strings.contains(refusal, "permission denied"))
+		_ = os.write_standard_output(fmt.temp("{} {} {} {} {} {}\n",
+				first.pid, first_child, first_grandchild, second.pid, second_child, second_grandchild))
+		// Fail a real test barrier while both groups still belong to this runner.
+		wait_for(t, false, proc(_: bool) -> bool { return false }, cause, 0)
+		return
+	}
+
+	executable, path_error := os.executable_path(context.temp_allocator)
+	if !testing.expect_value(t, path_error, os.Error.None) do return
+	result := run(t, {executable}, {env = {child_marker + "=1",
+				"FORMULA_TEST_FILTER=linux_program_fatal_wait_closes_every_group"}}, PROCESS_TREE_TEST_LIMIT)
+	testing.expect_value(t, result.code, fatal_exit)
+	testing.expect(t, strings.contains(result.err, "FAIL:") && strings.contains(result.err, cause))
+	testing.expect(t, !strings.contains(result.err, "could not close child process tree"))
+	pid_count :: 6 // Two groups each report a leader, a child and a grandchild.
+	pids: [pid_count]int
+	expect_fatal_fixture_processes_gone(t, result.out, pids)
+}
+
+@(test)
+linux_program_refuses_fifo_redirection_and_stops_registered_tree :: proc(t: ^testing.T) {
+	fifo_marker :: "WREN_PROCESS_FIFO_FIXTURE"
+	fatal_exit :: 1 // The fatal launch error must reach the test driver.
+	if fifo, inside := os.lookup_env(fifo_marker, context.temp_allocator); inside {
+		p := start_process_tree_test(t, "timeout", 0)
+		child, grandchild, valid := process_tree_test_pids(p)
+		if !valid do return
+		_        = os.write_standard_output(fmt.temp("{} {} {}\n", p.pid, child, grandchild))
+		options := api.Start_Options {stdout = {file = fifo}}
+		if _, use_stderr := os.lookup_env("WREN_PROCESS_FIFO_STDERR", context.temp_allocator); use_stderr {
+			options = {stderr = {file = fifo}}
+		}
+		// No process opens the read end. A blocking write-only open cannot complete.
+		_ = program(t, {"/bin/sh", "-c", "exit 0"}, options)
+		testing.expect(t, false, "file redirection must reject the FIFO")
+		return
+	}
+
+	directory, directory_error := os.make_directory_temp("", "wren-process-fifo-*", context.temp_allocator)
+	if !testing.expect_value(t, directory_error, os.Error.None) do return
+	defer _ = os.remove(directory)
+	fifo := fmt.temp("{}/output", directory)
+	defer _ = os.remove(fifo)
+	if !testing.expect_value(t, run(t, { "/bin/sh", "-c", `mkfifo "$1"`, "fixture", fifo }, deadline = PROCESS_TREE_TEST_LIMIT).code, 0) do return
+	executable, path_error := os.executable_path(context.temp_allocator)
+	if !testing.expect_value(t, path_error, os.Error.None) do return
+
+	channels := []string {"stdout", "stderr"}
+
+	for channel in channels {
+		stderr := "WREN_PROCESS_FIFO_STDERR=1" if channel == "stderr" else "WREN_PROCESS_FIFO_STDERR="
+		fixture := program(t, {executable}, {env = {fmt.temp("{}={}", fifo_marker, fifo), stderr,
+					"FORMULA_TEST_FILTER=linux_program_refuses_fifo_redirection_and_stops_registered_tree"}})
+		code, failure := program_wait_result(fixture, PROCESS_TREE_TEST_LIMIT)
+		out, err      := program_output(fixture)
+		testing.expect_value(t, failure, "")
+		testing.expect_value(t, code, fatal_exit)
+		operation := "could not open child error output:" if channel == "stderr" else "could not open child output:"
+		testing.expect(t, strings.contains(err, "FAIL:") && strings.contains(err, operation), err)
+		pid_count :: 3 // The fixture publishes the leader and two generations of descendants.
+		pids: [pid_count]int
+		expect_fatal_fixture_processes_gone(t, out, pids)
+	}
+
+	info, status := os.stat(fifo, Allocator {})
+	testing.expect_value(t, status, os.Error.None)
+	testing.expect_value(t, info.type, os.File_Type.Other)
+}
+
+@(private = "file")
+expect_fatal_fixture_processes_gone :: proc(t: ^testing.T, output: string, pids: []int) {
+	// The fixture publishes the only line that contains just this many PIDs.
+	lines, _ := strings.split(output, "\n", context.temp_allocator)
+	found    := false
+
+	next_line: for line in lines {
+		fields, _ := strings.fields(line, context.temp_allocator)
+		if len(fields) != len(pids) do continue
+
+		for field, index in fields {
+			pid, valid := strconv.parse_int(field)
+			if !valid || pid <= 0 do continue next_line
+			pids[index] = pid
+		}
+
+		found = true
+		break
+	}
+
+	if !testing.expect(t, found, output) do return
+	deadline := time.monotonic_advance(time.monotonic_now(), PROCESS_TREE_TEST_LIMIT)
+
+	for pid in pids {
+		remaining := max(time.Duration(0), time.monotonic_diff(time.monotonic_now(), deadline))
+		_, ended  := api.wait_process_exit(pid, ms_of(remaining))
+		testing.expectf(t, ended, "fatal test cleanup stopped pid {}", pid)
+	}
+}
+
+@(test)
+linux_program_flood_keeps_the_wait_bounded :: proc(t: ^testing.T) {
+	// Give the producer time to run through the wait, then let the fixture end even if group cleanup fails.
+	producer_lifetime_seconds :: 15
+	producer :: `
+		yes flood &
+		producer=$!
+		sleep "$1"
+		kill "$producer"
+		wait "$producer"
+	`
+	p := program(t, {"/bin/sh", "-c", producer, "flood", fmt.temp("{}", producer_lifetime_seconds)})
+	wait_for(t, p, proc(p: ^Program) -> bool {
+			out, _ := program_output(p)
+			return strings.contains(out, "flood\n")
+		}, "the child to fill its output pipe", PROCESS_TREE_TEST_LIMIT)
+	// Let the wait drain multiple snapshots while the writer keeps running.
+	wait_budget :: 30 * time.Millisecond
+	code, failure := program_wait_result(p, wait_budget)
+	testing.expect_value(t, code, PROGRAM_EXIT_UNKNOWN)
+	testing.expect(t, strings.contains(failure, "did not end within") && strings.contains(failure, "flood"))
+	testing.expect(t, !strings.contains(failure, "could not close child process tree"))
+	out, _ := program_output(p)
+	testing.expect(t, strings.contains(out, "flood\n"))
+	_, ended := api.wait_process_exit(p.pid, 0)
+	testing.expect(t, ended)
+}

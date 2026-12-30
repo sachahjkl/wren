@@ -1,0 +1,363 @@
+#module layout
+
+#import "std:memory"
+#import "std:strings"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:style"
+
+@(private)
+Capture_Walk_Phase :: enum u8 {
+	Enter, Exclusion, Plan, Content, Open_Name, Attribute, Attribute_Name, Attribute_Value,
+	First_Child, Next_Child, Exit_Text, Close_Name, Leave,
+}
+
+@(private)
+Capture_Frame :: struct {
+	parent:     ^Capture_Frame,
+	node, next: base.Handle,
+	start_path, end_path: ^Capture_Path,
+	phase:       Capture_Walk_Phase,
+	select_mode: Select_Mode,
+	text_allowed, html_allowed: bool,
+	markup, text_children, html_children, text_exit, table_exit: bool,
+	exclusion: Render_Exclusion,
+	following: Table_Following,
+	offset, limit, attribute: int,
+	white_space: style.White_Space,
+	transform:   style.Text_Transform,
+}
+
+@(private)
+Capture_Record_Kind :: enum u8 { Source_URL, Raw_Markup, Attribute_Value, Content, Text_Action }
+
+@(private)
+Capture_Record :: struct {
+	next:   ^Capture_Record,
+	kind:   Capture_Record_Kind,
+	piece:  string,
+	action: Range_Text_Action,
+	markup, rendered, first_piece, last_piece: bool,
+	white_space: style.White_Space,
+	transform:   style.Text_Transform,
+}
+
+@(private)
+capture_record :: proc(capture: ^Range_Capture, record: Capture_Record) {
+	if capture.status != .Pending do return
+	owned, ok := memory.arena_allocate(&capture.storage, Capture_Record)
+	if !ok {
+		capture.status = .Refused
+		return
+	}
+	owned^ = record
+	if capture.last != nil { capture.last.next = owned } else { capture.first = owned }
+	capture.last = owned
+}
+
+@(private)
+capture_markup :: proc(capture: ^Range_Capture, static_markup: string) {
+	capture_record(capture, {kind = .Raw_Markup, piece = static_markup})
+}
+
+@(private)
+capture_action :: proc(capture: ^Range_Capture, action: Range_Text_Action) {
+	if action != .None { capture_record(capture, { kind = .Text_Action, .action }) }
+}
+
+// Slice by bytes here. The worker joins one text node's pieces before it decodes UTF-8.
+@(private)
+capture_piece :: proc(capture: ^Range_Capture, record: Capture_Record, source: string, offset, limit: int, bytes: ^int) -> int {
+	count := min(limit - offset, bytes^)
+	if count == 0 do return offset
+	record    := record
+	piece, ok := memory.arena_clone_string(&capture.storage, source[offset:offset + count])
+	if !ok {
+		capture.status = .Refused
+		return offset
+	}
+	record.piece = piece
+	bytes^      -= count
+	capture_record(capture, record)
+	return offset + count
+}
+
+// The URL records precede the DOM walk. The caller checks the URL revision and
+// gives this its own turn, so it shares the same bound as the DOM walk.
+range_capture_source_step :: proc(capture: ^Range_Capture, source: string, offset: int) -> int {
+	if capture.status != .Pending || range_capture_needs_memory(capture) do return offset
+	bytes := min(capture_byte_limit, memory.arena_remaining(&capture.storage) - capture_transition_reserve)
+	return capture_piece(capture, {kind = .Source_URL}, source, offset, len(source), &bytes)
+}
+
+@(private)
+capture_walk_push :: proc(capture: ^Range_Capture, node: base.Handle, start_path, end_path: ^Capture_Path, text_allowed, html_allowed: bool, mode: Select_Mode) {
+	frame := capture.spare
+	if frame != nil {
+		capture.spare = frame.parent
+	} else {
+		allocated, ok := memory.arena_allocate(&capture.storage, Capture_Frame)
+		if !ok {
+			capture.status = .Refused
+			return
+		}
+		frame = allocated
+	}
+	frame^        = {parent = capture.frame, .node, .start_path, .end_path, .text_allowed, .html_allowed, select_mode = mode}
+	capture.frame = frame
+}
+
+@(private)
+capture_walk_enter :: proc(capture: ^Range_Capture, frame: ^Capture_Frame, d: ^dom.Document, st: ^style.Styled, node: ^dom.Node) {
+	selected := !capture.ended && (capture.started || frame.start_path != nil)
+	frame.text_allowed = frame.text_allowed && !capture.text_stopped
+	frame.markup       = selected && frame.html_allowed
+	frame.phase        = .Plan
+	switch node.kind {
+	case .Document:
+		frame.text_children = frame.text_allowed
+		frame.html_children = frame.node == capture.common
+		frame.phase         = .First_Child
+	case .Text:
+		if frame.text_allowed && (capture.ended || capture.focus.position == Text_Pos { frame.node, 0 }) {
+			capture.text_stopped = true
+		}
+		frame.text_allowed = frame.text_allowed && !capture.text_stopped && selected && frame.select_mode != .None
+		if frame.text_allowed {
+			parent := fparent(d, frame.node)
+			cs     := style.style_of(st, parent)
+			frame.text_allowed = cs != nil && cs.visibility == .Visible
+			if frame.text_allowed {
+				frame.white_space, frame.transform = cs.white_space, cs.text_transform
+				frame.phase = .Exclusion
+			}
+		}
+	case .Element:
+		frame.markup = frame.markup && range_html_element(node.name)
+		cs := style.style_of(st, frame.node)
+		frame.text_allowed = frame.text_allowed && cs != nil && cs.display != .None
+		if frame.text_allowed { frame.phase = .Exclusion }
+	case .Comment, .Doctype, .Fragment:
+		frame.phase = .Leave
+	}
+}
+
+@(private)
+capture_walk_plan :: proc(capture: ^Range_Capture, frame: ^Capture_Frame, d: ^dom.Document, st: ^style.Styled, node: ^dom.Node) {
+	if node.kind == .Text {
+		frame.offset = capture.anchor.position.node == frame.node ?capture.anchor.position.offset: 0
+		frame.limit  = capture.focus.position.node == frame.node ?capture.focus.position.offset: len(node.text)
+		frame.phase  = .Content
+		return
+	}
+
+	if frame.text_allowed {
+		if capture.ended { capture.text_stopped = true }
+		if !capture.text_stopped && (capture.started || frame.start_path != nil) {
+			cs := style.style_of(st, frame.node)
+			action, children := range_text_enter(d, st, frame.node, node, cs, false, !capture.started)
+			capture_action(capture, action)
+			frame.text_children, frame.text_exit = children, children
+			frame.table_exit = children && cs.visibility == .Visible && (cs.display == .Table_Cell || cs.display == .Table_Row)
+			if frame.table_exit { capture.table_exits += 1 }
+			if explicit, ok := explicit_select_mode(cs); ok { frame.select_mode = explicit }
+		}
+	}
+
+	frame.html_children = frame.node == capture.common || frame.markup && !range_html_void(node.name)
+	frame.phase         = .First_Child
+	if frame.markup {
+		capture_markup(capture, "<")
+		frame.phase = .Open_Name
+	}
+}
+
+@(private)
+capture_walk_children :: proc(capture: ^Range_Capture, frame: ^Capture_Frame, d: ^dom.Document) {
+	if !capture.started {
+		if frame.start_path != nil && frame.start_path.child == nil {
+			frame.next = capture.anchor.marker
+		} else if frame.start_path != nil {
+			frame.next = frame.start_path.child.node
+		}
+	} else {
+		frame.next = ffirst(d, frame.node)
+	}
+	frame.phase = .Next_Child
+}
+
+@(private)
+capture_walk_next_child :: proc(capture: ^Range_Capture, frame: ^Capture_Frame, d: ^dom.Document) {
+	child := frame.next
+	if frame.node == capture.anchor.position.node && child == capture.anchor.marker { capture.started = true }
+	if frame.node == capture.focus.position.node && child == capture.focus.marker { capture.ended = true }
+	// Only table exits can write more text past the end. Other exits can
+	// leave pending whitespace, which is not written without more content.
+	if capture.ended && capture.table_exits == 0 { capture.text_stopped = true }
+	text_allowed := frame.text_children && !capture.text_stopped
+	html_allowed := frame.html_children && !capture.ended
+	// The HTML common container can be below an ancestor excluded from rendered text.
+	follow_start := !capture.started && !capture.ended && frame.start_path != nil
+	if child == base.NIL_HANDLE || !(text_allowed || html_allowed || follow_start) {
+		frame.phase = .Exit_Text
+		return
+	}
+	start_path, end_path: ^Capture_Path
+	if frame.start_path != nil && frame.start_path.child != nil && frame.start_path.child.node == child { start_path = frame.start_path.child }
+	if frame.end_path != nil && frame.end_path.child != nil && frame.end_path.child.node == child { end_path = frame.end_path.child }
+	frame.next = fnext(d, child)
+	capture_walk_push(capture, child, start_path, end_path, text_allowed, html_allowed, frame.select_mode)
+}
+
+@(private)
+capture_walk_exit_text :: proc(capture: ^Range_Capture, frame: ^Capture_Frame, d: ^dom.Document, st: ^style.Styled, node: ^dom.Node) {
+	if frame.text_exit && !capture.text_stopped {
+		cs        := style.style_of(st, frame.node)
+		following := false
+		if frame.table_exit {
+			done, found := table_following_step(&frame.following, d, st, frame.node, cs.display)
+			if !done do return
+			following = found
+		}
+		capture_action(capture, range_text_exit(d, st, frame.node, node, cs, following))
+	}
+	if frame.table_exit { capture.table_exits -= 1 }
+	frame.phase = .Leave
+	if frame.markup && !range_html_void(node.name) {
+		capture_markup(capture, "</")
+		frame.offset = 0
+		frame.phase  = .Close_Name
+	}
+}
+
+@(private)
+capture_walk_step :: proc(capture: ^Range_Capture, d: ^dom.Document, st: ^style.Styled, bytes: ^int) {
+	frame := capture.frame
+	node  := dom.get(d, frame.node)
+	switch frame.phase {
+	case .Enter: capture_walk_enter(capture, frame, d, st, node)
+	case .Exclusion:
+		parent         := node.kind == .Text ?fparent(d, frame.node): node.parent
+		done, excluded := render_exclusion_step(&frame.exclusion, d, st, parent, node, bytes)
+		if done {
+			frame.text_allowed = !excluded
+			frame.phase        = .Plan
+		}
+	case .Plan: capture_walk_plan(capture, frame, d, st, node)
+	case .Content:
+		if frame.offset < frame.limit && (frame.markup || frame.text_allowed) {
+			start := capture.anchor.position.node == frame.node ?capture.anchor.position.offset: 0
+			record := Capture_Record {
+				kind = .Content, markup = frame.markup, rendered = frame.text_allowed,
+				first_piece = frame.offset == start, last_piece = frame.limit - frame.offset <= bytes^,
+				white_space = frame.white_space, transform = frame.transform,
+			}
+			frame.offset = capture_piece(capture, record, node.text, frame.offset, frame.limit, bytes)
+		} else {
+			frame.phase = .Leave
+		}
+	case .Open_Name, .Close_Name:
+		frame.offset = capture_piece(capture, {kind = .Raw_Markup}, node.name, frame.offset, len(node.name), bytes)
+		if frame.offset == len(node.name) {
+			if frame.phase == .Open_Name {
+				frame.phase = .Attribute
+			} else {
+				capture_markup(capture, ">")
+				frame.phase = .Leave
+			}
+		}
+	case .Attribute:
+		if frame.attribute == len(node.attrs) {
+			capture_markup(capture, ">")
+			frame.phase = .First_Child
+		} else if range_html_attribute(node.attrs[frame.attribute].name) {
+			capture_markup(capture, " ")
+			frame.offset = 0
+			frame.phase  = .Attribute_Name
+		} else {
+			frame.attribute += 1
+		}
+	case .Attribute_Name:
+		name        := node.attrs[frame.attribute].name
+		frame.offset = capture_piece(capture, {kind = .Raw_Markup}, name, frame.offset, len(name), bytes)
+		if frame.offset == len(name) {
+			capture_markup(capture, `="`)
+			frame.offset = 0
+			frame.phase  = .Attribute_Value
+		}
+	case .Attribute_Value:
+		value       := node.attrs[frame.attribute].value
+		frame.offset = capture_piece(capture, {kind = .Attribute_Value}, value, frame.offset, len(value), bytes)
+		if frame.offset == len(value) {
+			capture_markup(capture, `"`)
+			frame.attribute += 1
+			frame.phase      = .Attribute
+		}
+	case .First_Child: capture_walk_children(capture, frame, d)
+	case .Next_Child: capture_walk_next_child(capture, frame, d)
+	case .Exit_Text: capture_walk_exit_text(capture, frame, d, st, node)
+	case .Leave:
+		if frame.start_path != nil { capture.started = true }
+		if frame.end_path != nil { capture.ended = true }
+		capture.frame = frame.parent
+		frame.parent  = capture.spare
+		capture.spare = frame
+		if capture.frame == nil { capture.status = .Ready }
+	}
+}
+
+range_capture_serialize :: proc(capture: ^Range_Capture, allocator: Allocator) -> (text, html: string, ok: bool) {
+	if capture.status != .Ready do return "", "", false
+	text_builder := Flat_Builder {sb = strings.builder_make(0, allocator), at_line_start = true}
+	html_builder := strings.builder_make(0, allocator)
+	node_builder := strings.builder_make(0, allocator)
+	defer strings.destroy(&node_builder)
+	published := false
+	defer {
+		if !published {
+			strings.destroy(&text_builder.sb)
+			strings.destroy(&html_builder)
+		}
+	}
+
+	for record := capture.first; record != nil; record = record.next {
+		switch record.kind {
+		case .Source_URL: continue
+		case .Raw_Markup:
+			if _, err := strings.builder_write_string(&html_builder, record.piece); err != .None do return "", "", false
+		case .Attribute_Value:
+			if !escape_into(&html_builder, record.piece, true) do return "", "", false
+		case .Content:
+			if record.markup && !escape_into(&html_builder, record.piece, false) do return "", "", false
+			if !record.rendered do continue
+			content := record.piece
+			if !record.first_piece || !record.last_piece {
+				if record.first_piece { strings.clear(&node_builder) }
+				if _, err := strings.builder_write_string(&node_builder, content); err != .None do return "", "", false
+				if !record.last_piece do continue
+				content = strings.to_string(&node_builder)
+			}
+			range_text_emit(&text_builder, content, base.NIL_HANDLE, 0, len(content), record.white_space, record.transform)
+		case .Text_Action:
+			range_text_apply(&text_builder, record.action)
+		}
+		if text_builder.failed do return "", "", false
+	}
+
+	published = true
+	return strings.to_string(&text_builder.sb), strings.to_string(&html_builder), true
+}
+
+range_capture_source_url :: proc(capture: ^Range_Capture, allocator: Allocator) -> (string, bool) {
+	if capture.status != .Ready do return "", false
+	builder := strings.builder_make(0, allocator)
+
+	for record := capture.first; record != nil && record.kind == .Source_URL; record = record.next {
+		if _, err := strings.builder_write_string(&builder, record.piece); err != .None {
+			strings.destroy(&builder)
+			return "", false
+		}
+	}
+
+	return strings.to_string(&builder), true
+}

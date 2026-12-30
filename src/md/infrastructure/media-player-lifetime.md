@@ -18,6 +18,19 @@ The interface thread never waits for something it does not control. So `player_d
 
 ## The design
 
+### The player owns the audio output preference
+
+Copy the profile's audio output choice into each player before starting its workers.
+A player can outlive its page and profile, so it never borrows their settings.
+Preference changes apply to new players. The audio worker honours the environment override when it opens an output.
+In automatic mode, it tries the device first and uses the clocked null output if the device cannot open.
+
+The worker checks output progress while decoding, waiting for room, retrying a short write and draining at end of stream.
+Pause disarms the deadline. After confirmed playback the worker can reopen the device once. Further loss uses clocked
+silence. The worker keeps the unwritten part of a block and fills the abandoned interval with paced silence.
+This keeps the media clock continuous even on an audio-only stream. A seek drops that interval with the old queue.
+Output open, stop, flush and close stay on the worker, outside the player lock.
+
 ### The player is reference counted
 
 - The owner holds one reference. Each thread that `player_create` starts holds one reference.

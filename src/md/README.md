@@ -37,6 +37,7 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Sample the libSystem bounds in the executable entry point before guest setup or the event loop.
   WPT keeps guest setup and execution on its existing child worker. Host workers sample their bounds before the callback.
   Read only the cached bounds at Wasmtime entry. An unsampled or invalid interval gives no stack budget.
+  Worker tests compare the cached interval with libSystem and allow its page rounding and arm64 pthread offset.
 
 - **Keep host names separate from guest names.** Bindgen gives mixed-case Formula host procedures an
   `api_host_` name. The WIDL import names and JavaScript properties keep their spelling. Use a WIDL
@@ -67,6 +68,10 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Only import directives in the enclosing source affect the test cache.
 - **Match Unicode case exceptions within one source line.** The allowlist keeps the source path and a contiguous
   sequence of Formula tokens. Formatting can change spacing between tokens. Token text, including literals, stays exact.
+- **Check ownership by source name.** Use Formula's identifier spelling in the globals list. Alignment escapes
+  inside an identifier do not give it a new owner. Keep stale names and unclassified state as errors.
+- **Check direct writes by call.** Ignore comments and literals. Inspect only the flags argument of each
+  `os.open`. Count the call if its flags are not visibly read-only. Record why each write bypasses the profile writer.
 - **Check the visible interface.** At fractional scale the dock and page share a physical pixel
   boundary. The resize band belongs to the window outside the visible menu. Escape dismisses one
   level at a time. A blinking caret must not restart status bar layout.
@@ -77,6 +82,31 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   A refresh can construct equal values in different storage. Reuse their pictures and effects.
 - **Diagnose Linux timeouts before stopping the process.** Capture each thread's state and kernel
   wait channel while the process still exists. A timeout alone cannot distinguish a lock from disk I/O.
+- **Keep CDP evaluations tied to their first document and deadline.** Both evaluation methods use the same
+  deferred control operation. A WebSocket close cancels its operations. Replacing a document cancels its evaluations.
+  Time spent waiting for storage and the inline script counts against the original deadline, including for promises.
+  Test this over an upgraded loopback socket. Gate the storage worker and document body separately so early
+  evaluation cannot pass by chance. Match the replies to their wire request IDs.
+- **Wait at the test boundary.** Use a publication signal for a worker result and socket or pipe readiness for I/O.
+  Keep the deadline on the test driver. A child that deliberately stalls waits until the watchdog or the parent
+  ends it. On timeout, capture diagnostics, terminate the child and collect its status before the runner exits.
+  The title fixture signals after its worker cleans up. Audio fixtures signal when an output accepts a quantum
+  or changes state. A scheduled source signals graph progress even after the renderer switches to clocked silence.
+  Give each scenario its registered name. A watchdog child must select that same scenario under both the
+  Wren runner (`-tests:`) and the Formula runner (`FORMULA_TEST_FILTER`). An empty selection runs unrelated tests.
+  Keep TCP probe connections nonblocking so they share the deadline for the condition they observe.
+  Withhold TCP loop callbacks while testing a full inbox or a queued callback from an old transport.
+
+- **A site clear in the JavaScript scenario follows the browser's completion order.** Keep the page and its storage
+  manager alive while IndexedDB aborts blocked requests, closes connections and deletes its journal.
+  A rejected request can finish on the submitting worker. Publish completion to the test loop with an atomic store.
+  Clear the
+  other disk stores on the blocking pool with the same page state bound. Remove registrations on the loop
+  before replying to the script. This request excludes the local and session storage handled by
+  `storage_clear_live`. Keep the original connection open until the clear:
+  a blocked upgrade gives the test a pending request without relying on the order of timers.
+  Check for a removed cache and file after the reply so an IndexedDB-only clear cannot pass.
+
 - **Keep the browser child's crash output.** A lost remote connection does not identify a fault.
   Write standard error to a file so the child can report a crash even when the test stopped reading.
   Keep the file when the scenario fails, after the child has exited.
@@ -183,8 +213,90 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Read the system's download folder before the first window uses it.
 - **Keep site data requests in order.** A worker reads the disk and clears the disk-backed stores.
   The loop owns the live storage areas, service workers and cookies. Hold their manager until the last job finishes.
+  Update the inventory's counts with each area, registration and HTTP cache entry change.
+  Use the same host links for attribution and removal. A full HTTP clear transfers the inventory root
+  with the old tables. The worker releases that root after detachment. Earlier snapshots keep their own references.
+  Retain immutable roots at the head of the queue. The worker must not borrow the maps, entries or pages of the loop.
+  The worker merges the disk and live counts, selects clear keys, and builds and parses the filtered, sorted site document.
+  Refuse an incomplete disk inventory if a row cannot be allocated.
+  Free a rejected result on a worker because its tree can contain the whole inventory.
+  Read the inventory again after a clear. An empty loaded area masks a pending disk write in both reads.
+  Keep the translation calls in Wren. Capture the page strings together on the loop.
   Apply a page result only to the same tab and document that requested it.
+  Reset and checkpoint restore share this queue when they clear data. Keep the selected checkpoint alive while its request waits.
+  Apply the remaining reset or restore effects in the original window only after the clear succeeds.
+  Cancellation detaches the remote reply. An active worker keeps its request and profile until it returns.
+  Bound the number of outstanding IndexedDB clears and live areas changed per loop turn.
+  The loop owns each live storage sweep and selection capture. A continuation uses one link in its request.
+  Queuing that link never waits for a worker's post lock. Detach the list before running callbacks.
+  A callback can reuse its link for the next turn. Shutdown drains these links along with worker replies.
+  If a worker holds the post lock, retry on the next turn before running timers. This preserves post order.
+  The last IndexedDB reply can run on either thread. On the loop, schedule its continuation in the request.
+  Only a worker posts across threads. Detach an expired request from its client before releasing the last reference.
+  If a request retained a view or built a document, its disposal worker owns the arena through destruction.
+  Recheck the window and deadline before each continuation. Cancellation leaves completed deletions in place.
+  A restore uses the same keys as a clear. Include live registrations even when the origin has no files.
+  Retire registrations and access decisions before the profile clear. Keep the current cookies and local storage
+  until the HTTP cache acknowledges the clear. Then install the prepared cookies and the new storage generation together.
+  Once committed, finish the storage sweep even if the caller disconnects. The next request waits for the sweep.
+  At the head of the queue, a named save captures the original window and the boundary of the local storage journal.
+  A site button can capture immutable roots and submit a read during the interface build.
+  Defer a missing tab or refused read to the next turn. Completing a request can send replies or start another clear.
+  Keep those operations and remote snapshots outside the build.
+  The writer retains the base and ordered mutations for each path until the disk represents them.
+  During the read, the loop holds back newer writes. Already submitted writes can finish.
+  The worker replays only the captured mutations and reads disk only for paths without a captured journal.
+  An empty journal result hides its disk file. A failed read leaves the previous checkpoint in place.
+  At the same capture point, retain the cookie jar's immutable view. Autosave retains the same type of view.
+  The jar copies only shared blocks on a mutation. Workers never borrow the mutable jar or its site counts.
+  Prepare the restored site counts on a worker. Swap in the prepared cookies only after the clear succeeds.
+  The checkpoint keeps its view even after a restore. Clear, replacement and cancellation retire cookie data
+  for the storage pool. If the pool refuses the work, keep the retired data for the next submission or shutdown.
+  For a host clear, filter a retained cookie view and prepare the remaining site counts on the storage pool.
+  Publish only if the retained root still identifies the current jar. If it changed, prepare from the new root.
+  This keeps intervening cookie mutations and never gives the worker access to the mutable jar.
+  Index HTTP entries by response host and top-level host at insertion. A clear hides its selected generation
+  from requests immediately. Detach a host in bounded loop turns and a full cache by swapping its indexes.
+  Hand detached storage to the cache writer or storage pool. The writer deletes by file serial so a later
+  response with the same key survives.
+  Keep the site request active until the cache worker completes and the loop delivers the result.
+  The initial checkpoint needs no disk request.
+  Statistics use the same queue for the disk inventory and system measurements.
+  Count live storage from its metadata without sorting the inventory on the loop.
+  Clear one storage key through its live links. Link Session areas by storage key and tab.
+  Detach their contents before disposal so synchronous reads see the clear immediately.
+  Remove both links and the inventory entry before retiring a closed tab's area.
+  The same removal advances the restore cursor if it points to that area.
+  A site clear can use a fixed budget for one key across turns. Unlinking advances any saved cursor.
+  Cancellation releases the key and leaves only the notices for changes already applied.
+  Link each storage-access decision to both sites. Deleting either endpoint removes the same decision.
+  Keep service worker registrations and document notices addressable by storage key.
+  Restore clears registrations through the same inventory keys, including origins with only a service worker.
+  A controlled document holds its registration. Unregister stops new control and releases the registration after its last client leaves.
+  Send individual registration records to the profile writer. Rebuild the saved registry on a worker.
+  Sample and reset the requested window on the loop. A statistics request does not count as a pending operation.
   Clear all Cache API caches for one key under the store lock. Queue their body deletions in the same order as writes.
+- **Prepare Web Storage before document scripts run.** Resolve the same key that the storage bindings will use.
+  Keep that area pinned while the document lives. A third-party document can open an inherited blank window
+  synchronously and can switch to its unpartitioned key. Prepare both keys for that document.
+  Start the file read when the embedder connects. Let the HTML parser proceed independently.
+  Wait to deliver the parsed document, including its extension scripts, until the reads finish.
+  A worker reads and indexes each file. The loop takes ownership of the index and its backing bytes.
+  Treat a missing file as an empty area. A read or admission failure leaves storage unavailable.
+  An authoritative clear or restore takes precedence over an outstanding read.
+  JavaScript updates the live area before it returns. The loop gives the writer an ordered list of owned mutations.
+  The worker applies the mutations to a separate image and writes WLS1 through the profile writer.
+  A clear or restore replaces the worker's base image. A retry keeps the prepared bytes, so it cannot replay a
+  mutation against its own output. Keep an unpinned area until its last write succeeds.
+  Prepare restored images and their indexes before the restore changes profile data.
+  Keep the live area handles because other windows and pending loads can still hold them.
+  At commit, advance the storage generation. A document installs the prepared area on first access if the batch
+  has not reached it. Queue its replacement write before later mutations. Batches retire the old contents.
+  A pending document result belongs to one page and navigation. Closing or replacing it cancels delivery.
+  The shell attaches the window at response headers. When storage is loading, queue external evaluation
+  until the storage reads and the initial document delivery finish. Let delivery start the document scripts first.
+  Keep the original window, tab, document, deadline and promise option. A lost target or client cancels the request.
+  A failed storage read still lets JavaScript report that storage is unavailable.
 - **URLPattern capture names.** A generated numeric name borrows its formatting buffer until the parser
   copies it into the part. Keep that buffer in scope through the copy.
 - **Publish the public suffix table at process startup.** The immutable table is ready before the first
@@ -211,6 +323,7 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 ## File Index
 
 - [features/appearance-caches.md](features/appearance-caches.md): system colours and the browser theme across window updates.
+- [features/newtab-art-cache.md](features/newtab-art-cache.md): painting inventory ownership and request invalidation.
 - [infrastructure/browser-shutdown.md](infrastructure/browser-shutdown.md): profile ownership, final writes and window teardown.
 - [infrastructure/poison-allocator.md](infrastructure/poison-allocator.md): delayed releases and checks with or without allocation tracking.
 - [infrastructure/media-capture.md](infrastructure/media-capture.md): decoded channels and playback timing for Web Audio.
@@ -248,10 +361,12 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - [features/js-cost.md](features/js-cost.md): the cost gate of the engine: the Wasm instructions of cost.js's cases and of whole Octane benchmarks, interpreted, against limits; how a run is counted, what makes the count exact, what is left out, how to change a limit.
 - [features/js-engine.md](features/js-engine.md): why the JavaScript engine is the toolkit's `trame:js`, and what Wren keeps around it (Wasmtime, glue, bindings, the Wasm test262).
 - [features/keys.md](features/keys.md): how Wren connects the toolkit's keymap, and the command that opens a page in a new tab.
+- [features/clipboard.md](features/clipboard.md): ownership and delivery of asynchronous browser clipboard requests.
 - [features/tab-drag.md](features/tab-drag.md): tab ownership, Wayland previews and drop targets.
 - [features/file-drop.md](features/file-drop.md): external file offers, worker preparation and delivery to the original page.
 - [features/macos-title.md](features/macos-title.md): AppKit controls with horizontal tabs and sidebars.
 - [features/native-menus.md](features/native-menus.md): native menu state and command targets for each window.
+- [features/detached-console.md](features/detached-console.md): event delivery, title changes and the detached console's native menu.
 - [features/licence.md](features/licence.md): Wren's licence as the toolkit's Licence page and card, what Wren gives it, and the HTML card with its CSS shaders that it replaces.
 - [features/network-detail-fold.md](features/network-detail-fold.md): the developer tools' Network detail beside the table as the toolkit's foldable side panel: the table's least, the share kept, the fold saved, what the rail shows.
 - [features/profile.md](features/profile.md): where the profile lives, and its move to `FromentSoftware/Wren`.

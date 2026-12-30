@@ -49,7 +49,8 @@ set_history_state :: proc(p: ^Page, state: string, has_state: bool) {
 set_document_url :: proc(p: ^Page, href: string) -> bool {
 	u := url.parse(href, nil) or_return
 	url.destroy(&p.env.location)
-	p.env.location = u
+	p.env.location         = u
+	p.document_url_serial += 1
 	return true
 }
 

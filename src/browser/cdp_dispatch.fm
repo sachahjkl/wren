@@ -108,15 +108,16 @@ cdp_to_wren :: proc(_: ^App, method: string, params: json.Object) -> (wmethod, w
 		return "Page.captureScreenshot", strings.to_string(&b), .Screenshot, true
 	case "Page.stopLoading":
 		return "Page.stopLoading", fmt.temp("{{{}}}", cdp_tab_param_bare(tab)), .Empty, true
-	case "Runtime.evaluate", "Runtime.callFunctionOn":
+	case "Runtime.evaluate", "Wren.eval", "Runtime.callFunctionOn":
 		expr, _ := remote.param_string(params, "expression")
 		if method == "Runtime.callFunctionOn" {
 			// a thin shim: call the function with no bound object; the declaration is in functionDeclaration
 			decl, _ := remote.param_string(params, "functionDeclaration")
 			expr     = fmt.temp("({}).call(globalThis)", decl)
 		}
-		awaitp, _ := remote.param_bool(params, "awaitPromise")
-		_, _       = fmt.write(&b, `{{"expression":{},"awaitPromise":{}{}}}`, base.json_quote(expr), awaitp, cdp_tab_param(tab))
+		awaitp, _  := remote.param_bool(params, "awaitPromise")
+		timeout, _ := remote.param_int(params, "timeout")
+		_, _        = fmt.write(&b, `{{"expression":{},"awaitPromise":{},"timeout":{}{}}}`, base.json_quote(expr), awaitp, timeout, cdp_tab_param(tab))
 		return "Runtime.evaluate", strings.to_string(&b), .Passthrough, true
 	case "DOM.getDocument":
 		return "DOM.getOuterHTML", fmt.temp(`{{"selector":"html"{}}}`, cdp_tab_param(tab)), .Passthrough, true
@@ -170,8 +171,14 @@ cdp_run :: proc(app: ^App, cl: ^Cdp_Client, id_text, cdp_method, wmethod, wparam
 			params_obj, _ = root.(json.Object)
 		}
 	}
-	c := Call {conn = cl.conn, id = cdp_wid_text(wid), method = wmethod, params = params_obj}
-	_  = collections.set(&cl.pending, wid, Cdp_Pending {.kind, msg_id = (strings.clone(id_text, context.allocator) or_else ""), method = (strings.clone(cdp_method, context.allocator) or_else ""), .bidi})
+	c       := Call {conn = cl.conn, id = cdp_wid_text(wid), method = wmethod, params = params_obj}
+	pending := Cdp_Pending {.kind, msg_id = (strings.clone(id_text, context.allocator) or_else ""), method = (strings.clone(cdp_method, context.allocator) or_else ""), .bidi}
+	if pending.msg_id != id_text || pending.method != cdp_method || collections.set(&cl.pending, wid, pending) != .None {
+		memory.free(pending.msg_id, context.allocator)
+		memory.free(pending.method, context.allocator)
+		cdp_send_error(cl, id_text, remote.ERR_FAILED, "the request could not be queued", bidi)
+		return
+	}
 	if !remote_reads_only(wmethod) { request_frames(app, 2) }
 	rep := remote_dispatch(app, &c)
 	if rep.deferred do return // an op will answer through remote_send -> cdp_deliver
@@ -190,7 +197,7 @@ cdp_deliver :: proc(conn: u64, line: string) {
 	c      := &the_cdp
 	tcp_id := conn & ~CDP_CONN_TAG
 	cl     := (collections.get(&c.clients, tcp_id) or_else {})
-	if cl == nil do return
+	if cl == nil || cl.closing do return
 	root, err := json.parse(line, {}, context.temp_allocator)
 	if err.kind != .None do return
 	obj, _ := root.(json.Object)

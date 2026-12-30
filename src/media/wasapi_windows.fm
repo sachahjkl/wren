@@ -6,15 +6,14 @@ tkbase :: #import "trame:base"
 // float32 stereo at the rate of the media; the audio engine converts it to what the device wants (AUTOCONVERTPCM), so a
 // 44.1 kHz stream on a 48 kHz device needs nothing here.
 //
-// Where playback is: IAudioClock gives the frames the device played (silence included). The thread keeps, for each buffer it
-// submitted, how many of its frames were audio and how many silence (the ring ran dry), and turns the device position
-// into frames of audible audio: that is what the media clock follows, so an underrun stalls the clock instead of
-// letting it run on silence.
+// The device clock and render padding count both source frames and underrun padding.
+// Map both through the submissions so only source frames advance the media clock.
 
 #import "wb:base"
 thread :: #import "std:threads"
 win :: #import "std:sys/windows"
 #import "std:memory"
+#import "std:sync"
 
 // How many milliseconds stop and flush wait for the audio thread to answer (one Sleep(1) a try); and how long the thread
 // waits for its event before it looks at its work.
@@ -135,9 +134,9 @@ WAVE_FORMAT_IEEE_FLOAT :: u16(3)
 
 @(private)
 Submission :: struct {
-	total_end: i64, // device frames submitted up to the end of this buffer
-	audio_end: i64, // of which audible audio
-	audio:     i32, // audio frames in this buffer (they come first, then silence)
+	begin, end: i64, // device frame interval of this submission
+	audio_end:  i64, // cumulative source frames at the end of this submission
+	audio:      i64, // source frames in this buffer, before underrun padding
 }
 
 @(private)
@@ -156,43 +155,37 @@ Wasapi :: struct {
 	gain:        Atomic(u32), // f32 bits: the gain asked for
 	applied:     f32, // the gain at the end of the last buffer
 	start_req, started, quit, failed, flush_req, flush_ack: Atomic(i32),
-	thread: ^thread.Thread,
-	subs:   [256]Submission,
-	sub_n:  int, // submissions made (index of the next)
+	thread:     ^thread.Thread,
+	open_ready: sync.Sema,
+	opened:     bool, // published by open_ready
+	subs:       [256]Submission,
+	sub_n:      int, // submissions made (index of the next)
 	total, audio_total: i64,
 	// the published position (seqlock)
 	pos_seq:    Atomic(u32),
-	pos_frames: i64,
-	pos_at:     i64,
+	pos_frames: Atomic(i64),
+	pos_at:     Atomic(i64),
 	rate:       int,
 }
 
 audio_open :: proc(rate: int) -> ^Audio_Output {
-	if !mf_startup() do return nil // (COM, once)
-	w     := (memory.new(Wasapi, base.process_allocator()) or_else nil)
+	w := (memory.new(Wasapi, base.process_allocator()) or_else nil)
+	if w == nil do return nil
 	w.rate = rate
+	w.pos_frames.store(AUDIO_POSITION_UNAVAILABLE, .Relaxed)
 	w.gain.store(transmute(u32) f32(1), .Release)
 	w.applied = 1
 	ok       := false
 	defer if !ok { wasapi_free(w) }
-	if !hr_ok(win.CoCreateInstance(&CLSID_MMDeviceEnumerator, nil, win.CLSCTX_ALL, &IID_IMMDeviceEnumerator, (^rawptr)(&w.enumerator))) || w.enumerator == nil { return nil }
-	if !hr_ok(w.enumerator.GetDefaultAudioEndpoint(w.enumerator, 0, 0, &w.device)) || w.device == nil { return nil }
-	if !hr_ok(w.device.Activate(w.device, &IID_IAudioClient, u32(win.CLSCTX_ALL), nil, (^rawptr)(&w.client))) || w.client == nil { return nil }
-	f := WAVEFORMATEX_ {
-		wFormatTag = WAVE_FORMAT_IEEE_FLOAT, nChannels = 2, nSamplesPerSec = u32(rate), nBlockAlign = 8, wBitsPerSample = 32,
-		nAvgBytesPerSec = u32(rate) * 8,
-	}
-	flags := AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
-	if !hr_ok(w.client.Initialize(w.client, 0, flags, 600_000, 0, &f, nil)) { return nil } // shared mode, a 60 ms buffer
 	w.event = win.CreateEventW(nil, false, false, nil)
-	if w.event == nil || !hr_ok(w.client.SetEventHandle(w.client, w.event)) { return nil }
-	w.client.GetBufferSize(w.client, &w.buf_frames)
-	if !hr_ok(w.client.GetService(w.client, &IID_IAudioRenderClient, (^rawptr)(&w.render))) || w.render == nil { return nil }
-	if !hr_ok(w.client.GetService(w.client, &IID_IAudioClock, (^rawptr)(&w.clock))) || w.clock == nil { return nil }
+	if w.event == nil do return nil
 	w.ring_frames = max(rate / 2, AUDIO_RING_MIN_FRAMES) // half a second
 	w.ring        = (memory.make_slice(f32, w.ring_frames * 2, base.process_allocator()) or_else nil)
-	w.thread      = thread.create_and_start_with_data(rawptr(w), wasapi_thread, context) // (the context of the creating thread)
+	if w.ring == nil do return nil
+	w.thread = thread.create_and_start_with_data(rawptr(w), wasapi_thread, context) // (the context of the creating thread)
 	if w.thread == nil do return nil
+	sync.sema_wait(&w.open_ready)
+	if !w.opened do return nil
 	ok = true
 	o := &w.out
 	o.impl, o.rate = w, rate
@@ -209,8 +202,6 @@ wasapi_free :: proc(w: ^Wasapi) {
 		thread.join(w.thread)
 		thread.destroy(w.thread)
 	}
-	if w.client != nil { w.client.Stop(w.client) }
-	com_release(w.clock); com_release(w.render); com_release(w.client); com_release(w.device); com_release(w.enumerator)
 	if w.event != nil { win.CloseHandle(w.event) }
 	memory.free(w.ring, base.process_allocator())
 	memory.free(w, base.process_allocator())
@@ -247,21 +238,19 @@ wasapi_room :: proc(o: ^Audio_Output) -> int {
 wasapi_queued :: proc(o: ^Audio_Output) -> int {
 	w         := (^Wasapi)(o.impl)
 	frames, _ := wasapi_position(o)
-	return int(w.wr.load(.Acquire) - frames)
+	return max(0, int(w.wr.load(.Acquire) - max(frames, 0)))
 }
 
 @(private)
 wasapi_position :: proc(o: ^Audio_Output) -> (frames: i64, at: i64) {
 	w := (^Wasapi)(o.impl)
 
-	for {
-		s := w.pos_seq.load(.Acquire)
-		if s & 1 != 0 do continue
-		frames, at = w.pos_frames, w.pos_at
-		if w.pos_seq.load(.Acquire) == s do break
-	}
-
-	return
+	sequence := w.pos_seq.load(.Acquire)
+	frames    = w.pos_frames.load(.Acquire)
+	at        = w.pos_at.load(.Relaxed)
+	// A frame reading during publication still gets a count. Only the timestamp needs a matching snapshot.
+	if sequence & 1 != 0 || w.pos_seq.load(.Acquire) != sequence { at = 0 }
+	return frames, at
 }
 
 @(private)
@@ -283,12 +272,13 @@ wasapi_stop :: proc(o: ^Audio_Output) {
 @(private)
 wasapi_flush :: proc(o: ^Audio_Output) {
 	w := (^Wasapi)(o.impl)
+	if w.failed.load(.Acquire) != 0 do return
 	w.flush_ack.store(0, .Release)
 	w.flush_req.store(1, .Release)
 	win.SetEvent(w.event)
 
 	for _ in 0..<WASAPI_FLUSH_WAIT_TRIES {
-		if w.flush_ack.load(.Acquire) != 0 do break
+		if w.flush_ack.load(.Acquire) != 0 || w.failed.load(.Acquire) != 0 do break
 		win.Sleep(1)
 	}
 }
@@ -306,11 +296,59 @@ avrt :: #foreign "system:Avrt.lib"
 	AvRevertMmThreadCharacteristics :: proc(h: win.HANDLE) -> win.BOOL ---
 }
 
+wasapi_ole32 :: #foreign "system:ole32.lib"
+@(default_calling_convention = "system", private = "file")
+#foreign wasapi_ole32 {
+	CoUninitialize :: proc() ---
+}
+
+@(private = "file")
+wasapi_open_device :: proc(w: ^Wasapi) -> bool {
+	if !hr_ok(win.CoCreateInstance(&CLSID_MMDeviceEnumerator, nil, win.CLSCTX_ALL, &IID_IMMDeviceEnumerator, (^rawptr)(&w.enumerator))) || w.enumerator == nil { return false }
+	// Use the Windows default speakers for the console role.
+	RENDER_FLOW :: 0
+	CONSOLE_ROLE :: 0
+	if !hr_ok(w.enumerator.GetDefaultAudioEndpoint(w.enumerator, RENDER_FLOW, CONSOLE_ROLE, &w.device)) || w.device == nil { return false }
+	if !hr_ok(w.device.Activate(w.device, &IID_IAudioClient, u32(win.CLSCTX_ALL), nil, (^rawptr)(&w.client))) || w.client == nil { return false }
+	// The player and graph both feed interleaved stereo float PCM to the ring.
+	STEREO_CHANNELS :: 2
+	FLOAT_BITS :: 32
+	FRAME_BYTES :: STEREO_CHANNELS * size_of(f32)
+	f := WAVEFORMATEX_ {
+		wFormatTag = WAVE_FORMAT_IEEE_FLOAT, nChannels = STEREO_CHANNELS, nSamplesPerSec = u32(w.rate),
+		nBlockAlign = FRAME_BYTES, wBitsPerSample = FLOAT_BITS, nAvgBytesPerSec = u32(w.rate) * FRAME_BYTES,
+	}
+	flags := AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
+	// Shared mode requires a zero period. Request a 60 ms buffer in WASAPI's 100 ns units.
+	SHARED_MODE :: 0
+	SHARED_MODE_PERIOD :: 0
+	BUFFER_DURATION :: 600_000
+	if !hr_ok(w.client.Initialize(w.client, SHARED_MODE, flags, BUFFER_DURATION, SHARED_MODE_PERIOD, &f, nil)) do return false
+	if !hr_ok(w.client.SetEventHandle(w.client, w.event)) do return false
+	if !hr_ok(w.client.GetBufferSize(w.client, &w.buf_frames)) do return false
+	if !hr_ok(w.client.GetService(w.client, &IID_IAudioRenderClient, (^rawptr)(&w.render))) || w.render == nil { return false }
+	if !hr_ok(w.client.GetService(w.client, &IID_IAudioClock, (^rawptr)(&w.clock))) || w.clock == nil { return false }
+	return true
+}
+
 @(private)
 wasapi_thread :: proc(data: rawptr) {
 	name_current_thread("wren-audio-out")
 	w := (^Wasapi)(data)
-	com_thread_init()
+	defer if !w.opened { sync.sema_post(&w.open_ready) }
+	// COM belongs to the calling thread. Both S_OK and S_FALSE acquire a reference.
+	if !hr_ok(win.CoInitializeEx(nil, .MULTITHREADED)) do return
+	defer CoUninitialize()
+	defer {
+		com_release(w.clock); com_release(w.render); com_release(w.client); com_release(w.device); com_release(w.enumerator)
+	}
+	if !wasapi_open_device(w) do return
+	w.opened = true
+	sync.sema_post(&w.open_ready)
+	defer if w.started.load(.Acquire) != 0 {
+		w.client.Stop(w.client)
+		w.started.store(0, .Release)
+	}
 	// the Multimedia Class Scheduler Service: the system keeps CPU for this thread (and boosts it) whatever else is busy, so a
 	// page's long script or a style pass on every core does not make the sound glitch
 	task_index: u32
@@ -322,37 +360,45 @@ wasapi_thread :: proc(data: rawptr) {
 		if w.quit.load(.Acquire) != 0 do break
 		if w.flush_req.load(.Acquire) != 0 {
 			if w.started.load(.Acquire) != 0 { w.client.Stop(w.client); w.started.store(0, .Release) }
-			w.client.Reset(w.client)
+			if !hr_ok(w.client.Reset(w.client)) { w.failed.store(1, .Release); break }
 			w.rd.store(0, .Release)
 			w.wr.store(0, .Release)
 			w.total, w.audio_total, w.sub_n = 0, 0, 0
-			publish(w, 0)
+			publish(w, AUDIO_POSITION_UNAVAILABLE)
 			w.flush_req.store(0, .Release)
 			w.flush_ack.store(1, .Release)
 			continue
 		}
 		want := w.start_req.load(.Acquire) != 0
 		if !want {
-			if w.started.load(.Acquire) != 0 { w.client.Stop(w.client); w.started.store(0, .Release) }
+			if w.started.load(.Acquire) != 0 {
+				if !hr_ok(w.client.Stop(w.client)) { w.failed.store(1, .Release); break }
+				w.started.store(0, .Release)
+			}
 			continue
 		}
-		fill(w)
+		if !fill(w) { w.failed.store(1, .Release); break }
 		if w.started.load(.Acquire) == 0 {
-			if hr_ok(w.client.Start(w.client)) { w.started.store(1, .Release) } else { w.failed.store(1, .Release) }
+			if !hr_ok(w.client.Start(w.client)) { w.failed.store(1, .Release); break }
+			w.started.store(1, .Release)
 		}
-		measure(w)
 	}
 }
 
 // One buffer's worth: what the ring has (with the gain), then silence.
 @(private)
-fill :: proc(w: ^Wasapi) {
+fill :: proc(w: ^Wasapi) -> bool {
 	padding: u32
-	if !hr_ok(w.client.GetCurrentPadding(w.client, &padding)) { w.failed.store(1, .Release); return }
+	padding_ok := hr_ok(w.client.GetCurrentPadding(w.client, &padding)) && padding <= w.buf_frames
+	if w.started.load(.Acquire) != 0 {
+		// Read before submitting anything else, while padding and the ledger refer to the same submissions.
+		if !measure(w, padding, padding_ok) do return false
+	}
+	if !padding_ok do return false
 	avail := w.buf_frames - padding
-	if avail == 0 do return
+	if avail == 0 do return true
 	data: [^]u8
-	if !hr_ok(w.render.GetBuffer(w.render, avail, &data)) { w.failed.store(1, .Release); return }
+	if !hr_ok(w.render.GetBuffer(w.render, avail, &data)) do return false
 	rd     := w.rd.load(.Acquire)
 	have   := int(w.wr.load(.Acquire) - rd)
 	n      := min(int(avail), have)
@@ -371,46 +417,66 @@ fill :: proc(w: ^Wasapi) {
 
 	for i in n..<int(avail) { out[i * 2], out[i * 2 + 1] = 0, 0 }
 
-	w.rd.store(rd + i64(n), .Release)
-	w.render.ReleaseBuffer(w.render, avail, n == 0 ?AUDCLNT_BUFFERFLAGS_SILENT: 0)
-	w.total       += i64(avail)
+	if !hr_ok(w.render.ReleaseBuffer(w.render, avail, n == 0 ?AUDCLNT_BUFFERFLAGS_SILENT: 0)) do return false
+	end := w.total + i64(avail)
 	w.audio_total += i64(n)
-	w.subs[w.sub_n % len(w.subs)] = Submission {total_end = w.total, audio_end = w.audio_total, audio = i32(n)}
+	w.subs[w.sub_n % len(w.subs)] = Submission {begin = w.total, .end, audio_end = w.audio_total, audio = i64(n)}
 	w.sub_n += 1
+	w.total  = end
+	w.rd.store(rd + i64(n), .Release)
+	return true
 }
 
-// The device position as frames of audible audio, published for the readers.
 @(private)
-measure :: proc(w: ^Wasapi) {
-	freq, pos, qpc: u64
-	if !hr_ok(w.clock.GetFrequency(w.clock, &freq)) || !hr_ok(w.clock.GetPosition(w.clock, &pos, &qpc)) || freq == 0 { return }
-	dev := i64(pos * u64(w.rate) / freq) // frames the device played, silence included
-	played: i64
-	// the last submissions, newest first: the one the position lies in
+wasapi_source_position :: proc(w: ^Wasapi, device_frames: i64) -> i64 {
+	if device_frames == w.total do return w.audio_total
+	if device_frames < 0 || device_frames > w.total do return AUDIO_POSITION_UNAVAILABLE
 	n := min(w.sub_n, len(w.subs))
 
-	for k in 0..<n {
-		s := w.subs[(w.sub_n - 1 - k) % len(w.subs)]
-		if dev >= s.total_end {
-			played = s.audio_end
-			break
-		}
-		// the buffer covers device frames [begin, total_end); its audio frames come first
-		begin: i64
-		if k + 1 < n { begin = w.subs[(w.sub_n - 2 - k) % len(w.subs)].total_end }
-		if dev >= begin {
-			played = (s.audio_end - i64(s.audio)) + min(dev - begin, i64(s.audio))
-			break
+	for index in 0..<n {
+		submission := w.subs[(w.sub_n - 1 - index) % len(w.subs)]
+		if device_frames >= submission.begin && device_frames <= submission.end {
+			return submission.audio_end - submission.audio + min(device_frames - submission.begin, submission.audio)
 		}
 	}
 
-	publish(w, played, i64(qpc) * 100)
+	return AUDIO_POSITION_UNAVAILABLE
+}
+
+@(private)
+measure :: proc(w: ^Wasapi, padding: u32, padding_ok: bool) -> bool {
+	played, at := AUDIO_POSITION_UNAVAILABLE, i64(0)
+	frequency, position, counter: u64
+	// S_FALSE means the position was not sampled accurately. Zero with S_OK is a measurement.
+	S_OK :: HRESULT(0)
+	if hr_ok(w.clock.GetFrequency(w.clock, &frequency)) && frequency > 0 &&
+	w.clock.GetPosition(w.clock, &position, &counter) == S_OK {
+		frames := (position / frequency) * u64(w.rate) + (position % frequency) * u64(w.rate) / frequency
+		played  = wasapi_source_position(w, i64(frames))
+		// IAudioClock already converts the QPC timestamp to 100 ns units.
+		NANOSECONDS_PER_CLOCK_UNIT :: 100
+		at = i64(counter) * NANOSECONDS_PER_CLOCK_UNIT
+	}
+	from_padding := AUDIO_POSITION_UNAVAILABLE
+	if padding_ok {
+		from_padding = wasapi_source_position(w, w.total - i64(padding))
+		// Unlike the device clock, padding excludes device time between submissions after an underrun.
+		if from_padding != AUDIO_POSITION_UNAVAILABLE && from_padding != played { played, at = from_padding, 0 }
+	}
+	previous := w.pos_frames.load(.Relaxed)
+	if played >= 0 && played >= previous {
+		publish(w, played, at)
+	} else if w.pos_at.load(.Relaxed) != 0 {
+		publish(w, previous)
+	}
+	// If the submission history no longer covers the padding, the queue can no longer be bounded by that sample.
+	return from_padding != AUDIO_POSITION_UNAVAILABLE
 }
 
 @(private)
 publish :: proc(w: ^Wasapi, frames: i64, at: i64 = 0) {
 	_ = w.pos_seq.add(1, .Acq_Rel)
-	w.pos_frames = frames
-	w.pos_at     = at // (0: no measurement since the flush: the reader does not extrapolate)
+	w.pos_frames.store(frames, .Release)
+	w.pos_at.store(at, .Relaxed)
 	_ = w.pos_seq.add(1, .Acq_Rel)
 }

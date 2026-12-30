@@ -733,7 +733,7 @@ a_snapshot_refused_is_written_again :: proc(t: ^testing.T) {
 // ======== local paths test windows module ========
 @(private = "file")
 path_url :: proc(s: string) -> string {
-	u, ok := local_path_url(s)
+	u, ok := command_line_local_path_url(s)
 	return ok ?u: "<not a path>"
 }
 
@@ -774,10 +774,10 @@ address_bar_rules :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(address_or_search(app, `docs\a.html`), "?q="), "a relative path is ambiguous: a search")
 	testing.expect_value(t, address_or_search(app, "example.com"), "example.com")
 	testing.expect_value(t, address_or_search(app, "about:"), "about:")
-	testing.expect_value(t, normalize_address("about:"), ABOUT_URL)
-	testing.expect_value(t, normalize_address(`C:\x y\`), "file:///C:/x%20y/")
-	testing.expect_value(t, normalize_address("file:///C:/x"), "file:///C:/x")
-	testing.expect_value(t, normalize_address("example.com"), "https://example.com")
+	testing.expect_value(t, normalize_address("about:", ""), ABOUT_URL)
+	testing.expect_value(t, normalize_address(`C:\x y\`, ""), "file:///C:/x%20y/")
+	testing.expect_value(t, normalize_address("file:///C:/x", ""), "file:///C:/x")
+	testing.expect_value(t, normalize_address("example.com", ""), "https://example.com")
 }
 
 // (run from the repository root, as the test suite does)

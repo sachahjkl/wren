@@ -31,6 +31,61 @@ record :: proc(data: rawptr) { t := (^Tagged)(data); _ = collections.append(&t.c
 advance :: proc(l: ^Loop, ms: f64) { clock_move(l, time.Duration(ms * f64(time.Millisecond))) }
 
 @(test)
+next_turn_preserves_order_while_a_worker_publishes :: proc(t: ^testing.T) {
+	l: Loop
+	loop_init(&l)
+	defer loop_destroy(&l)
+	count: Counter
+	defer collections.destroy(&count.order)
+	POST :: 1 // Worker replies precede the continuations detached at the start of this turn.
+	FIRST :: 2
+	SECOND :: 3
+	TIMER :: 4 // A due timer cannot pass a worker that still holds the post lock.
+	posted, first := Tagged {&count, POST}, Tagged {&count, FIRST}
+	second, timer := Tagged {&count, SECOND}, Tagged {&count, TIMER}
+	left, right: Continuation
+	post(&l, record, &posted)
+	_ = set_timer(&l, 0, 0, record, &timer)
+	{
+		sync.mutex_lock(&l.mu)
+		defer sync.mutex_unlock(&l.mu)
+		next_turn(&l, &left, record, &first)
+		next_turn(&l, &right, record, &second)
+		testing.expect_value(t, run_ready(&l), 0)
+		testing.expect_value(t, next_timeout_ms(&l), 0)
+	}
+	expected := []int {POST, FIRST, SECOND, TIMER}
+	testing.expect_value(t, run_ready(&l), len(expected))
+	if !testing.expect_value(t, count.order.count, len(expected)) do return
+
+	for value, index in expected { testing.expect_value(t, count.order.data[index], value) }
+
+	testing.expect_value(t, next_timeout_ms(&l), -1)
+}
+
+@(test)
+next_turn_reuses_a_request_only_after_detaching_it :: proc(t: ^testing.T) {
+	l: Loop
+	loop_init(&l)
+	defer loop_destroy(&l)
+	Request :: struct { loop: ^Loop, slot: Continuation, counter: Counter }
+	request := Request {loop = &l}
+	next_turn(&l, &request.slot, proc(data: rawptr) {
+			request := (^Request)(data)
+			request.counter.n += 1
+			next_turn(request.loop, &request.slot, bump, &request.counter)
+		}, &request)
+	testing.expect_value(t, next_timeout_ms(&l), 0)
+	testing.expect_value(t, run_ready(&l), 1)
+	testing.expect_value(t, request.counter.n, 1)
+	testing.expect_value(t, next_timeout_ms(&l), 0)
+	testing.expect_value(t, loop_drain(&l), 1)
+	testing.expect_value(t, request.counter.n, 2)
+	testing.expect_value(t, next_timeout_ms(&l), -1)
+	testing.expect_value(t, run_ready(&l), 0)
+}
+
+@(test)
 timers_fire_in_deadline_order :: proc(t: ^testing.T) {
 	l: Loop
 	loop_init(&l)

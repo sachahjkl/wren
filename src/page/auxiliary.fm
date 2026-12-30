@@ -77,6 +77,7 @@ navigable_attach :: proc(n: ^Navigable, p: ^Page) {
 		f.sandbox = sandbox_combine(f.sandbox, n.sandbox)
 		if .Same_Origin not_in f.sandbox.allow { env_set_origin(&p.env, url.new_opaque_origin()); p.origin_owner = 0 }
 	}
+	sw_document_connect(p)
 }
 
 // The initial about:blank document of a new window `n` (HTML "create a new browsing context and document"), in the embedder's

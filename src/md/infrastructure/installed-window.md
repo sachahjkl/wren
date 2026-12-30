@@ -18,3 +18,9 @@ Finder delivery and the development endpoint. No startup or frame code waits for
 The browser owns the document checks and the decision to request a second frame. The Darwin adapter
 owns the native surface check and the readiness flag around one Metal submission. The document checks
 also run in offscreen tests on other systems.
+
+The pixel verifier uses the default horizontal chrome in the installed copy. Check text inside the
+address field, below the tab strip and away from the toolbar buttons. Check the home search button,
+input background and wordmark together. For the scripted local page, check the colour inside each
+viewport quadrant in order. A page witness and the chrome must match in the same capture at 1x or 2x.
+The [package checks](macos-checks.md#open-a-scripted-page-in-the-installed-copy) keep these launches separate from Finder delivery.

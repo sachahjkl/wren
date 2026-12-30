@@ -9,6 +9,7 @@
 #import "wb:base"
 #import "wb:fetch"
 #import "wb:host"
+#import "wb:page"
 
 @(test)
 profile_recovery_startup_failure_keeps_previous_crash :: proc(t: ^testing.T) {
@@ -46,7 +47,9 @@ profile_recovery_startup_failure_keeps_previous_crash :: proc(t: ^testing.T) {
 		app.profile_instance = instance_test_hold(t, options, true)
 		if app.profile_instance == nil do return
 		defer if app.profile_instance != nil { instance_release(app.profile_instance); app.profile_instance = nil }
-		if !testing.expect(t, startup_profile_state(app, instance_owns_profile(app))) do return
+		storage: page.Storage_Prepared
+		if !testing.expect(t, startup_profile_state(app, instance_owns_profile(app), &storage)) do return
+		startup_storage_discard(&storage)
 		if !testing.expect(t, recovery_open(app, nil)) do return
 		if !restoring { testing.expect_value(t, current_tab(app).url, CRASH_URL) }
 		testing.expect_value(t, app.recovery.snap_timer, base.NIL_HANDLE)
@@ -73,7 +76,8 @@ profile_recovery_startup_failure_keeps_previous_crash :: proc(t: ^testing.T) {
 		// A new owner sees the same first- or second-crash plan after the rollback.
 		app.profile_instance = instance_test_hold(t, options, false)
 		if app.profile_instance == nil do return
-		if !testing.expect(t, startup_profile_state(app, instance_owns_profile(app))) do return
+		if !testing.expect(t, startup_profile_state(app, instance_owns_profile(app), &storage)) do return
+		startup_storage_discard(&storage)
 		defer { views_end(app); recovery_destroy() }
 		expected := Start_Kind.Crashed_Twice if restoring else Start_Kind.Crashed
 		testing.expect_value(t, app.recovery.kind, expected)
@@ -103,7 +107,9 @@ profile_recovery_deletes_only_after_session_write :: proc(t: ^testing.T) {
 		snapshot     := path.join(folder, SNAPSHOT_FILE, allocator = context.temp_allocator)
 		session_file := session_path(app)
 		text         := "wren-session 2\ncurrent 0\ntab data:text/plain,recovery\n"
-		if !testing.expect(t, startup_profile_state(app, true)) do return
+		storage: page.Storage_Prepared
+		if !testing.expect(t, startup_profile_state(app, true, &storage)) do return
+		startup_storage_discard(&storage)
 		defer { views_end(app); recovery_destroy() }
 		recovery_ready(app)
 		if !testing.expect_value(t, os.write_entire_file(snapshot, transmute([]byte) text), os.Error.None) do return

@@ -1,0 +1,125 @@
+#module e2e_scenarios
+
+fmt :: #import "std:format"
+#import "std:collections"
+#import "std:os"
+#import "std:testing"
+#import "trame:render"
+#import "wb:e2e"
+#import "wb:testenv/fixture"
+
+@(private = "file") EFFECTS_PAGE :: `<!doctype html>
+<meta charset=utf-8>
+<title>CSS effects</title>
+<style>
+  html, body { margin: 0; background: white; }
+  #mask, #stage, #blur { position: absolute; top: 40px; height: 80px; }
+  #mask {
+    left: 24px; width: 100px; background: red;
+    mask-image: linear-gradient(to right, black 50%, transparent 50%);
+  }
+  #stage { left: 180px; width: 100px; perspective: 125px; }
+  #card { height: 100%; background: blue; transform: rotateY(45deg); }
+  #blur { left: 340px; width: 80px; background: black; filter: blur(8px); }
+  .control #mask { mask-image: none; }
+  .control #stage { perspective: none; }
+  .control #blur { filter: none; }
+</style>
+<div id=mask></div>
+<div id=stage><div id=card></div></div>
+<div id=blur></div>`
+
+@(private = "file")
+Effects_Fixture :: struct {
+	path:  string,
+	error: os.Error,
+}
+
+@(private = "file")
+Effect_Commands :: struct {
+	mask, projection, blur: bool,
+}
+
+@(private = "file")
+effect_commands :: proc(s: ^e2e.Session) -> (commands: Effect_Commands) {
+	dc := &s.app.dc
+
+	for op in collections.to_slice(&dc.ops) {
+		if op.kind != .Pass do continue
+		commands.mask ||= op.pass.mode == .Mask && op.pass.flags & render.PASS_MASK_APPLY != 0
+		commands.blur ||= op.pass.mode == .Blur || op.pass.mode == .Kawase_Up
+	}
+
+	for inst in collections.to_slice(&dc.insts) {
+		commands.projection ||= inst.flags & render.FLAG_PROJECT != 0
+	}
+
+	return
+}
+
+@(test)
+css_effects_use_composed_page_pixels :: proc(t: ^testing.T) {
+	job := Effects_Fixture {path = fmt.temp("{}/effects.html", e2e.temp_folder(t))}
+	fixture.run(proc(data: rawptr) {
+			job      := (^Effects_Fixture)(data)
+			job.error = os.write_entire_file(job.path, transmute([]byte) EFFECTS_PAGE)
+		}, &job)
+	if job.error != .None {
+		e2e.stop_test(t, fmt.temp("cannot write the local CSS effects page: {}", job.error), #caller_location)
+	}
+	// Leave room for the browser controls and the blurred edge at unit scale.
+	VIEWPORT :: [2]int {640, 360}
+	s := e2e.start(t, {
+			pixels = true, dpi = e2e.DPI_ONE, size = VIEWPORT,
+			prefs = {"paint.effects.cache.enabled=false", "rendering.partial_redraw=false"},
+		})
+	e2e.navigate(s, e2e.file_url(job.path))
+
+	MIDLINE :: 80 // Bisects the three boxes and avoids their top and bottom edges.
+	MASK_OPAQUE, MASK_CLEAR :: 49, 99 // Centres of the mask's two halves.
+	CARD_NEAR, CARD_MIDDLE, CARD_FAR :: 187, 230, 262 // The near and far probes distinguish perspective from rotation alone.
+	BLUR_OUTSIDE, BLUR_INSIDE, BLUR_CORE :: 336, 344, 380 // Four pixels either side of the left edge, then the centre.
+	ALMOST_BLACK, ALMOST_WHITE :: 15, 240 // Leave room for backend colour rounding.
+	expect_colour :: proc(t: ^testing.T, image: e2e.Image, x: int, colour: [3]u8, label: string) {
+		pixel := e2e.pixel(image, x, MIDLINE)
+
+		for channel, index in colour {
+			testing.expectf(t, abs(int(pixel[index]) - int(channel)) <= ALMOST_BLACK,
+				"{}: channel {} at x={} is {}, expected {}", label, index, x, pixel[index], channel)
+		}
+	}
+	WHITE :: [3]u8 {255, 255, 255}
+	RED :: [3]u8 {255, 0, 0}
+	BLUE :: [3]u8 {0, 0, 255}
+	BLACK :: [3]u8 {0, 0, 0}
+
+	image    := e2e.capture(s, {target = .Page})
+	commands := effect_commands(s)
+	testing.expect(t, commands.mask, "Trame applies mask coverage to a layer")
+	testing.expect(t, commands.projection, "Trame composites a projected layer")
+	testing.expect(t, commands.blur, "Trame blurs an offscreen layer")
+	expect_colour(t, image, MASK_OPAQUE, RED, "opaque mask half")
+	expect_colour(t, image, MASK_CLEAR, WHITE, "transparent mask half")
+	expect_colour(t, image, CARD_NEAR, BLUE, "perspective extends the near side")
+	expect_colour(t, image, CARD_MIDDLE, BLUE, "projected card centre")
+	expect_colour(t, image, CARD_FAR, WHITE, "perspective shortens the far side")
+	expect_colour(t, image, BLUR_CORE, BLACK, "blur leaves the centre dark")
+	outside := e2e.pixel(image, BLUR_OUTSIDE, MIDLINE)
+	inside  := e2e.pixel(image, BLUR_INSIDE, MIDLINE)
+
+	for channel in 0..<len(BLACK) {
+		testing.expectf(t, ALMOST_BLACK < inside[channel] && inside[channel] < outside[channel] && outside[channel] < ALMOST_WHITE,
+			"blur softens channel {} on both sides of the edge: inside {}, outside {}", channel, inside[channel], outside[channel])
+	}
+
+	e2e.eval(s, `document.body.classList.add("control")`)
+	control := e2e.capture(s, {target = .Page})
+	commands = effect_commands(s)
+	testing.expect(t, !commands.mask && !commands.blur, "the control submits neither mask nor blur passes")
+	expect_colour(t, control, MASK_CLEAR, RED, "without a mask the far half shows")
+	expect_colour(t, control, CARD_NEAR, WHITE, "rotation alone does not extend the near side")
+	expect_colour(t, control, CARD_MIDDLE, BLUE, "rotated control card centre")
+	expect_colour(t, control, CARD_FAR, BLUE, "rotation alone does not shorten the far side")
+	expect_colour(t, control, BLUR_OUTSIDE, WHITE, "without blur the outside stays white")
+	expect_colour(t, control, BLUR_INSIDE, BLACK, "without blur the inside stays black")
+}

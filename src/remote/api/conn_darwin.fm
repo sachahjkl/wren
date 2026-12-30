@@ -21,20 +21,20 @@ Conn :: struct {
 }
 
 connect :: proc(connection: ^Conn, name: string, wait_ms: int) -> bool {
-	return connect_in(connection, remote.darwin_runtime_dir(), name, wait_ms)
+	return connect_in(connection, remote.runtime_directory(), name, wait_ms)
 }
 
 @(private)
 connect_in :: proc(connection: ^Conn, directory, name: string, wait_ms: int) -> bool {
 	if connection.open do return false
-	address  := darwin.unix_socket_address(remote.darwin_socket_path(directory, name)) or { return false }
+	address  := darwin.unix_socket_address(remote.socket_path_for_name(directory, name)) or { return false }
 	deadline := deadline_after(wait_ms)
 
 	for {
-		if remote.darwin_socket_directory_safe(directory) {
-			descriptor := remote.darwin_open_socket()
+		if remote.socket_directory_safe(directory) {
+			descriptor := remote.open_socket()
 			if descriptor < 0 do return false
-			if connect_socket(descriptor, &address, deadline) && remote.darwin_socket_is_owner(descriptor) {
+			if connect_socket(descriptor, &address, deadline) && remote.socket_is_owner(descriptor) {
 				connection.sock, connection.open = descriptor, true
 				return true
 			}
@@ -119,4 +119,4 @@ read_line :: proc(connection: ^Conn, deadline: time.Monotonic_Instant) -> (strin
 	}
 }
 
-channel_forget :: proc(name: string) { remote.darwin_forget_socket(remote.darwin_runtime_dir(), name) }
+channel_forget :: proc(name: string) { remote.forget_socket(remote.runtime_directory(), name) }

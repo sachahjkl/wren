@@ -1,0 +1,741 @@
+#module browser
+
+build_target :: #import "base:target"
+#import "std:memory"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "trame:platform"
+#import "trame:prefs_page"
+#import "trame:ui"
+interface_base :: #import "trame:base"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:forms"
+#import "wb:host"
+#import "wb:images"
+#import "wb:page"
+
+// Match Trame's per-window admission bound. Count all jobs, including those waiting for disposal.
+@(private) CLIPBOARD_PENDING_LIMIT :: 32
+// Allow the native worker's five-second deadline to report before rejecting at the browser boundary.
+@(private = "file") CLIPBOARD_REPLY_LIMIT :: 6 * time.Second
+// Retry disposal and notice a closed origin even if no more clipboard events reach the browser.
+@(private = "file") CLIPBOARD_RECHECK_MS :: 100
+// One MiB accommodates long addresses and field selections while bounding the bytes copied in the gesture.
+@(private = "file") CLIPBOARD_BORROWED_LIMIT :: 1024 * 1024
+
+Clipboard_Operation :: enum u8 { None, Paste, Cut, Copy_Field, Copy_Text, Copy_Address, Copy_Selection, Copy_Image, Web_Read, Web_Write, Vault_Copy, Vault_Clear }
+
+@(private = "file")
+clipboard_is_read :: proc(operation: Clipboard_Operation) -> bool {
+	return operation == .Paste || operation == .Web_Read
+}
+
+Clipboard_Target :: struct {
+	operation: Clipboard_Operation,
+	tab, document, promise: u64,
+	field, focus: base.Handle,
+	edit_serial, cut_mutations: u64,
+	focus_revision:     u64,
+	navigation_started: i64,
+	keyboard:      Keyboard_Owner,
+	focused_frame: u64,
+}
+
+Clipboard_Window :: struct {
+	awaiting:       int,
+	focus_revision: u64,
+	editor_ack:     platform.Event,
+	editor_read:    ^Clipboard_Work,
+}
+
+clipboard_poll_allowed :: proc(app: ^App, w: ^Browser_Window) -> bool {
+	return w.clipboard.awaiting == 0 && !clipboard_order_native_write(app, w.win)
+}
+
+Clipboard_Batch :: struct {
+	owner: ^App,
+	jobs:  [CLIPBOARD_PENDING_LIMIT]^Clipboard_Work,
+	count: int,
+}
+
+@(private = "file")
+Clipboard_Phase :: enum u8 { Free, Building, Preparing, Ready, Awaiting, Reading, Collected, Editor_Reply, Disposal, Disposing }
+
+Clipboard_Workers :: struct {
+	jobs:      [CLIPBOARD_PENDING_LIMIT]Clipboard_Work,
+	preparing: int,
+	resume:    host.Continuation,
+	timer:     base.Handle,
+	stopping, advancing, resume_pending: bool,
+}
+
+@(private)
+Clipboard_Request :: struct {
+	// Loop-owned, including while the pool owns payload.
+	app:       ^App,
+	phase:     Clipboard_Phase,
+	target:    Clipboard_Target,
+	window:    int,
+	id, order: u64,
+	deadline:  i64,
+	cancelled, ok:    bool,
+	selection:        page.Selection_Capture,
+	selection_serial: u64,
+	image_view:       page.Image_View,
+	editor_ticket:    u64,
+	continuation:     host.Continuation,
+
+	// The worker borrows only these fields. The loop can read them again after the completion.
+	payload: Clipboard_Payload,
+}
+
+#if build_target.OS != .Darwin && build_target.OS != .Windows {
+	@(private) Clipboard_Work :: Clipboard_Request
+}
+
+@(private)
+Clipboard_Payload :: struct {
+	arena: base.Arena,
+	has_arena, text_present, refused, wipe_text: bool,
+	text, html, address: string,
+	text_allocator:      Allocator,
+	pixels:   page.Frame_Pixels,
+	prepared: ^platform.Clipboard_Write,
+	reply:    platform.Clipboard_Reply,
+}
+
+@(private)
+clipboard_window_open :: proc(w: ^Browser_Window) -> bool {
+	return w != nil && w.win != nil && !w.closing && !platform.is_closed(w.win)
+}
+
+clipboard_reserve :: proc(app: ^App, w: ^Browser_Window, target: Clipboard_Target, needs_worker: bool = true) -> ^Clipboard_Work {
+	workers := &app.clipboard_workers
+	if app.shutting_down || workers.stopping || !clipboard_window_open(w) do return nil
+	if needs_worker && app.blocking.threads.count == 0 do return nil
+
+	for &job in workers.jobs {
+		if job.phase != .Free do continue
+		job.order = clipboard_order_reserve(app, w.win)
+		if job.order == 0 do return nil
+		job.phase, job.app, job.target, job.window = .Building, app, target, w.id
+		clipboard_watch_job(app, &job)
+		return &job
+	}
+
+	return nil
+}
+
+@(private = "file")
+clipboard_watch_job :: proc(app: ^App, job: ^Clipboard_Work) {
+	job.deadline = host.now_ns(&app.loop) + i64(CLIPBOARD_REPLY_LIMIT)
+	clipboard_watch(app)
+}
+
+@(private)
+clipboard_watch :: proc(app: ^App) {
+	timer := &app.clipboard_workers.timer
+	if timer^ != base.NIL_HANDLE do return
+	timer^ = host.set_timer(&app.loop, CLIPBOARD_RECHECK_MS, CLIPBOARD_RECHECK_MS, clipboard_recheck, app)
+}
+
+@(private)
+clipboard_await :: proc(w: ^Browser_Window, job: ^Clipboard_Work, id: u64) {
+	job.phase, job.id     = .Awaiting, id
+	w.clipboard.awaiting += 1
+	window_invalidate(w, .Input)
+}
+
+@(private = "file")
+clipboard_unlink :: proc(w: ^Browser_Window, job: ^Clipboard_Work) {
+	if w != nil { w.clipboard.awaiting -= 1 }
+	job.id = 0
+}
+
+@(private)
+clipboard_snapshot_allocator :: proc(payload: ^Clipboard_Payload) -> Allocator {
+	payload.has_arena = base.arena_init_growing(&payload.arena)
+	return base.arena_allocator(&payload.arena)
+}
+
+clipboard_write_start :: proc(app: ^App, w: ^Browser_Window, target: Clipboard_Target,
+	text: string = "", html: string = "", address: string = "", pixels: page.Frame_Pixels = {}) -> bool {
+	job := clipboard_reserve(app, w, target)
+	if job == nil do return false
+	return clipboard_write_borrowed(app, job, text, html, address, pixels)
+}
+
+clipboard_copy_address :: proc(app: ^App, window: ^Browser_Window, address: string) {
+	if address == "" || len(address) > CLIPBOARD_BORROWED_LIMIT do return
+	_ = clipboard_write_start(app, window, {operation = .Copy_Address}, text = address)
+}
+
+@(private)
+clipboard_write_borrowed :: proc(app: ^App, job: ^Clipboard_Work,
+	text: string, html: string = "", address: string = "", pixels: page.Frame_Pixels = {}) -> bool {
+	if len(text) > CLIPBOARD_BORROWED_LIMIT || len(html) > CLIPBOARD_BORROWED_LIMIT || len(address) > CLIPBOARD_BORROWED_LIMIT {
+		clipboard_retire(app, job)
+		return false
+	}
+	payload := &job.payload
+	if text != "" || html != "" || address != "" {
+		allocator := clipboard_snapshot_allocator(payload)
+		copied    := false
+		defer if !copied { clipboard_retire(app, job) }
+		payload.text    = strings.clone(text, allocator) or { return false }
+		payload.html    = strings.clone(html, allocator) or { return false }
+		payload.address = strings.clone(address, allocator) or { return false }
+		copied = true
+	}
+	payload.text_present = job.target.operation != .Copy_Image
+	payload.pixels       = pixels
+	images.image_retain(pixels.owner)
+	return clipboard_queue_prepare(app, job)
+}
+
+@(private)
+clipboard_refused :: proc(data: rawptr) { (^Clipboard_Work)(data).payload.refused = true }
+
+@(private)
+clipboard_enqueue :: proc(_: ^App, job: ^Clipboard_Work, phase: Clipboard_Phase) {
+	job.phase = phase
+}
+
+@(private)
+clipboard_queue_prepare :: proc(app: ^App, job: ^Clipboard_Work) -> bool {
+	clipboard_enqueue(app, job, .Preparing)
+	host.run_blocking(&app.blocking, clipboard_prepare, clipboard_prepared, job, clipboard_refused)
+	if job.payload.refused {
+		clipboard_retire(app, job)
+		return false
+	}
+	app.clipboard_workers.preparing += 1
+	return true
+}
+
+@(private)
+clipboard_input_free :: proc(payload: ^Clipboard_Payload) {
+	if payload.wipe_text && payload.text != "" { memory.zero_explicit(raw_data(payload.text), len(payload.text)) }
+	if payload.text_allocator.procedure != nil { memory.free(payload.text, payload.text_allocator); payload.text_allocator = {} }
+	if payload.has_arena { base.arena_destroy(&payload.arena); payload.has_arena = false }
+	images.image_destroy(payload.pixels.owner)
+	payload.text, payload.html, payload.address, payload.pixels = "", "", "", {}
+}
+
+clipboard_prepare :: proc(data: rawptr) {
+	payload := &(^Clipboard_Work)(data).payload
+	defer clipboard_input_free(payload)
+	payload.prepared = clipboard_prepare_write(payload)
+}
+
+clipboard_prepared :: proc(data: rawptr) {
+	job := (^Clipboard_Work)(data)
+	app := job.app
+	app.clipboard_workers.preparing -= 1
+	if job.cancelled || app.clipboard_workers.stopping {
+		clipboard_retire(app, job)
+	} else {
+		job.phase = .Ready
+	}
+	clipboard_advance(app)
+}
+
+@(private = "file")
+clipboard_dispose :: proc(data: rawptr) {
+	assert(!interface_base.on_interface_thread())
+	job := (^Clipboard_Work)(data)
+	#if build_target.OS == .Windows { clipboard_read_release(job.native_read); job.native_read = nil }
+	payload := &job.payload
+	clipboard_input_free(payload)
+	if payload.wipe_text && payload.prepared != nil && payload.prepared.content.text != "" {
+		text := payload.prepared.content.text
+		memory.zero_explicit(raw_data(text), len(text))
+	}
+	platform.clipboard_write_destroy(payload.prepared)
+	payload.prepared = nil
+	platform.clipboard_reply_free(&payload.reply)
+}
+
+@(private = "file")
+clipboard_disposed :: proc(data: rawptr) {
+	job := (^Clipboard_Work)(data)
+	job^ = {}
+}
+
+@(private = "file")
+clipboard_retry_disposal :: proc(app: ^App, job: ^Clipboard_Work) {
+	if app.clipboard_workers.stopping || app.blocking.threads.count == 0 do return
+	job.phase, job.payload.refused = .Disposing, false
+	host.run_blocking(&app.blocking, clipboard_dispose, clipboard_disposed, job, clipboard_refused)
+	if job.payload.refused { job.phase = .Disposal }
+}
+
+@(private)
+clipboard_retire :: proc(app: ^App, job: ^Clipboard_Work) {
+	clipboard_release_turn(app, job)
+	payload  := &job.payload
+	has_read := false
+	#if build_target.OS == .Windows { has_read = job.native_read != nil }
+	if !has_read && !payload.has_arena && payload.text_allocator.procedure == nil &&
+	payload.pixels.owner == nil && payload.prepared == nil && !payload.reply.ok {
+		job^ = {}
+		return
+	}
+	job.phase = .Disposal
+	if app.clipboard_workers.stopping do return
+	clipboard_watch(app)
+	clipboard_retry_disposal(app, job)
+}
+
+@(private = "file")
+clipboard_release_turn :: proc(app: ^App, job: ^Clipboard_Work) {
+	clipboard_order_release(app, job.order)
+	job.order = 0
+}
+
+clipboard_workers_shutdown :: proc(app: ^App) {
+	workers         := &app.clipboard_workers
+	workers.stopping = true
+	#if build_target.OS == .Darwin { vault_clip_cancel_clear(app) }
+	if workers.timer != base.NIL_HANDLE {
+		_ = host.clear_timer(&app.loop, workers.timer)
+		workers.timer = base.NIL_HANDLE
+	}
+	drain, dispose := false, false
+
+	for &job in workers.jobs {
+		if job.phase == .Awaiting || job.phase == .Reading { clipboard_unlink(window_by_id(app, job.window), &job) }
+		drain   ||= job.phase == .Preparing || job.phase == .Disposing
+		dispose ||= job.phase != .Free
+	}
+
+	if drain { browser_shutdown_settle(app, "clipboard workers") }
+	if dispose {
+		browser_shutdown_work("clipboard disposal", proc(data: rawptr) {
+				workers := (^Clipboard_Workers)(data)
+
+				for &job in workers.jobs {
+					if job.phase != .Free { clipboard_dispose(&job); job = {} }
+				}
+			}, workers, app.cfg.shutdown_force_ms)
+	}
+	app.clipboard_order.entries = {}
+}
+
+@(private = "file")
+clipboard_origin :: proc(target: Clipboard_Target) -> ^page.Page {
+	document := page.page_by_id(target.document)
+	if document == nil || document.close_pending do return nil
+	if target.promise != 0 {
+		promise := page.promise_get(document, target.promise)
+		if promise == nil || promise.state != .Pending do return nil
+	}
+	return document
+}
+
+// Only the origin can receive text or a successful write. A detached document can still receive a rejection.
+@(private)
+clipboard_document :: proc(app: ^App, w: ^Browser_Window, target: Clipboard_Target) -> ^page.Page {
+	document := clipboard_origin(target)
+	if document == nil || !clipboard_window_open(w) || page.page_frozen(document) do return nil
+	if target.tab != 0 {
+		tab := tab_find(app, target.tab)
+		if tab == nil || tab.page != page.page_top(document) do return nil
+		if clipboard_is_read(target.operation) && (nav_pending(tab) || tab.nav_state.started != target.navigation_started) do return nil
+		if target.field != base.NIL_HANDLE || target.operation == .Copy_Selection {
+			if tab != window_current_tab(app, w) || nav_pending(tab) do return nil
+			if (target.operation == .Cut || target.operation == .Copy_Selection) && tab.nav_state.started != target.navigation_started do return nil
+		} else {
+			owner, _ := window_of_tab(app, tab)
+			if owner != w do return nil
+		}
+	}
+	if target.field != base.NIL_HANDLE {
+		if window_front(app) != w || !w.win.focused || document.formctl == nil || document.doc.mutations != target.cut_mutations do return nil
+		if target.operation == .Cut {
+			// A native Windows query calls Win32. The pass already sampled it for secondary windows.
+			minimized := w.minimized || ((build_target.OS != .Windows || platform.is_offscreen(w.win)) && platform.is_minimized(w.win))
+			if minimized || w.clipboard.focus_revision != target.focus_revision do return nil
+		}
+		form     := page.page_forms(document)
+		keyboard := w.own.keyboard
+		if keyboard.frame != nil && keyboard.frame != document do return nil
+		frame := keyboard.frame != nil ?target.document: 0
+		if form.focus != target.focus || form.serial != target.edit_serial || keyboard.owner != target.keyboard ||
+		frame != target.focused_frame ||
+		!forms.is_text_field(form, target.field) || (target.operation != .Copy_Field && !forms.is_mutable(form, target.field)) ||
+		!forms.is_connected(form, target.field) do return nil
+	}
+	return document
+}
+
+@(private)
+clipboard_deliver :: proc(app: ^App, w: ^Browser_Window, target: Clipboard_Target, ok: bool, text: string = "") {
+	document := clipboard_document(app, w, target)
+	switch target.operation {
+	case .None, .Copy_Field, .Copy_Text, .Copy_Address, .Vault_Copy, .Vault_Clear:
+	case .Web_Read, .Web_Write:
+		origin := document != nil ?document: clipboard_origin(target)
+		page.clipboard_complete(origin, target.promise, target.operation == .Web_Write, ok && document != nil, text)
+	case .Copy_Selection, .Copy_Image:
+		tab := window_current_tab(app, active_window(app))
+		if !ok && document != nil && active_window(app) == w && tab != nil && tab.page == page.page_top(document) {
+			announce(app, .Warn, target.operation == .Copy_Image ?"The image could not be copied": "The selection could not be copied")
+		}
+	case .Paste, .Cut:
+		if !ok || document == nil || active_window(app) != w do return
+		window := w.id
+		field  := target.field
+		if target.operation == .Paste {
+			if !page.dispatch_event(document, field, dom.Event { type = "paste", bubbles = true, cancelable = true, data = text }) ||
+			text == "" || clipboard_document(app, window_by_id(app, window), target) != document do return
+			if !forms.paste_prepare(page.page_forms(document), field, text) ||
+			clipboard_document(app, window_by_id(app, window), target) != document do return
+			forms.paste_commit(page.page_forms(document), field, text)
+		} else {
+			forms.cut_commit(page.page_forms(document), field)
+		}
+		if owner := window_by_id(app, window); active_window(app) == owner && clipboard_window_open(owner) {
+			caret_reset(forms_view(app))
+			window_invalidate(owner, .Input)
+		}
+	}
+}
+
+@(private = "file")
+clipboard_submit :: proc(app: ^App, window: ^Browser_Window, job: ^Clipboard_Work) -> u64 {
+	if !clipboard_window_open(window) || host.now_ns(&app.loop) >= job.deadline do return 0
+	if job.target.operation == .Copy_Address do return clipboard_submit_prepared(window, &job.payload)
+	#if build_target.OS == .Darwin {
+		if job.target.operation == .Vault_Clear do return vault_clip_submit_clear(app, window, job)
+		if job.target.operation == .Vault_Copy {
+			if !vault_clip_copy_ready(app, job) do return 0
+			return clipboard_submit_prepared(window, &job.payload)
+		}
+	}
+	document := clipboard_document(app, window, job.target)
+	if document == nil do return 0
+	#if build_target.OS != .Windows {
+		if clipboard_is_read(job.target.operation) do return platform.clipboard_request(window.win, .Text)
+	}
+	if job.target.operation == .Copy_Selection && !page.selection_capture_current(document, &job.selection) do return 0
+	return clipboard_submit_prepared(window, &job.payload)
+}
+
+@(private = "file")
+clipboard_submit_prepared :: proc(window: ^Browser_Window, payload: ^Clipboard_Payload) -> u64 {
+	if payload.prepared == nil do return 0
+	id := platform.clipboard_write_submit(window.win, payload.prepared)
+	if id != 0 { payload.prepared = nil }
+	return id
+}
+
+// A write holds the queue through its acknowledgement. Older reads must sample before a later write can publish.
+@(private)
+clipboard_advance :: proc(app: ^App, incoming_read: ^Clipboard_Work = nil) {
+	workers := &app.clipboard_workers
+	if app.shutting_down || workers.stopping || workers.advancing || ui.building() do return
+	workers.advancing = true
+	defer workers.advancing = false
+
+	for _ in 0..<CLIPBOARD_PENDING_LIMIT {
+		first: ^Clipboard_Work
+
+		for &job in workers.jobs {
+			if job.order == 0 do continue
+			if job.cancelled || job.phase != .Ready do continue
+			if first == nil || job.order < first.order { first = &job }
+		}
+
+		if first == nil do return
+		read := clipboard_is_read(first.target.operation)
+		w    := window_by_id(app, first.window)
+		if !clipboard_window_open(w) || !clipboard_order_owns(app, w.win, first.order) {
+			target := first.target
+			clipboard_retire(app, first)
+			if first == incoming_read do return
+			clipboard_deliver(app, w, target, false)
+			continue
+		}
+		if !clipboard_order_ready(app, first.order, read) do return
+		#if build_target.OS == .Windows {
+			if read && host.now_ns(&app.loop) < first.deadline &&
+			clipboard_document(app, w, first.target) != nil && clipboard_read_worker_start(app, w, first) {
+				clipboard_order_reading(app, first.order)
+				w.clipboard.awaiting += 1
+				if first == incoming_read do return
+				continue
+			}
+		}
+		if id := clipboard_submit(app, w, first); id != 0 {
+			clipboard_await(w, first, id)
+			if read { clipboard_order_reading(app, first.order) }
+			if !read || first == incoming_read do return
+			continue
+		}
+		target := first.target
+		clipboard_retire(app, first)
+		// The caller handles a refusal while the original guest call is on the stack.
+		if first == incoming_read do return
+		clipboard_deliver(app, w, target, false)
+	}
+}
+
+clipboard_recheck :: proc(data: rawptr) {
+	app     := (^App)(data)
+	workers := &app.clipboard_workers
+	if workers.stopping do return
+	now := host.now_ns(&app.loop)
+
+	for &job in workers.jobs {
+		switch job.phase {
+		case .Free, .Collected, .Editor_Reply, .Disposing:
+		case .Disposal:
+			clipboard_retry_disposal(app, &job)
+		case .Building, .Preparing, .Ready, .Awaiting, .Reading:
+			w    := window_by_id(app, job.window)
+			open := clipboard_window_open(w)
+			read := clipboard_is_read(job.target.operation)
+			if open && now < job.deadline do continue
+			target       := job.target
+			settle       := !job.cancelled
+			job.cancelled = true
+			window_gone  := w == nil || w.win == nil || platform.is_closed(w.win)
+			if job.phase == .Awaiting && (window_gone || read) {
+				clipboard_unlink(w, &job)
+				clipboard_retire(app, &job)
+			} else if job.phase == .Ready || job.phase == .Reading || job.phase == .Building {
+				if job.phase == .Reading { clipboard_unlink(w, &job) }
+				clipboard_retire(app, &job)
+			} else if job.phase == .Preparing {
+				clipboard_release_turn(app, &job)
+			}
+			if settle && target.promise != 0 { clipboard_deliver(app, w, target, false) }
+		}
+	}
+
+	#if build_target.OS == .Darwin { vault_clip_queue_clear(app, now) }
+	clipboard_advance(app)
+
+	for &job in workers.jobs { if job.phase != .Free do return }
+
+	#if build_target.OS == .Darwin {
+		if vault_clip_clear_pending(app) do return
+	}
+
+	_ = host.clear_timer(&app.loop, workers.timer)
+	workers.timer = base.NIL_HANDLE
+}
+
+clipboard_poll :: proc(_: ^App, window: ^Browser_Window) -> []platform.Event {
+	return platform.poll_events(window.win, false)
+}
+
+// The shell can poll again before routing page input. Move just the browser's replies out of this batch.
+clipboard_collect :: proc(app: ^App, w: ^Browser_Window, events: []platform.Event, batch: ^Clipboard_Batch) {
+	if app.shutting_down || app.clipboard_workers.stopping do return
+	clipboard_order_acknowledge(app, w.win, events)
+	#if build_target.OS == .Windows {
+		for &job in app.clipboard_workers.jobs {
+			if job.phase != .Reading || job.window != w.id || !clipboard_read_take(&job) do continue
+			clipboard_unlink(w, &job)
+			job.phase, job.ok = .Collected, job.payload.reply.ok
+			batch.owner       = app
+			batch.jobs[batch.count] = &job
+			batch.count += 1
+		}
+	}
+	if w.clipboard.awaiting == 0 do return
+
+	for &event in events {
+		if event.kind != .Clipboard_Data do continue
+		reply := event.clipboard
+		if reply.id == 0 || reply.event_owner != w.win do continue
+
+		for &job in app.clipboard_workers.jobs {
+			if job.phase != .Awaiting || job.window != w.id || job.id != reply.id do continue
+			write := !clipboard_is_read(job.target.operation)
+			if reply.write != write || (!write && reply.format != .Text) do continue
+			clipboard_unlink(w, &job)
+			open := clipboard_window_open(w)
+			job.phase, job.ok = .Collected, open && reply.ok
+			if !write && job.ok && host.now_ns(&app.loop) < job.deadline {
+				owned, ok := platform.clipboard_reply_take(w.win, reply)
+				job.payload.reply, job.ok = owned, ok
+			} else if !write {
+				job.ok = false
+			}
+			#if build_target.OS == .Darwin {
+				vault_clip_collect(app, w, &job, reply)
+			}
+			event       = {}
+			batch.owner = app
+			batch.jobs[batch.count] = &job
+			batch.count += 1
+			break
+		}
+	}
+}
+
+clipboard_batch_free :: proc(batch: ^Clipboard_Batch) {
+	app := batch.owner
+
+	for job in batch.jobs[:batch.count] {
+		if job.phase != .Collected do continue
+		target, undelivered := job.target, !job.cancelled
+		clipboard_retire(app, job)
+		if !app.shutting_down && !app.clipboard_workers.stopping && undelivered && target.promise != 0 {
+			page.clipboard_complete(clipboard_origin(target), target.promise, target.operation == .Web_Write, false)
+		}
+	}
+
+	batch.count, batch.owner = 0, nil
+	if app != nil { clipboard_advance(app) }
+}
+
+clipboard_deliver_batch :: proc(app: ^App, _: ^Browser_Window, batch: ^Clipboard_Batch) {
+	if batch.owner != app || app.shutting_down || app.clipboard_workers.stopping do return
+
+	for job in batch.jobs[:batch.count] {
+		if job.cancelled do continue
+		job.cancelled = true
+		window       := window_by_id(app, job.window)
+		job.ok      &&= host.now_ns(&app.loop) < job.deadline
+		if job.target.operation == .Copy_Address {
+			if job.ok && clipboard_window_open(window) && clipboard_order_owns(app, window.win, job.order) {
+				announcer := &app.announcer
+				announcer.mode, announcer.window, announcer.state = prefs_page.announce_mode(&app.prefs), window.win, window.ui
+				ui.announce(announcer, .Info, "Address copied")
+			}
+			continue
+		}
+		#if build_target.OS == .Darwin {
+			if job.target.operation == .Vault_Copy {
+				vault_clip_deliver(app, window, job)
+				continue
+			}
+		}
+		clipboard_deliver(app, window, job.target, job.ok, job.payload.reply.text)
+	}
+}
+
+clipboard_events :: proc(app: ^App, w: ^Browser_Window, events: []platform.Event) {
+	// A minimized browser does not build. Save the small write acknowledgement for its next build.
+	if ack := clipboard_order_acknowledge(app, w.win, events); ack.kind == .Clipboard_Data && clipboard_window_open(w) {
+		w.clipboard.editor_ack = ack
+	}
+	batch: Clipboard_Batch
+	defer clipboard_batch_free(&batch)
+	clipboard_collect(app, w, events, &batch)
+	clipboard_editor_hold_read(app, w, events)
+	clipboard_deliver_batch(app, w, &batch)
+}
+
+// There is one pending toolkit paste per State. A minimized window can poll while that State skips its build.
+// Keep the newest unclaimed text reply for the current editor ticket without cloning its contents.
+@(private = "file")
+clipboard_editor_hold_read :: proc(app: ^App, w: ^Browser_Window, events: []platform.Event) {
+	ticket := clipboard_order_editor_read_ticket(app, w.win)
+	if ticket == 0 || !clipboard_window_open(w) || app.shutting_down || app.clipboard_workers.stopping do return
+	candidate: platform.Clipboard_Reply
+
+	for event in events {
+		if event.kind != .Clipboard_Data || event.clipboard.event_owner != w.win || event.clipboard.write ||
+		event.clipboard.format != .Text || event.clipboard.id <= candidate.id do continue
+		candidate = event.clipboard
+	}
+
+	if candidate.id == 0 do return
+	if old := w.clipboard.editor_read; old != nil && old.editor_ticket == ticket && old.payload.reply.id >= candidate.id do return
+
+	for &job in app.clipboard_workers.jobs {
+		if job.phase != .Free do continue
+		if candidate.ok {
+			owned, ok := platform.clipboard_reply_take(w.win, candidate)
+			if !ok do return
+			candidate = owned
+		}
+		clipboard_editor_discard_read(app, w)
+		job.phase, job.app, job.editor_ticket      = .Editor_Reply, app, ticket
+		job.payload.reply, w.clipboard.editor_read = candidate, &job
+		return
+	}
+}
+
+clipboard_editor_discard_read :: proc(app: ^App, w: ^Browser_Window) {
+	job := w.clipboard.editor_read
+	w.clipboard.editor_read = nil
+	if job != nil { clipboard_retire(app, job) }
+}
+
+clipboard_editor_tick :: proc(app: ^App, w: ^Browser_Window, wait: int) -> int {
+	next := clipboard_order_tick(w.ui, w.win, w.closing, wait)
+	if reply := w.clipboard.editor_read; reply != nil &&
+	(reply.editor_ticket != clipboard_order_editor_read_ticket(app, w.win) || !clipboard_window_open(w)) {
+		clipboard_editor_discard_read(app, w)
+	}
+	return next
+}
+
+clipboard_editor_events :: proc(w: ^Browser_Window, events: []platform.Event) -> ([]platform.Event, ^Clipboard_Work) {
+	ack  := w.clipboard.editor_ack
+	read := w.clipboard.editor_read
+	if ack.kind != .Clipboard_Data && read == nil do return events, nil
+	// A skipped build can leave one paste, one write acknowledgement and one focus transition.
+	prefix: [3]platform.Event
+	count := 0
+	if ack.kind == .Clipboard_Data {
+		// A cut cannot regain permission to delete when the window returns.
+		prefix[0], prefix[1] = {kind = .Activate}, ack
+		count = 2
+	}
+	if read != nil { prefix[count] = { kind = .Clipboard_Data, clipboard = read.payload.reply }; count += 1 }
+	with_held := memory.make_slice(platform.Event, len(events) + count, context.temp_allocator) or { return events, nil }
+	copy(with_held[:count], prefix[:count])
+	w.clipboard.editor_ack, w.clipboard.editor_read = {}, nil
+	copy(with_held[count:], events)
+	return with_held, read
+}
+
+clipboard_form_target :: proc(app: ^App, document: ^page.Page, field: base.Handle, operation: Clipboard_Operation) -> (target: Clipboard_Target, ok: bool) {
+	w   := active_window(app)
+	tab := window_current_tab(app, w)
+	if tab == nil || tab.page != page.page_top(document) || nav_pending(tab) || document.formctl == nil do return
+	form := page.page_forms(document)
+	if !forms.is_text_field(form, field) || (operation != .Copy_Field && !forms.is_mutable(form, field)) do return
+	id := page.page_id(document)
+	if id == 0 do return
+	keyboard := w.own.keyboard
+	if keyboard.frame != nil && keyboard.frame != document do return
+	return {.operation, tab = tab.id, document = id, .field, focus = form.focus,
+		edit_serial = form.serial, cut_mutations = document.doc.mutations,
+		focus_revision = w.clipboard.focus_revision, navigation_started = tab.nav_state.started,
+		keyboard = keyboard.owner, focused_frame = keyboard.frame != nil ?id: 0}, true
+}
+
+clipboard_form_cut :: proc(app: ^App, document: ^page.Page, field: base.Handle) {
+	target, found := clipboard_form_target(app, document, field, .Cut)
+	if !found do return
+	job := clipboard_reserve(app, active_window(app), target)
+	if job != nil { clipboard_form_write(job, document) }
+}
+
+clipboard_form_write :: proc(job: ^Clipboard_Work, document: ^page.Page) {
+	app, field := job.app, job.target.field
+	cut        := job.target.operation == .Cut
+	job.phase   = .Preparing
+	if !page.dispatch_event(document, field, dom.Event { type = cut ?"cut": "copy", bubbles = true, cancelable = true }) ||
+	job.cancelled || clipboard_document(app, window_by_id(app, job.window), job.target) != document {
+		clipboard_retire(app, job)
+		return
+	}
+	form := page.page_forms(document)
+	if cut && (!forms.cut_prepare(form, field) || clipboard_document(app, window_by_id(app, job.window), job.target) != document) {
+		clipboard_retire(app, job)
+		return
+	}
+	text := forms.copy_text(form, field)
+	if text == "" { clipboard_retire(app, job); return }
+	_ = clipboard_write_borrowed(app, job, text)
+}

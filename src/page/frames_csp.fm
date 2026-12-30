@@ -111,5 +111,6 @@ csp_sandbox_apply :: proc(p: ^Page) {
 	if .Same_Origin not_in f.sandbox.allow {
 		env_set_origin(&p.env, url.new_opaque_origin())
 		p.origin_owner = 0
+		sw_document_connect(p)
 	}
 }

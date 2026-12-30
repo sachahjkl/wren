@@ -1,0 +1,94 @@
+#module page
+
+#import "wb:base"
+#import "wb:dom"
+lay :: #import "wb:layout"
+
+Selection_Capture_Status :: lay.Range_Capture_Status
+
+// The caller resolves the page by identity each turn. The capture owns its data
+// through the request allocator and never retains a pointer into the page.
+Selection_Capture :: struct {
+	range:        lay.Range_Capture,
+	document_tag: u32,
+	selection_serial, mutations, style_serial, url_serial:     u64,
+	has_styles, with_source_url, source_pending, copy_pending: bool,
+	source_offset: int,
+}
+
+// A worker can supply the first block before start. Use the same request allocator in both calls.
+selection_capture_prepare :: proc(capture: ^Selection_Capture, allocator: Allocator) -> bool {
+	return lay.range_capture_prepare(&capture.range, allocator)
+}
+
+selection_capture_start :: proc(p: ^Page, capture: ^Selection_Capture, allocator: Allocator, with_source_url := false, dispatch_copy := false) -> Selection_Capture_Status {
+	if p == nil || p.closed || p.close_pending || p.doc == nil || !p.selection.has {
+		capture.range.status = .Refused
+		return .Refused
+	}
+	capture.document_tag     = p.doc.tag
+	capture.selection_serial = p.selection.serial
+	capture.mutations        = p.doc.mutations
+	capture.has_styles       = p.styled != nil
+	if capture.has_styles { capture.style_serial = p.styled.serial }
+	capture.with_source_url = with_source_url
+	capture.copy_pending    = dispatch_copy
+	capture.source_pending  = with_source_url && len(p.env.location.href) != 0
+	capture.source_offset   = 0
+	capture.url_serial      = p.document_url_serial
+	lay.range_capture_init(&capture.range, p.selection.anchor, p.selection.focus, allocator)
+	return selection_capture_resume(p, capture)
+}
+
+// The serialized copy can wait behind another write after the worker releases its arena.
+selection_capture_current :: proc(p: ^Page, capture: ^Selection_Capture) -> bool {
+	return p != nil && !p.closed && !p.close_pending && p.doc != nil && p.selection.has &&
+	capture.document_tag == p.doc.tag && capture.selection_serial == p.selection.serial &&
+	capture.mutations == p.doc.mutations && capture.has_styles == (p.styled != nil) &&
+	(p.styled == nil || capture.style_serial == p.styled.serial) &&
+	(!capture.with_source_url || capture.url_serial == p.document_url_serial)
+}
+
+selection_capture_resume :: proc(p: ^Page, capture: ^Selection_Capture) -> Selection_Capture_Status {
+	if capture.range.status != .Pending do return capture.range.status
+	if !selection_capture_current(p, capture) {
+		capture.range.status = .Refused
+		return .Refused
+	}
+	if capture.source_pending {
+		href := p.env.location.href
+		capture.source_offset  = lay.range_capture_source_step(&capture.range, href, capture.source_offset)
+		capture.source_pending = capture.source_offset < len(href)
+		return capture.range.status
+	}
+	if !capture.copy_pending do return lay.range_capture_step(&capture.range, p.doc, p.styled)
+	first  := base.NIL_HANDLE
+	status := lay.range_capture_step(&capture.range, p.doc, p.styled, &first)
+	if first == base.NIL_HANDLE do return status
+	capture.copy_pending = false
+	if node := dom.get(p.doc, first); node != nil && node.kind == .Text { first = node.parent }
+	// A listener can navigate. Only the next turn can resolve the page again.
+	if !dispatch_event(p, first, dom.Event { type = "copy", bubbles = true, cancelable = true }) {
+		capture.range.status = .Refused
+	}
+	return capture.range.status
+}
+
+selection_capture_needs_memory :: proc(capture: ^Selection_Capture) -> bool {
+	return lay.range_capture_needs_memory(&capture.range)
+}
+
+// Call on a worker with exclusive ownership, then return the request to the page thread.
+selection_capture_supply :: proc(capture: ^Selection_Capture) -> bool {
+	return lay.range_capture_supply(&capture.range)
+}
+
+// Call on a worker after .Ready. The original page and document need not exist.
+selection_capture_serialize :: proc(capture: ^Selection_Capture, allocator: Allocator) -> (text, html: string, ok: bool) {
+	return lay.range_capture_serialize(&capture.range, allocator)
+}
+
+// Call on a worker after .Ready. An omitted or empty source URL is a successful empty string.
+selection_capture_source_url :: proc(capture: ^Selection_Capture, allocator: Allocator) -> (string, bool) {
+	return lay.range_capture_source_url(&capture.range, allocator)
+}

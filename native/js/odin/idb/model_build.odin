@@ -152,13 +152,11 @@ prelude_build :: proc "contextless" (ctx: ^wj.Context, host: wj.JSValue) -> wj.J
 	M.h_indexKeys = hfn(ctx, host, "indexKeys")
 	M.h_canInject = hfn(ctx, host, "canInject")
 	M.h_inject = hfn(ctx, host, "inject")
-	M.h_execGet = hfn(ctx, host, "execGet")
+	M.h_execGetKey = hfn(ctx, host, "execGetKey")
 	M.h_execCount = hfn(ctx, host, "execCount")
-	M.h_execGetAll = hfn(ctx, host, "execGetAll")
 	M.h_execPut = hfn(ctx, host, "execPut")
 	M.h_execDelete = hfn(ctx, host, "execDelete")
 	M.h_execClear = hfn(ctx, host, "execClear")
-	M.h_execCursor = hfn(ctx, host, "execCursor")
 	M.h_getDirectory = hfn(ctx, host, "getDirectory")
 	M.h_setFailure = hfn(ctx, host, "setFailure")
 
@@ -167,7 +165,7 @@ prelude_build :: proc "contextless" (ctx: ^wj.Context, host: wj.JSValue) -> wj.J
 		&M.rangeState, &M.etState, &M.evState, &M.versions, &M.dbState, &M.txState, &M.reqState, &M.storeState,
 		&M.indexState, &M.cursorState, &M.listState, &M.recordState, &M.factoryState, &M.smState, &M.sbmState, &M.sbState,
 	}) { wm^ = weakmap_new(ctx) }
-	for m in ([?]^wj.JSValue{ &M.conns, &M.txs, &M.openReqs, &M.listReqs, &M.tasks }) { m^ = map_new(ctx) }
+	for m in ([?]^wj.JSValue{ &M.conns, &M.txs, &M.openReqs, &M.storageReqs, &M.tasks }) { m^ = map_new(ctx) }
 	M.activeSet = set_new(ctx)
 	M.vcDone = wj.JS_NewArray(ctx)
 

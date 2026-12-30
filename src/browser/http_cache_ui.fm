@@ -51,10 +51,22 @@ http_cache_stop :: proc(app: ^App) {
 	app.profile.cache = nil
 }
 
-http_cache_clear :: proc(app: ^App) {
-	if app.profile.cache == nil do return
-	httpcache.clear_all(app.profile.cache)
-	if t := current_tab(app); t != nil { set_status(t, "the HTTP cache was cleared") }
+http_cache_clear :: proc(app: ^App, tab: ^Tab = nil) {
+	target := tab if tab != nil else current_tab(app)
+	if !site_request_enqueue(app, target, "*", "", { .Cache }, false, kind = .Cache_Clear) && target != nil {
+		http_cache_clear_finished(app, target, false)
+	}
+}
+
+http_cache_clear_finished :: proc(app: ^App, tab: ^Tab, ok: bool) {
+	message := "the HTTP cache was cleared" if ok else "The HTTP cache could not be cleared."
+	if tab.page != nil && is_cache_address(tab.url) {
+		filter := ""
+		if question := strings.index_byte(tab.url, '?'); question >= 0 { filter = query_param(tab.url[question + 1:], "q") }
+		html := cache_page_html(app, filter, true) if ok else fmt.temp("<h1>{}</h1>", escape_html(message))
+		page.load_html(tab.page, transmute([]byte) html)
+	}
+	set_status(tab, message)
 	request_frames(app, 2)
 }
 
@@ -231,7 +243,6 @@ show_cache_page :: proc(app: ^App, t: ^Tab, target: string, acts: bool) {
 	filter  := query_param(query, "q")
 	cleared := false
 	if query_param(query, "clear") == "1" && acts {
-		http_cache_clear(app)
 		cleared = true
 		// the entry is about:cache again: going back here must not clear it once more
 		page.session_replace(&t.session, CACHE_URL)
@@ -243,8 +254,12 @@ show_cache_page :: proc(app: ^App, t: ^Tab, target: string, acts: bool) {
 	t.scroll_target = base.NIL_HANDLE
 	t.scroll        = 0
 	console_reset(t)
-	page.load_html(t.page, transmute([]byte) cache_page_html(app, filter, cleared))
-	if c := app.profile.cache; c != nil && !httpcache.is_ready(c) {
+	if cleared {
+		page.load_html(t.page, transmute([]byte) string("<h1>Clearing the HTTP cache…</h1>"))
+	} else {
+		page.load_html(t.page, transmute([]byte) cache_page_html(app, filter, false))
+	}
+	if c := app.profile.cache; !cleared && c != nil && !httpcache.is_ready(c) {
 		// at start-up the index is still being read: the page is made again once it is
 		httpcache.when_ready(c, proc(user: rawptr, ok: bool) {
 				id := u64(uintptr(user))
@@ -258,5 +273,6 @@ show_cache_page :: proc(app: ^App, t: ^Tab, target: string, acts: bool) {
 	}
 	memory.free(t.url, context.allocator); t.url = (strings.clone(shown, context.allocator) or_else "")
 	memory.free(t.title, context.allocator); t.title = (strings.clone("HTTP cache", context.allocator) or_else "")
-	set_status(t, cleared ?"the HTTP cache was cleared": CACHE_URL)
+	set_status(t, CACHE_URL)
+	if cleared { http_cache_clear(app, t) }
 }

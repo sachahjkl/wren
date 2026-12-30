@@ -3,6 +3,7 @@
 #import "std:memory"
 #import "std:os"
 #import "std:sync"
+time :: #import "std:temporal"
 #import "std:testing"
 #import "trame:instance"
 #import "trame:platform"
@@ -24,8 +25,30 @@ instance_test_hold :: proc(t: ^testing.T, options: instance.Instance_Options, fa
 			if outcome == .First && claim.fail_listener { owner.state = .Closing }
 			instance_hold(claim.start, outcome, owner)
 		}, &claim, name = "wren-instance-test-claim")
-	if !testing.expect(t, start.worker != nil) ||
-	!testing.expect(t, sync.sema_wait_with_timeout(&start.acquired, INSTANCE_TEST_WAIT)) ||
+	if !testing.expect(t, start.worker != nil) {
+		instance_release(start)
+		return nil
+	}
+
+	// Relay the production semaphore to the test loop without advancing instance startup.
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	Acquired :: struct { signal: ^sync.Sema, loop: ^host.Loop }
+	acquired := Acquired {&start.acquired, &loop}
+	relay := host.thread_start(proc(data: rawptr) {
+			acquired := (^Acquired)(data)
+			sync.sema_wait(acquired.signal)
+			host.post(acquired.loop, proc(_: rawptr) {}, nil)
+		}, &acquired, name = "wren-instance-test-acquired")
+	if !testing.expect(t, relay != nil) {
+		instance_release(start)
+		return nil
+	}
+	ready := host.loop_wait(&loop, int(INSTANCE_TEST_WAIT / time.Millisecond)) == 1
+	if !ready { sync.sema_post(&start.acquired) } // Release the relay before joining it on failure.
+	host.thread_join(relay)
+	if !testing.expect(t, ready, "the instance worker published its claim") ||
 	!testing.expect_value(t, start.result, instance.Outcome.First) {
 		instance_release(start)
 		return nil

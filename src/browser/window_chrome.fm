@@ -151,6 +151,8 @@ Window_Chrome :: struct {
 	icons:    collections.Map(int, Window_Icon),
 	menu_win: ^platform.Window, // the system menu the icon asked for, opened once that window's frame is over (window_chrome_after_frame)
 	menu_at:  [2]f32,
+
+	address_home: string, // Owned by the app so suggestions and submissions share one home path.
 }
 
 Window_Icon :: struct {
@@ -179,7 +181,7 @@ window_chrome_destroy :: proc(app: ^App) {
 	}
 
 	collections.destroy(&app.wchrome.icons)
-	app.wchrome = {}
+	app.wchrome = {address_home = app.wchrome.address_home}
 }
 
 // Before the frame's build: the title bar the preference asks for.

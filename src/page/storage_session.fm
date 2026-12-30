@@ -1,0 +1,66 @@
+#module page
+
+#import "std:collections"
+#import "std:memory"
+#import "std:strings"
+#import "wb:base"
+
+@(private)
+Storage_Session_Link :: struct {
+	area:   ^Storage_Area,
+	bucket: ^Storage_Session_Areas,
+	previous, next: ^Storage_Session_Link,
+}
+
+@(private)
+Storage_Session_Areas :: struct { key: string, first: ^Storage_Session_Link }
+
+@(private)
+storage_session_link :: proc(index: ^collections.Map(string, ^Storage_Session_Areas), key: string, link: ^Storage_Session_Link, area: ^Storage_Area) {
+	bucket := collections.map_get(index, key) or_else nil
+	if bucket == nil {
+		allocator := base.process_allocator()
+		if index.entries == nil { index^ = collections.map_make(string, ^Storage_Session_Areas, 0, allocator) }
+		bucket     = memory.new(Storage_Session_Areas, allocator) or { panic("Cannot allocate a session bucket.") }
+		bucket.key = strings.clone(key, allocator) or { panic("Cannot copy a session bucket key.") }
+		assert(collections.map_set(index, bucket.key, bucket) == .None, "Cannot index a session bucket.")
+	}
+	link^ = {.area, .bucket, next = bucket.first}
+	if bucket.first != nil { bucket.first.previous = link }
+	bucket.first = link
+}
+
+@(private)
+storage_session_unlink :: proc(index: ^collections.Map(string, ^Storage_Session_Areas), link: ^Storage_Session_Link) {
+	bucket := link.bucket
+	if link.previous == nil { bucket.first = link.next } else { link.previous.next = link.next }
+	if link.next != nil { link.next.previous = link.previous }
+	if bucket.first == nil { storage_session_free(index, bucket) }
+	link^ = {}
+}
+
+@(private)
+storage_session_free :: proc(index: ^collections.Map(string, ^Storage_Session_Areas), bucket: ^Storage_Session_Areas) {
+	collections.map_remove(index, bucket.key)
+	memory.free_string(bucket.key, base.process_allocator())
+	memory.free_ptr(bucket, base.process_allocator())
+}
+
+@(private)
+storage_session_destroy :: proc(index: ^collections.Map(string, ^Storage_Session_Areas)) {
+	for slot in index.entries {
+		if slot.state != .Occupied do continue
+		memory.free_string(slot.key, base.process_allocator())
+		memory.free_ptr(slot.value, base.process_allocator())
+	}
+
+	collections.map_destroy(index)
+}
+
+@(private)
+storage_session_clear :: proc(m: ^Storage_Manager, key: string) {
+	bucket := collections.map_get(&m.session_origins, key) or_else nil
+	if bucket == nil do return
+
+	for link := bucket.first; link != nil; link = link.next { storage_clear_area(link.area) }
+}

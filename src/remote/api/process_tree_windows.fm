@@ -1,0 +1,79 @@
+#+build windows
+#module api
+
+fmt :: #import "std:format"
+#import "std:memory"
+win :: #import "std:sys/windows"
+
+@(private)
+start_child_process :: proc(
+	command: win.LPWSTR, kill_tree: bool, flags: win.DWORD, environment: rawptr, directory: win.LPCWSTR,
+	startup: win.STARTUPINFOW, information: ^win.PROCESS_INFORMATION,
+) -> (win.HANDLE, string) {
+	job: win.HANDLE
+	attribute_count: u32
+	started := false
+	defer if !started && job != nil do _ = win.CloseHandle(job)
+
+	if kill_tree {
+		job = win.CreateJobObjectW(nil, nil)
+		if job == nil do return nil, fmt.temp("could not create child job: {}", win.GetLastError())
+		limits: win.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+		limits.BasicLimitInformation.LimitFlags = win.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+		if !win.SetInformationJobObject(job, win.JobObjectExtendedLimitInformation, &limits, size_of(limits)) {
+			return nil, fmt.temp("could not set child job limits: {}", win.GetLastError())
+		}
+		attribute_count += 1
+	}
+
+	// A merged stderr already uses stdout's handle. Do not list it twice.
+	handles: [2]win.HANDLE
+	handle_count := 0
+	if startup.hStdOutput != nil {
+		handles[handle_count] = startup.hStdOutput
+		handle_count         += 1
+	}
+	if startup.hStdError != nil && startup.hStdError != startup.hStdOutput {
+		handles[handle_count] = startup.hStdError
+		handle_count         += 1
+	}
+	if handle_count > 0 do attribute_count += 1
+	if attribute_count == 0 {
+		native_startup := startup
+		if !win.CreateProcessW(nil, command, nil, nil, false, flags, environment, directory, &native_startup, information) {
+			return nil, fmt.temp("could not start child: {}", win.GetLastError())
+		}
+		return nil, ""
+	}
+
+	size: uint
+	_ = win.InitializeProcThreadAttributeList(nil, attribute_count, 0, &size)
+	if size == 0 do return nil, fmt.temp("could not size child job attributes: {}", win.GetLastError())
+	// The Win32 structure requires native alignment and reports its size in bytes.
+	word_bytes :: uint(size_of(uint))
+	storage, allocation_error := memory.make_slice(uint, int((size + word_bytes - 1) / word_bytes), context.temp_allocator)
+	if allocation_error != .None do return nil, "could not allocate child job attributes"
+	attributes := rawptr(raw_data(storage))
+	if !win.InitializeProcThreadAttributeList(attributes, attribute_count, 0, &size) {
+		return nil, fmt.temp("could not initialize child job attributes: {}", win.GetLastError())
+	}
+	defer win.DeleteProcThreadAttributeList(attributes)
+	// Assign the job at creation so a child cannot start descendants outside it.
+	if job != nil && !win.UpdateProcThreadAttribute(attributes, 0, win.PROC_THREAD_ATTRIBUTE_JOB_LIST, &job, size_of(job), nil, nil) {
+		return nil, fmt.temp("could not set the child job attribute: {}", win.GetLastError())
+	}
+	if handle_count > 0 && !win.UpdateProcThreadAttribute(attributes, 0, win.PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+		&handles[0], uint(handle_count) * size_of(win.HANDLE), nil, nil) {
+		return nil, fmt.temp("could not set child output handles: {}", win.GetLastError())
+	}
+
+	// Keep the launcher's no-console, command line and standard stream settings.
+	extended         := win.STARTUPINFOEXW {.attributes}
+	native_startup   := (^win.STARTUPINFOW)(&extended.startup)
+	native_startup^   = startup
+	native_startup.cb = size_of(extended)
+	started = bool(win.CreateProcessW(nil, command, nil, nil, win.BOOL(handle_count > 0),
+			flags | win.EXTENDED_STARTUPINFO_PRESENT, environment, directory, native_startup, information))
+	if !started do return nil, fmt.temp("could not start child: {}", win.GetLastError())
+	return job, ""
+}

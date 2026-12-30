@@ -1,13 +1,171 @@
 #module browser
 
 fmt :: #import "std:format"
+#import "std:collections"
+#import "std:memory"
 #import "std:os"
 #import "std:strings"
+#import "std:sync"
 #import "std:testing"
 #import "wb:base"
+#import "wb:cookies"
+#import "wb:dom"
 #import "wb:host"
+#import "wb:httpcache"
+#import "wb:idb"
 #import "wb:page"
 #import "wb:testenv/fixture"
+#import "wb:url"
+time :: #import "std:temporal"
+
+@(test)
+sites_inventory_shows_a_standalone_service_worker :: proc(t: ^testing.T) {
+	snapshot := []page.Site_Data {
+		{key = "https://worker.example^https://top.example", service_workers = 1},
+		{key = "https://other.example", session_keys = 1},
+		{key = "https://second.worker.example", session_keys = 1},
+	}
+	html   := sites_page_html(sites_text(), "WORKER", "", sites_rows(snapshot, {}, {}))
+	second := strings.index_string(html, ">second.worker.example</td>")
+	first  := strings.index_string(html, ">worker.example</td>")
+	testing.expect(t, second >= 0 && first > second)
+	testing.expect(t, !strings.contains(html, ">other.example</td>"))
+	testing.expect(t, !strings.contains(html, ">top.example</td>"))
+	testing.expect(t, strings.contains(html, "<b>3</b><span>sites</span>"))
+}
+
+@(private)
+sites_inventory_wait :: proc(app: ^App, parked: bool = false) -> bool {
+	DEADLINE :: 5 * time.Second // Stop a stuck worker without imposing a performance bound on a successful run.
+	end := time.monotonic_advance(time.monotonic_now(), DEADLINE)
+
+	for app.site_requests.active != nil {
+		if parked && app.site_requests.active.read_parked do return true
+		remaining := time.monotonic_diff(time.monotonic_now(), end)
+		if remaining <= 0 do return false
+		_ = host.loop_wait(&app.loop, int(remaining / time.Millisecond))
+	}
+
+	return !parked
+}
+
+@(test)
+sites_inventory_retains_cookies_and_cache_during_mutation :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app_pools_init(app, 1)
+	app.profile.jar = cookies.jar_make(allocator = base.process_allocator())
+	defer profile_cookies_shutdown(app)
+	folder := fmt.temp("{}/wren-sites-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(folder)
+	page.storage_manager_init(&app.storage, &app.loop, &app.blocking, folder, &app.writer)
+	defer page.storage_manager_destroy(&app.storage)
+	defer site_requests_stop(app)
+
+	tab := tab_new_bare(app, nil, SITES_URL)
+	defer tab_bare_free(app, tab)
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	scope := base.scope_make("site inventory test", app.process)
+	defer base.scope_close(scope)
+	tab.page = page.page_create(&app.loop, &app.loader, &settings, scope, SITES_URL)
+
+	address, _     := url.parse_absolute("https://cookie.example/", context.temp_allocator)
+	cookie_context := cookies.Context {url = address, http_api = true, now_ms = cookies.now_ms()}
+	testing.expect_value(t, cookies.store(&app.profile.jar, "kept=yes", cookie_context), cookies.Store_Result.Stored)
+	cache_settings := httpcache.settings_default()
+	defer httpcache.settings_destroy(&cache_settings)
+	cache := httpcache.create(&app.loop, cache_settings, "")
+	app.profile.cache = cache
+	defer if app.profile.cache != nil { httpcache.destroy(app.profile.cache); app.profile.cache = nil }
+	body := "cached response"
+	testing.expect(t, httpcache.store(cache, {
+				key = "1/https://partition.example https://cache.example 0 https://cache.example/document",
+				url = "https://cache.example/document", body = transmute([]byte) body,
+			}) != nil)
+	if !testing.expect(t, site_request_enqueue(app, tab, "", "", {}, show_page = true)) do return
+	// The worker can run at either side of these edits. Its roots are already retained.
+	cookies.clear_all(&app.profile.jar)
+	app.profile.cache = nil
+	httpcache.destroy(cache)
+	if !testing.expect(t, sites_inventory_wait(app)) do return
+	text := dom.text_content(tab.page.doc, tab.page.body, context.temp_allocator)
+	testing.expect(t, strings.contains(text, "cookie.example"))
+	testing.expect(t, strings.contains(text, "cache.example"))
+	testing.expect(t, strings.contains(text, "partition.example"))
+
+	// The next capture sees the erasure. Leave the document after publication but before adoption.
+	if !testing.expect(t, site_request_enqueue(app, tab, "", "", {}, show_page = true)) do return
+	app.chrome_frames.nested = true
+	parked := sites_inventory_wait(app, parked = true)
+	app.chrome_frames.nested = false
+	if !testing.expect(t, parked) do return
+	previous := tab.page.doc
+	tab.nav_state.phase = .Requested
+	site_requests_resume(app)
+	if !testing.expect(t, sites_inventory_wait(app)) do return
+	testing.expect(t, tab.page.doc == previous)
+	tab.nav_state.phase = .Adopted
+	if !testing.expect(t, site_request_enqueue(app, tab, "", "", {}, show_page = true)) do return
+	if !testing.expect(t, sites_inventory_wait(app)) do return
+	text = dom.text_content(tab.page.doc, tab.page.body, context.temp_allocator)
+	testing.expect(t, !strings.contains(text, "cookie.example"))
+	testing.expect(t, !strings.contains(text, "cache.example"))
+	testing.expect(t, !strings.contains(text, "partition.example"))
+
+	// A clear renders another inventory, after applying the erasure.
+	testing.expect_value(t, cookies.store(&app.profile.jar, "removed=yes", cookie_context), cookies.Store_Result.Stored)
+	if !testing.expect(t, site_request_enqueue(app, tab, "*", "", { .Cookies }, show_page = true)) do return
+	if !testing.expect(t, sites_inventory_wait(app)) do return
+	text = dom.text_content(tab.page.doc, tab.page.body, context.temp_allocator)
+	testing.expect(t, !strings.contains(text, "cookie.example"))
+	testing.expect(t, strings.contains(text, "1 cookie(s)"))
+
+	// A file at the storage directory path makes the next read fail on the worker.
+	storage_path := fmt.temp("{}/storage", folder)
+	fixture.remove_tree(storage_path)
+	Fault :: struct { path: string, made: bool }
+	fault := Fault {path = storage_path}
+	fixture.run(proc(data: rawptr) {
+			fault     := (^Fault)(data)
+			fault.made = host.file_put(nil, fault.path, transmute([]byte) string("not a directory"))
+		}, &fault)
+	if !testing.expect(t, fault.made) do return
+	if !testing.expect(t, site_request_enqueue(app, tab, "", "", {}, show_page = true)) do return
+	if !testing.expect(t, sites_inventory_wait(app)) do return
+	testing.expect_value(t, tab.status, "The site data request could not finish.")
+
+	fixture.folder(storage_path, create = true, clear = true)
+	if !testing.expect(t, site_request_enqueue(app, tab, "", "", {}, show_page = true)) do return
+	app.chrome_frames.nested = true
+	parked = sites_inventory_wait(app, parked = true)
+	app.chrome_frames.nested = false
+	if !testing.expect(t, parked) do return
+	previous = tab.page.doc
+	// Refuse a new pool submission during shutdown. The discarded tree still needs a worker.
+	pool_loop        := app.blocking.loop
+	app.blocking.loop = nil
+	site_requests_stop(app)
+	app.blocking.loop = pool_loop
+	testing.expect(t, app.site_requests.active == nil && tab.page.doc == previous)
+}
+
+// Exercise the disk inventory before a test intercepts the clear. It skips files with a foreign header.
+@(private)
+site_fixture_journal :: proc(folder, path: string) -> bool {
+	Journal :: struct { folder, path: string, ready: bool }
+	job := Journal {.folder, .path}
+	fixture.run(proc(data: rawptr) {
+			job    := (^Journal)(data)
+			image  := collections.array_make(byte, 0, context.temp_allocator)
+			header := idb.file_header()
+			if collections.append_slice(&image, header) != .None do return
+			// A compacted generation contains a schema batch even when it has no databases.
+			if !idb.frame_payload(&image, nil) || !host.file_put(nil, job.path, collections.to_slice(&image)) do return
+			files, listed := idb.storage_files(job.folder)
+			job.ready      = listed && len(files) == 1 && files[0].size == i64(image.count)
+		}, &job)
+	return job.ready
+}
 
 @(test)
 site_requests_clear_disk_data_after_the_tab_is_gone :: proc(t: ^testing.T) {
@@ -22,10 +180,13 @@ site_requests_clear_disk_data_after_the_tab_is_gone :: proc(t: ^testing.T) {
 
 	keys      := []string {"https://first.example", "https://third.example^https://first.example", "https://second.example", "https://kept.example"}
 	partition := "https://disk.example^https://first.example"
-	journal   := site_fixture_path(folder, "idb", partition, "~2.widb")
-	file      := site_fixture_path(folder, "opfs", partition, "/kept.txt")
-	Files :: struct { folder, journal, file: string, keys: []string, written: bool }
-	files := Files {.folder, .journal, .file, keys = keys[:]}
+	COMPACTED :: "~2.widb" // The clear must include numbered generations of the partition.
+	FOREIGN :: "unrelated profile file"
+	journal := site_fixture_path(folder, "idb", partition, COMPACTED)
+	foreign := site_fixture_path(folder, "idb", partition, ".widb")
+	file    := site_fixture_path(folder, "opfs", partition, "/kept.txt")
+	Files :: struct { folder, foreign, file: string, keys: []string, written: bool }
+	files := Files {.folder, .foreign, .file, keys = keys[:]}
 	fixture.run(proc(data: rawptr) {
 			files := (^Files)(data)
 
@@ -34,10 +195,11 @@ site_requests_clear_disk_data_after_the_tab_is_gone :: proc(t: ^testing.T) {
 				if !host.file_put(nil, site_fixture_path(files.folder, "storage", key, ".wls"), transmute([]byte) text) do return
 			}
 
-			files.written = host.file_put(nil, files.journal, transmute([]byte) string("journal bytes")) &&
+			files.written = host.file_put(nil, files.foreign, transmute([]byte) FOREIGN) &&
 			host.file_put(nil, files.file, transmute([]byte) string("file bytes"))
 		}, &files)
 	if !testing.expect(t, files.written) do return
+	if !testing.expect(t, site_fixture_journal(folder, journal)) do return
 	cache_partition := "https://cache.example^https://first.example"
 	cache_name      := "cache\nwith a newline"
 	page.cache_open(folder, cache_partition, cache_name)
@@ -52,6 +214,7 @@ site_requests_clear_disk_data_after_the_tab_is_gone :: proc(t: ^testing.T) {
 	testing.expect(t, app.site_requests.active == nil)
 	testing.expect_value(t, app.site_requests.queue.count, 0)
 	testing.expect(t, !os.exists(journal))
+	testing.expect_value(t, fixture.read_text(foreign), FOREIGN)
 	testing.expect(t, !os.exists(file))
 	testing.expect(t, !page.cache_has(folder, cache_partition, cache_name))
 	sites := page.storage_sites(&app.storage)
@@ -59,11 +222,206 @@ site_requests_clear_disk_data_after_the_tab_is_gone :: proc(t: ^testing.T) {
 	if len(sites) == 1 { testing.expect_value(t, sites[0].key, "https://kept.example") }
 }
 
-@(private = "file")
+@(test)
+site_request_waits_for_indexeddb_deletion_before_finishing :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app_pools_init(app, 2)
+	folder := fmt.temp("{}/wren-sites-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(folder)
+	page.storage_manager_init(&app.storage, &app.loop, &app.blocking, folder, &app.writer)
+	defer page.storage_manager_destroy(&app.storage)
+	defer site_requests_stop(app)
+
+	page.idb_clear_origin(&app.storage, "https://unused.example")
+	host.blocking_settle(&app.blocking)
+	manager := &app.storage.idb.m
+	Held_Clear :: struct { work, done, discard: host.Task_Proc, data: rawptr, thread: int }
+	held: Held_Clear
+	submit, submit_user := manager.submit, manager.submit_user
+	manager.submit_user  = &held
+	manager.submit = proc(user: rawptr, work, done, discard: host.Task_Proc, data: rawptr) {
+		clear := (^Held_Clear)(user)
+		clear^ = {.work, .done, .discard, .data, thread = sync.current_thread_id()}
+	}
+	defer {
+		manager.submit, manager.submit_user = submit, submit_user
+		if held.data != nil { held.discard(held.data) }
+	}
+
+	key     := "https://clear.example"
+	journal := site_fixture_path(folder, "idb", key, ".widb")
+	if !testing.expect(t, site_fixture_journal(folder, journal)) do return
+	tab := Tab {id = 42}
+	testing.expect(t, site_request_enqueue(app, &tab, "clear.example", "", {.Indexed_Db}, show_page = false))
+	host.blocking_settle(&app.blocking)
+	if !testing.expect(t, held.work != nil) do return
+	testing.expect(t, held.thread != sync.current_thread_id(), "A worker admits the origin and closes its connections")
+	testing.expect(t, app.site_requests.active != nil && os.exists(journal))
+	c := idb.client_create(manager, key, nil, nil)
+	defer idb.client_destroy(c)
+	request      := idb.open_database(c, "db", 1, true)
+	event, ready := idb.client_pop(c)
+	testing.expect(t, ready)
+	testing.expect_value(t, event.kind, idb.Event_Kind.Open_Error)
+	testing.expect_value(t, event.req, request)
+	idb.event_free(c, &event)
+
+	held.work(held.data)
+	testing.expect(t, !os.exists(journal) && app.site_requests.active != nil)
+	held.done(held.data)
+	held = {}
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, app.site_requests.active == nil)
+	idb.open_database(c, "db", 1, true)
+	event, ready = idb.client_pop(c)
+	testing.expect(t, ready)
+	testing.expect_value(t, event.kind, idb.Event_Kind.Open_Upgrade)
+	idb.event_free(c, &event)
+}
+
+@(test)
+site_request_last_loop_reply_runs_after_worker_completions :: proc(t: ^testing.T) {
+	app        := test_app(t)
+	request    := memory.new(Site_Request, base.process_allocator()) or { testing.fail_now(t, "site request allocation"); return }
+	request.app = app
+	request.arena       = memory.growing_arena_make(base.process_allocator())
+	request.cancelled   = true
+	request.idb_pending = 1 // Only the last journal callback still owns the cancelled request.
+	app.site_requests.active = request
+	_ = host.run_ready(&app.loop)
+	site_request_idb_done(request, true)
+	Probe :: struct { app: ^App, retained: bool }
+	probe := Probe {.app}
+	// A worker completion in the same turn must still see the previous request at the head.
+	host.post(&app.loop, proc(data: rawptr) {
+			probe         := (^Probe)(data)
+			probe.retained = probe.app.site_requests.active != nil
+		}, &probe)
+	_ = host.run_ready(&app.loop)
+	testing.expect(t, probe.retained)
+	testing.expect(t, app.site_requests.active == nil)
+	testing.expect_value(t, host.loop_drain(&app.loop), 0)
+}
+
+@(test)
+site_request_groups_inline_refusals_and_live_changes :: proc(t: ^testing.T) {
+	// One more origin forces both stages to yield. One worker also rules out waiting for a nested disk job.
+	ORIGINS :: SITE_CLEAR_BATCH + 1
+	WORKERS :: 1
+	app := test_app(t)
+	app_pools_init(app, WORKERS)
+	folder := fmt.temp("{}/wren-sites-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(folder)
+	page.storage_manager_init(&app.storage, &app.loop, &app.blocking, folder, &app.writer)
+	defer page.storage_manager_destroy(&app.storage)
+	defer page.cache_store_shutdown()
+
+	Files :: struct { folder: string, written: int }
+	files := Files {.folder}
+	fixture.run(proc(data: rawptr) {
+			// A nonempty WLS1 image makes each origin visible in the disk inventory.
+			IMAGE :: "WLS1\x01\x00\x00\x00\x01\x00\x00\x00k\x01\x00\x00\x00v"
+			files := (^Files)(data)
+
+			for index in 0..<ORIGINS {
+				key := fmt.temp("https://site-{}.example", index)
+				if !host.file_put(nil, site_fixture_path(files.folder, "storage", key, ".wls"), transmute([]byte) string(IMAGE)) do return
+				files.written += 1
+			}
+		}, &files)
+	if !testing.expect_value(t, files.written, ORIGINS) do return
+
+	page.idb_clear_origin(&app.storage, "https://unused.example")
+	host.blocking_settle(&app.blocking)
+	manager := &app.storage.idb.m
+	submit, submit_user := manager.submit, manager.submit_user
+	refused: int
+	manager.submit_user = &refused
+	manager.submit = proc(user: rawptr, work, done, discard: host.Task_Proc, data: rawptr) {
+		(^int)(user)^ += 1
+		discard(data)
+	}
+	defer {
+		site_requests_stop(app)
+		manager.submit, manager.submit_user = submit, submit_user
+	}
+	if !testing.expect(t, site_request_enqueue(app, nil, "*", "", { .Indexed_Db, .Local }, show_page = false)) do return
+	// Count only jobs a worker has finished. Each turn can release at most one more group.
+	MAX_TURNS :: 32 // Two groups, their disk completions and the live changes must all finish within this bound.
+	saw_first_group, saw_live_group: bool
+
+	for _ in 0..<MAX_TURNS {
+		host.blocking_flush(&app.blocking)
+		request := app.site_requests.active
+		if request == nil do break
+		if refused == SITE_CLEAR_BATCH { saw_first_group = true }
+		if request.live_next == SITE_CLEAR_BATCH {
+			saw_live_group = true
+			testing.expect_value(t, refused, ORIGINS)
+			testing.expect(t, request.idb_failed)
+			testing.expect_value(t, len(page.storage_sites(&app.storage)), 1)
+		}
+		_ = host.run_ready(&app.loop)
+	}
+
+	testing.expect(t, saw_first_group && saw_live_group)
+	testing.expect(t, app.site_requests.active == nil)
+	testing.expect_value(t, refused, ORIGINS)
+	testing.expect_value(t, len(page.storage_sites(&app.storage)), 0)
+}
+
+@(private)
 site_fixture_path :: proc(folder, store, key, suffix: string) -> string {
 	path := strings.builder_make(0, context.temp_allocator)
 	_, _  = fmt.write(&path, "{}/{}/", folder, store)
 	base.write_file_stem(&path, key)
 	_, _ = strings.builder_write_string(&path, suffix)
 	return strings.to_string(&path)
+}
+
+@(test)
+site_request_clears_host_cookies_and_http_cache :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app_pools_init(app, 2)
+	folder := fmt.temp("{}/wren-sites-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(folder)
+	page.storage_manager_init(&app.storage, &app.loop, &app.blocking, folder, &app.writer)
+	defer page.storage_manager_destroy(&app.storage)
+	app.profile.jar = cookies.jar_make(allocator = base.process_allocator())
+	defer cookies.jar_destroy(&app.profile.jar)
+	settings := httpcache.settings_default()
+	defer httpcache.settings_destroy(&settings)
+	cache := httpcache.create(&app.loop, settings, "")
+	app.profile.cache = cache
+	defer { httpcache.destroy(cache); app.profile.cache = nil }
+	defer site_requests_stop(app)
+
+	target :: "https://clear.example/"
+	foreign :: "https://keep.example/"
+
+	for origin in ([]string { target, foreign }) {
+		address, parsed := url.parse(origin, nil, context.temp_allocator)
+		if !testing.expect(t, parsed) do return
+		cookie_context := cookies.Context {url = address, http_api = true, now_ms = cookies.now_ms()}
+		testing.expect_value(t, cookies.store(&app.profile.jar, "id=retained", cookie_context), cookies.Store_Result.Stored)
+		httpcache.store(cache, {key = origin, url = origin, status = 200, body = transmute([]byte) string("body")})
+	}
+
+	testing.expect(t, site_request_enqueue(app, nil, "clear.example", "", {.Cookies, .Cache}, false))
+	testing.expect(t, app.site_requests.active != nil)
+	app.chrome_frames.nested = true
+	host.blocking_settle(&app.blocking)
+	if request := app.site_requests.active; testing.expect(t, request != nil) {
+		testing.expect(t, request.clear_parked)
+	}
+	testing.expect(t, site_request_enqueue(app, nil, "keep.example", "", {.Cache}, false))
+	testing.expect_value(t, app.site_requests.queue.count, 1)
+	testing.expect(t, httpcache.find(cache, target) == nil && httpcache.find(cache, foreign) != nil)
+	app.chrome_frames.nested = false
+	site_requests_resume(app)
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, app.site_requests.active == nil)
+	testing.expect_value(t, cookies.count(&app.profile.jar), 1)
+	testing.expect_value(t, cookies.count_for_host(&app.profile.jar, "keep.example"), 1)
+	testing.expect(t, httpcache.find(cache, foreign) == nil)
 }

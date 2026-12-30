@@ -9,6 +9,7 @@ time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
 #import "wb:http"
+#import "wb:inventory"
 #import "std:memory"
 
 @(private = "file")
@@ -80,7 +81,13 @@ test_memory_store_and_lru :: proc(t: ^testing.T) {
 	testing.expect(t, put(c, "d", "", "dddd") == nil)
 	// invalidation by URL, clear
 	testing.expect_value(t, invalidate_url(c, "a"), 1)
-	clear_all(c)
+	pool: host.Blocking_Pool
+	host.blocking_init(&pool, &l, 1)
+	defer host.blocking_destroy(&pool)
+	cleared: Clear_State
+	clear(c, &pool, "*", record_clear, &cleared)
+	testing.expect(t, pump_until(&l, clear_completed, &cleared))
+	testing.expect(t, cleared.ok && cleared.count == 1)
 	testing.expect_value(t, c.entries.count, 0)
 }
 
@@ -158,6 +165,17 @@ is_ready_proc :: proc(data: rawptr) -> bool { return (^Cache)(data).ready }
 
 @(private = "file")
 Load_State :: struct { done, ok: bool }
+
+@(private = "file")
+Clear_State :: struct { done, ok: bool, count: int }
+
+@(private = "file")
+record_clear :: proc(user: rawptr, count: int, ok: bool) {
+	(^Clear_State)(user)^ = {done = true, .ok, .count}
+}
+
+@(private = "file")
+clear_completed :: proc(data: rawptr) -> bool { return (^Clear_State)(data).done }
 
 @(private = "file")
 writes_done :: proc(data: rawptr) -> bool {
@@ -271,9 +289,18 @@ test_disk_round_trip :: proc(t: ^testing.T) {
 
 @(test)
 test_disk_clear_during_start :: proc(t: ^testing.T) {
+	allocator_before := base.mem_stats()
+	defer {
+		allocator_after := base.mem_stats()
+		testing.expect_value(t, allocator_after.live_blocks, allocator_before.live_blocks)
+		testing.expect_value(t, allocator_after.bad_frees, allocator_before.bad_frees)
+	}
 	l: host.Loop
 	host.loop_init(&l)
 	defer host.loop_destroy(&l)
+	pool: host.Blocking_Pool
+	host.blocking_init(&pool, &l, 1)
+	defer host.blocking_destroy(&pool)
 	dir := temp_dir("clear_start")
 	defer wipe(dir)
 	s := test_settings()
@@ -285,14 +312,192 @@ test_disk_clear_during_start :: proc(t: ^testing.T) {
 	destroy(c)
 
 	c = create(&l, s, dir)
-	clear_all(c)
+	cleared: Clear_State
+	clear(c, &pool, "*", record_clear, &cleared)
 	testing.expect(t, pump_until(&l, is_ready_proc, c))
 	testing.expect(t, find(c, "old") == nil)
+	put(c, "new", "", "replacement")
+	testing.expect(t, pump_until(&l, clear_completed, &cleared))
+	testing.expect(t, cleared.ok && cleared.count == 1)
 	destroy(c)
 	c = create(&l, s, dir)
 	defer destroy(c)
 	testing.expect(t, pump_until(&l, is_ready_proc, c))
 	testing.expect(t, find(c, "old") == nil)
+	new_entry := find(c, "new")
+	if !testing.expect(t, new_entry != nil) do return
+	Read_And_Clear :: struct { read: Load_State, clear: Clear_State, read_before_clear: bool }
+	state: Read_And_Clear
+	_, pending := load(c, new_entry, proc(user: rawptr, ok: bool) {
+			state     := (^Read_And_Clear)(user)
+			state.read = {done = true, .ok}
+		}, &state)
+	testing.expect(t, pending)
+	clear(c, &pool, "*", proc(user: rawptr, count: int, ok: bool) {
+			state := (^Read_And_Clear)(user)
+			state.read_before_clear = state.read.done
+			state.clear = {done = true, .ok, .count}
+		}, &state)
+	put(c, "new", "", "replacement after a pending read")
+	testing.expect(t, pump_until(&l, clear_completed, &state.clear))
+	testing.expect(t, state.clear.ok && state.clear.count == 1)
+	testing.expect(t, state.read_before_clear && !state.read.ok)
+}
+
+@(test)
+test_host_clear_replacement_wakes_old_reader :: proc(t: ^testing.T) {
+	l: host.Loop
+	host.loop_init(&l)
+	defer host.loop_destroy(&l)
+	pool: host.Blocking_Pool
+	host.blocking_init(&pool, &l, 1)
+	defer host.blocking_destroy(&pool)
+	dir := temp_dir("clear_replacement")
+	defer wipe(dir)
+	s := test_settings()
+	defer settings_destroy(&s)
+	c := create(&l, s, dir)
+	testing.expect(t, pump_until(&l, is_ready_proc, c))
+	key :: "https://clear.example/resource"
+	foreign :: "https://other.example/resource"
+	partitioned :: "1/https://clear.example https://other.example include https://other.example/resource"
+	put(c, key, "", "old")
+	put(c, foreign, "", "foreign")
+	store(c, Store_Desc {key = partitioned, url = foreign, status = 200, body = transmute([]byte) string("partitioned")})
+	testing.expect(t, pump_until(&l, writes_done, c))
+	destroy(c)
+
+	c = create(&l, s, dir)
+	testing.expect(t, pump_until(&l, is_ready_proc, c))
+	old := find(c, key)
+	if old == nil { testing.expect(t, false, "missing disk entry"); destroy(c); return }
+	read: Load_State
+	_, pending := load(c, old, proc(user: rawptr, ok: bool) { state := (^Load_State)(user); state.done, state.ok = true, ok }, &read)
+	testing.expect(t, pending)
+	cleared: Clear_State
+	clear(c, &pool, "clear.example", record_clear, &cleared)
+	testing.expect(t, !cleared.done)
+	testing.expect(t, find(c, key) == nil && find(c, partitioned) == nil)
+	put(c, key, "", "new")
+	testing.expect(t, pump_until(&l, proc(data: rawptr) -> bool { return (^Load_State)(data).done }, &read))
+	testing.expect(t, !read.ok, "the reader belongs to the cleared response")
+	testing.expect(t, pump_until(&l, clear_completed, &cleared))
+	testing.expect(t, cleared.ok && cleared.count == 2)
+	testing.expect(t, find(c, foreign) != nil)
+	replacement := find(c, key)
+	testing.expect(t, replacement != nil && replacement.resident && string(replacement.body.data) == "new")
+	destroy(c)
+
+	c = create(&l, s, dir)
+	defer destroy(c)
+	testing.expect(t, pump_until(&l, is_ready_proc, c))
+	testing.expect_value(t, summary(c).entries, 2)
+	testing.expect(t, find(c, foreign) != nil && find(c, partitioned) == nil)
+	if testing.expect(t, load_sync(t, &l, c, key)) {
+		testing.expect_value(t, string(find(c, key).body.data), "new")
+	}
+}
+
+@(test)
+test_host_clear_keeps_memory_available_between_batches :: proc(t: ^testing.T) {
+	allocator_before := base.mem_stats()
+	defer {
+		allocator_after := base.mem_stats()
+		testing.expect_value(t, allocator_after.live_blocks, allocator_before.live_blocks)
+		testing.expect_value(t, allocator_after.bad_frees, allocator_before.bad_frees)
+	}
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	pool: host.Blocking_Pool
+	host.blocking_init(&pool, &loop, 1)
+	defer host.blocking_destroy(&pool)
+	settings := test_settings()
+	defer settings_destroy(&settings)
+	cache := create(&loop, settings, "")
+	defer destroy(cache)
+
+	for index in 0..<CLEAR_BATCH_SIZE {
+		put(cache, fmt.temp("https://clear.example/{}", index), "", "old")
+	}
+
+	key :: "https://clear.example/replace"
+	foreign :: "https://keep.example/resource"
+	put(cache, key, "", "old")
+	put(cache, foreign, "", "foreign")
+	cleared: Clear_State
+	clear(cache, &pool, "clear.example", record_clear, &cleared)
+	testing.expect(t, !cleared.done && cache.entries.count == 2)
+	testing.expect(t, find(cache, key) == nil && find(cache, foreign) != nil)
+	replacement := put(cache, key, "", "new")
+	testing.expect(t, replacement != nil)
+	testing.expect(t, pump_until(&loop, clear_completed, &cleared))
+	testing.expect(t, cleared.ok && cleared.count == CLEAR_BATCH_SIZE + 1)
+	testing.expect(t, find(cache, key) == replacement)
+	testing.expect_value(t, cache.entries.count, 2)
+	testing.expect_value(t, cache.resident_bytes, i64(len("new") + len("foreign")))
+}
+
+@(test)
+test_clear_site_inventory_preserves_earlier_views :: proc(t: ^testing.T) {
+	before := base.mem_stats()
+	defer {
+		after := base.mem_stats()
+		testing.expect_value(t, after.live_blocks, before.live_blocks)
+		testing.expect_value(t, after.bad_frees, before.bad_frees)
+	}
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	pool: host.Blocking_Pool
+	host.blocking_init(&pool, &loop, 1)
+	defer host.blocking_destroy(&pool)
+	settings := test_settings()
+	defer settings_destroy(&settings)
+	cache := create(&loop, settings, "")
+	defer destroy(cache)
+
+	// Both the response host and the partition host account for the partitioned body.
+	RESOURCE :: "https://keep.example/resource"
+	KEY :: "1/https://clear.example https://keep.example include " + RESOURCE
+	SHARED :: "partitioned"
+	KEPT :: "original"
+	NEW :: "replacement"
+	put(cache, RESOURCE, "", KEPT)
+	store(cache, Store_Desc {key = KEY, url = RESOURCE, status = 200, body = transmute([]byte) string(SHARED)})
+	all := site_usage_capture(cache)
+	defer inventory.release(&all)
+	cleared: Clear_State
+	clear(cache, &pool, "clear.example", record_clear, &cleared)
+	testing.expect(t, pump_until(&loop, clear_completed, &cleared))
+	testing.expect(t, cleared.ok && cleared.count == 1)
+	single := site_usage_capture(cache)
+	defer inventory.release(&single)
+	cleared = {}
+	clear(cache, &pool, "*", record_clear, &cleared)
+	empty := site_usage_capture(cache)
+	defer inventory.release(&empty)
+	put(cache, RESOURCE, "", NEW)
+	testing.expect(t, pump_until(&loop, clear_completed, &cleared))
+	testing.expect(t, cleared.ok && cleared.count == 1)
+	current := site_usage_capture(cache)
+	defer inventory.release(&current)
+
+	Usage :: struct { keep, clear: i64, other: bool }
+	usage :: proc(view: inventory.View(i64)) -> (result: Usage) {
+		inventory.visit(view, &result, proc(count: ^Usage, name: string, bytes: i64) {
+				switch name {
+				case "keep.example": count.keep += bytes
+				case "clear.example": count.clear += bytes
+				case: count.other = true
+				}
+			})
+		return
+	}
+	testing.expect(t, usage(all) == Usage {keep = len(KEPT) + len(SHARED), clear = len(SHARED)})
+	testing.expect(t, usage(single) == Usage {keep = len(KEPT)})
+	testing.expect(t, usage(empty) == Usage {})
+	testing.expect(t, usage(current) == Usage {keep = len(NEW)})
 }
 
 @(test)

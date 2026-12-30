@@ -12,6 +12,7 @@ fmt :: #import "std:format"
 #import "std:strings"
 time :: #import "std:temporal"
 config :: #import "trame:config"
+#import "trame:ui"
 #import "wb:js"
 #import "wb:page"
 #import "std:collections"
@@ -31,6 +32,7 @@ Con_Log :: struct {
 	// the tab's, not the developer tools': a page logs whether or not they are open, in whichever window is active
 	pending_payload: string, // owned: the structured description its page sent for its next line
 	evaluating:      bool, // lines added now are the result of what was typed in its console (or stored from the tools)
+	copy_state:      ^ui.State, // The console's state while an explicit object copy receives its JSON.
 }
 
 console_register_prefs :: proc(p: ^config.Prefs) {
@@ -142,8 +144,10 @@ console_append :: proc(t: ^Tab, level: page.Log_Level, message: string) {
 			console_complete_reply(control[5:])
 			return
 		case strings.has_prefix(control, "\x01dtx:"):
-			clip_set(control[5:]) // "Copy object": the object as JSON
-			announce(the_app, .Info, fmt.temp("Object copied ({})", dt_size_text(i64(len(control) - 5))))
+			if state := t.conlog.copy_state; state != nil {
+				ui.window_clipboard_copy_later(state, control[5:])
+				announce(the_app, .Info, fmt.temp("Object copied ({})", dt_size_text(i64(len(control) - 5))))
+			}
 			return
 		}
 	}

@@ -5,7 +5,6 @@
 filepath :: #import "std:path"
 #import "std:strings"
 #import "std:sys/posix"
-#import "std:collections"
 
 // Keep the descriptor across rename and unlink so access never resolves the path again.
 File :: os.File
@@ -17,11 +16,52 @@ cpath :: proc(s: string) -> cstring { return (strings.clone_to_cstring(s, contex
 
 // `create`: made when missing (read and write); else it must exist.
 file_open :: proc(path: string, write: bool, create: bool) -> (f: File, ok: bool) {
-	flags := os.File_Flags {.Read}
-	if write || create { flags += { .Write } }
-	if create { flags += { .Create } }
-	file, err := os.open(path, flags)
-	return file, err == .None
+	name := cpath(path)
+	if path == "" || name == nil do return
+	// A FIFO can appear after lstat. Opening it must not wait for another process.
+	flags := posix.O_Flags {.NOFOLLOW, .NONBLOCK, .CLOEXEC}
+	if write || create { flags += { .RDWR } }
+	if create { flags += { .CREAT } }
+	mode := posix.mode_t {.IRUSR, .IWUSR, .IRGRP, .IROTH}
+
+	for {
+		descriptor := posix.open(name, flags, mode)
+		if descriptor < 0 {
+			if posix.errno() == .EINTR do continue
+			return
+		}
+		info: posix.stat_t
+		if posix.fstat(descriptor, &info) == .OK && posix.S_ISREG(info.st_mode) &&
+		(!(write || create) || info.st_nlink == 1) {
+			return File {.descriptor, kind = .Handle}, true
+		}
+		_ = posix.close(descriptor)
+		return
+	}
+}
+
+@(private)
+file_create_exclusive :: proc(path: string) -> (File, bool) {
+	if path == "" do return {}, false
+	file, status := os.open(path, {.Read, .Write, .Create, .Excl})
+	return file, status == .None
+}
+
+@(private)
+file_matches_path :: proc(file: File, path: string) -> bool {
+	name := cpath(path)
+	if !file_valid(file) || path == "" || name == nil do return false
+	opened, named: posix.stat_t
+	return posix.fstat(file.descriptor, &opened) == .OK && posix.lstat(name, &named) == .OK &&
+	posix.S_ISREG(named.st_mode) && opened.st_dev == named.st_dev && opened.st_ino == named.st_ino
+}
+
+@(private)
+file_matches_generation :: proc(file, retained: File) -> bool {
+	opened, expected: posix.stat_t
+	return file_valid(file) && file_valid(retained) &&
+	posix.fstat(file.descriptor, &opened) == .OK && posix.fstat(retained.descriptor, &expected) == .OK &&
+	opened.st_nlink == 1 && opened.st_dev == expected.st_dev && opened.st_ino == expected.st_ino
 }
 
 file_close :: proc(f: ^File) {
@@ -68,11 +108,23 @@ file_sync :: proc(f: File) -> bool {
 // Sync the directory after replacement. A sync failure cannot undo the rename.
 file_rename :: proc(from, to: string) -> bool {
 	if os.rename(from, to) != .None do return false
-	if directory, err := os.open(filepath.parent(to)); err == .None {
+	file_sync_parent(to)
+	return true
+}
+
+@(private)
+file_publish_new :: proc(from, to: string) -> bool {
+	if os.rename_new(from, to) != .None do return false
+	file_sync_parent(to)
+	return true
+}
+
+@(private)
+file_sync_parent :: proc(path: string) {
+	if directory, err := os.open(filepath.parent(path)); err == .None {
 		_ = os.sync(directory)
 		_ = os.close(directory)
 	}
-	return true
 }
 
 file_delete :: proc(path: string) -> bool { return posix.unlink(cpath(path)) == .OK }
@@ -82,15 +134,8 @@ file_exists :: proc(path: string) -> bool {
 	return posix.stat(cpath(path), &st) == .OK && posix.S_ISREG(st.st_mode)
 }
 
-// The names of the plain files of a directory that start with `prefix` (temporary memory).
-dir_files_with_prefix :: proc(dir, prefix: string) -> []string {
-	out        := collections.array_make(string, 0, context.temp_allocator)
-	infos, err := os.read_directory(dir, context.temp_allocator)
-	if err != .None do return collections.to_slice(&out)
-
-	for fi in infos {
-		if fi.type == .Regular && strings.has_prefix(fi.name, prefix) { _ = collections.append(&out, fi.name) }
-	}
-
-	return collections.to_slice(&out)
+@(private)
+file_delete_if_present :: proc(path: string) -> bool {
+	status := posix.unlink(cpath(path))
+	return status == .OK || posix.errno() == .ENOENT
 }

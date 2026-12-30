@@ -95,8 +95,8 @@ main :: proc() {
 
 	for entry in to_run {
 		memory.free_all(context.temp_allocator)
-		_ = os.write_standard_output(fmt.temp("[RUN] {}\n", entry.name))
-		t: testing.T
+		_  = os.write_standard_output(fmt.temp("[RUN] {}\n", entry.name))
+		t := testing.T {name = entry.name}
 		entry.run(&t)
 		testing.run_cleanups(&t)
 		if testing.failed(&t) {

@@ -10,8 +10,8 @@
 @(private) TCP_POLL_FAILURE :: linux.POLLERR | linux.POLLHUP | linux.POLLNVAL
 
 @(private)
-tcp_worker_poll :: proc(polls: []Tcp_Worker_Poll) -> int {
-	count := linux.poll_wait(polls, TCP_POLL_SLICE_MS)
+tcp_worker_poll :: proc(polls: []Tcp_Worker_Poll, timeout_milliseconds: i32 = TCP_POLL_SLICE_MS) -> int {
+	count := linux.poll_wait(polls, timeout_milliseconds)
 	if count == linux.EINTR do return 0
 	return int(count)
 }

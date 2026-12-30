@@ -1,7 +1,7 @@
 #module browser
 
 fmt :: #import "std:format"
-#import "std:collections"
+#import "std:memory"
 #import "std:strings"
 strconv :: #import "std:text/strconv"
 i18n :: #import "trame:i18n"
@@ -20,6 +20,7 @@ DARWIN_BROWSER_MENU := Browser_Menu_Entry.[
 	{.File, "window.new"},
 	{.File, "tab.reopen_closed"},
 	{.File, "tab.close"},
+	{.File, "page.save"},
 	{.Edit, "page.find"},
 	{.View, "page.zoom_in"},
 	{.View, "page.zoom_out"},
@@ -29,6 +30,8 @@ DARWIN_BROWSER_MENU := Browser_Menu_Entry.[
 	{.View, "view.status_bar"},
 	{.View, "view.devtools"},
 	{.View, "view.console"},
+	{.View, "page.view_source"},
+	{.View, "page.qr_code"},
 	{.View, "view.tabs_in_title_bar"},
 	{.View, "view.tabs_position.top"},
 	{.View, "view.tabs_position.left"},
@@ -58,6 +61,26 @@ Browser_Menu_State :: struct {
 	target:   Browser_Menu_Target,
 	commands: [len(DARWIN_BROWSER_MENU)]^Command,
 	items:    [len(DARWIN_BROWSER_MENU)]platform.Menu_Command,
+	batch:    Menu_Event_Cursor,
+}
+
+@(private)
+Menu_Event_Cursor :: struct {
+	active: bool,
+	events: []platform.Event, // Borrowed from Trame until the next poll of this window.
+	read:   int,
+}
+
+// A command can follow the last event. Retire the cursor only when Trame has no handed command.
+@(private)
+menu_events_before_command :: proc(cursor: ^Menu_Event_Cursor, index: int) -> ([]platform.Event, bool) {
+	if index == cursor.read do return nil, false
+	end := index < 0 ?len(cursor.events): index
+	assert(cursor.read <= end && end <= len(cursor.events))
+	input      := cursor.events[cursor.read:end]
+	cursor.read = end
+	if index < 0 { cursor^ = {} }
+	return input, true
 }
 
 @(private)
@@ -153,7 +176,8 @@ browser_menu_install :: proc(w: ^Browser_Window, revision: u64, items: []platfor
 browser_menu_publish :: proc(app: ^App, w: ^Browser_Window) {
 	if w.native_frame || ui.building() || w.win == nil || platform.is_offscreen(w.win) || platform.is_closed(w.win) || w.closing || app.quitting do return
 	menu := &w.menu
-	tab  := window_current_tab(app, w)
+	if menu.batch.active do return
+	tab := window_current_tab(app, w)
 	items_target, items := browser_menu_model(app, w, tab)
 	if menu.installed && menu.target == items_target && menu.items == items do return
 
@@ -163,26 +187,65 @@ browser_menu_publish :: proc(app: ^App, w: ^Browser_Window) {
 	menu.installed, menu.revision, menu.target, menu.items = true, revision, items_target, items
 }
 
-// Yield after a small burst. Every queued action requests a follow-up frame.
+browser_menu_poll_allowed :: proc(w: ^Browser_Window) -> bool {
+	return !w.native_frame && !w.menu.batch.active
+}
+
 @(private)
-DARWIN_MENU_ACTION_BATCH :: 8
+browser_menu_pending :: proc(w: ^Browser_Window) -> bool {
+	return w.menu.batch.active || platform.next_menu_index(w.win) >= 0
+}
 
-browser_menu_poll :: proc(app: ^App, w: ^Browser_Window) {
-	if w.native_frame || !browser_menu_installed(w) do return
+@(private)
+browser_menu_reject_commands :: proc(w: ^Browser_Window) {
+	platform.discard_menu_commands(w.win)
+	batch := &w.menu.batch
+	if batch.read == len(batch.events) { batch^ = {} }
+}
 
-	for _ in 0..<DARWIN_MENU_ACTION_BATCH {
-		actions := &app.chrome_frames.actions
-		if collections.reserve(actions, actions.count + 1) != .None do break
-		token := platform.take_menu_command(w.win, context.allocator)
-		if token == "" do break
-		shell_after_build(app, {kind = .Menu_Command, text = token})
+@(private)
+browser_menu_discard :: proc(app: ^App, w: ^Browser_Window) {
+	batch  := &w.menu.batch
+	unread := batch.events[batch.read:]
+	batch^  = {}
+	platform.discard_menu_commands(w.win)
+	// A hidden tab can still own a pending web promise. Trame retires replies left in the batch.
+	if len(unread) > 0 { clipboard_events(app, w, unread) }
+}
+
+@(private)
+browser_menu_batch_begin :: proc(w: ^Browser_Window, events: []platform.Event) -> bool {
+	if w.native_frame do return false
+	batch := &w.menu.batch
+	if batch.active do return true
+	if !browser_menu_installed(w) || platform.next_menu_index(w.win) < 0 do return false
+	batch^ = {active = true, .events}
+	return true
+}
+
+@(private)
+browser_menu_batch_input :: proc(app: ^App, w: ^Browser_Window) -> []platform.Event {
+	batch := &w.menu.batch
+	if !batch.active || w.native_frame do return nil
+
+	for {
+		if platform.is_minimized(w.win) || platform.is_closed(w.win) || w.closing || app.quitting {
+			browser_menu_discard(app, w)
+			return nil
+		}
+		next := platform.next_menu_index(w.win)
+		if events, ready := menu_events_before_command(batch, next); ready do return events
+		token := platform.take_menu_command(w.win, context.temp_allocator)
+		if token == "" do return nil // Trame keeps the command if it cannot copy the token.
+		_ = browser_menu_choose(app, w, token)
+		memory.free(token, context.temp_allocator)
 	}
 }
 
 @(private)
 browser_menu_choose :: proc(app: ^App, w: ^Browser_Window, token: string) -> bool {
 	menu := &w.menu
-	if !menu.installed || app.quitting || w.closing do return false
+	if active_window(app) != w || !browser_menu_installed(w) || platform.is_minimized(w.win) || app.quitting || w.closing do return false
 	tab    := window_current_tab(app, w)
 	target := browser_menu_target(app, w, tab)
 	if target.blocked || target != menu.target do return false
@@ -198,11 +261,4 @@ browser_menu_choose :: proc(app: ^App, w: ^Browser_Window, token: string) -> boo
 	if !formatted || token != expected do return false
 	if menu.items[index].disabled do return false
 	return command_run(app, tab, menu.commands[index])
-}
-
-browser_menu_run :: proc(app: ^App, window: int, token: string) {
-	w := active_window(app)
-	if w.id == window && browser_menu_installed(w) && !platform.is_minimized(w.win) {
-		_ = browser_menu_choose(app, w, token)
-	}
 }

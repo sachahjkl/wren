@@ -7,30 +7,77 @@
 #import "std:path"
 #import "std:testing"
 #import "trame:platform"
+#import "wb:host"
+#import "wb:testenv/fixture"
 
 // Offscreen targets need only enough area for the synthetic pointer origin.
 @(private = "file") DROP_TEST_SIZE :: [1, 1]
 
+@(private = "file")
+Drop_Test_Fixture :: struct {
+	name, folder, filename: string,
+	create_error, write_error, remove_error: os.Error,
+}
+
+@(private = "file")
+drop_test_fixture_prepare :: proc(t: ^testing.T, files: ^Drop_Test_Fixture) -> bool {
+	fixture.run(proc(data: rawptr) {
+			files     := (^Drop_Test_Fixture)(data)
+			allocator := os.heap_allocator()
+			files.folder, files.create_error = os.make_directory_temp("", "wren-file-drop-*", allocator)
+			if files.create_error != .None || files.name == "" do return
+			files.filename    = path.join(files.folder, files.name, allocator = allocator)
+			files.write_error = os.write_entire_file(files.filename, []u8 {})
+		}, files)
+	return testing.expect_value(t, files.create_error, os.Error.None) &&
+	testing.expect_value(t, files.write_error, os.Error.None)
+}
+
+@(private = "file")
+drop_test_fixture_destroy :: proc(t: ^testing.T, files: ^Drop_Test_Fixture) {
+	if files.folder == "" do return
+	fixture.run(proc(data: rawptr) {
+			files := (^Drop_Test_Fixture)(data)
+			files.remove_error = os.remove_all(files.folder)
+			memory.free(files.filename, os.heap_allocator())
+			memory.free(files.folder, os.heap_allocator())
+		}, files)
+	testing.expect_value(t, files.remove_error, os.Error.None)
+}
+
+@(private = "file")
+drop_test_queue_file :: proc(t: ^testing.T, win: ^platform.Window, data: ^platform.Drag_Data) -> (platform.Event, bool) {
+	allowed := platform.Drop_Effects {.Copy}
+	if !testing.expect(t, platform.drop_inject(win, .Drop_Enter, {}, data, allowed)) do return {}, false
+	if !testing.expect(t, platform.drop_inject(win, .Drop, {}, allowed = allowed)) do return {}, false
+	events := platform.poll_events(win, false)
+	if !testing.expect_value(t, len(events), 2) do return {}, false
+	enter, release := events[0], events[1]
+	if !testing.expect(t, enter.injected && release.injected && enter.kind == .Drop_Enter && release.kind == .Drop &&
+		enter.drop_offer != 0 && release.drop_offer == enter.drop_offer) do return {}, false
+	if !testing.expect_value(t, release.drop_allowed, allowed) do return {}, false
+	offered := platform.drop_data(win, release.drop_offer)
+	if !testing.expect(t, offered != nil) || !testing.expect_value(t, offered.files.count, 1) do return {}, false
+	return release, testing.expect_value(t, offered.files.data[0], data.files.data[0])
+}
+
 @(test)
 darwin_file_drop_keeps_external_files_out_of_tab_dispatch :: proc(t: ^testing.T) {
+	files := Drop_Test_Fixture {name = "file #.txt"}
+	defer drop_test_fixture_destroy(t, &files)
+	if !drop_test_fixture_prepare(t, &files) do return
 	app := test_app(t)
 	win := platform.open_window_offscreen("file drop", DROP_TEST_SIZE)
 	if !testing.expect(t, win != nil) do return
 	defer platform.destroy_window(win)
+	if !testing.expect(t, dnd_target_enable(win)) do return
 	app.bare.win = win
 	defer app.bare.win = nil
 
-	folder, create_error := os.make_directory_temp("", "wren-file-drop-*", context.temp_allocator)
-	if !testing.expect_value(t, create_error, os.Error.None) do return
-	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
-	filename := path.join(folder, "file #.txt", allocator = context.temp_allocator)
-	if !testing.expect_value(t, os.write_entire_file(filename, []u8 {}), os.Error.None) do return
 	data: platform.Drag_Data
 	defer collections.destroy(&data.files)
-	if !testing.expect_value(t, collections.append(&data.files, filename), memory.Allocator_Error.None) do return
-	if !testing.expect(t, platform.drop_inject(win, .Drop_Enter, {}, &data)) do return
-	if !testing.expect(t, platform.drop_inject(win, .Drop, {})) do return
-	release, released := injected_drop_event(t, win, .Drop)
+	if !testing.expect_value(t, collections.append(&data.files, files.filename), memory.Allocator_Error.None) do return
+	release, released := drop_test_queue_file(t, win, &data)
 	if !released do return
 	app.tab_drop_span = {release.stamp, release.stamp}
 	testing.expect(t, tab_drop_in_span(app.tab_drop_span, release.stamp))
@@ -40,30 +87,44 @@ darwin_file_drop_keeps_external_files_out_of_tab_dispatch :: proc(t: ^testing.T)
 
 @(test)
 darwin_file_drop_discards_pending_files_on_an_inactive_target :: proc(t: ^testing.T) {
+	files: Drop_Test_Fixture
+	defer drop_test_fixture_destroy(t, &files)
+	if !drop_test_fixture_prepare(t, &files) do return
 	app := test_app(t)
 	win := platform.open_window_offscreen("disabled file drop", DROP_TEST_SIZE)
 	if !testing.expect(t, win != nil) do return
 	defer platform.destroy_window(win)
 	app.bare.win = win
-	defer app.bare.win = nil
+	defer { app.bare.win = nil; app.bare.closing = false }
 	app.dnd.cfg.open_files = true
 
-	folder, create_error := os.make_directory_temp("", "wren-file-drop-*", context.temp_allocator)
-	if !testing.expect_value(t, create_error, os.Error.None) do return
-	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	// Keep one worker available so the pool cannot mask an invalid submission.
+	WORKERS :: 1
+	host.blocking_init(&app.blocking, &app.loop, WORKERS)
+	defer {
+		file_drop_stop(app)
+		host.blocking_destroy(&app.blocking)
+		host.loop_drain(&app.loop)
+	}
+
 	data: platform.Drag_Data
 	defer collections.destroy(&data.files)
-	if !testing.expect_value(t, collections.append(&data.files, folder), memory.Allocator_Error.None) do return
+	if !testing.expect_value(t, collections.append(&data.files, files.folder), memory.Allocator_Error.None) do return
 	testing.expect(t, !platform.drop_target_enabled(win))
+	testing.expect(t, !platform.drop_inject(win, .Drop_Enter, {}, &data, {.Copy}))
 
 	for closing in ([]bool { false, true }) {
-		app.bare.closing = closing
-		if !testing.expect(t, platform.drop_inject(win, .Drop_Enter, {}, &data)) do return
-		if !testing.expect(t, platform.drop_inject(win, .Drop, {})) do return
-		release, released := injected_drop_event(t, win, .Drop)
+		if !testing.expect(t, dnd_target_enable(win)) do return
+		release, released := drop_test_queue_file(t, win, &data)
 		if !released do return
+		// Deactivation must happen after Trame has queued the release.
+		if !closing && !testing.expect(t, platform.drop_target_enable(win, false)) do return
+		app.bare.closing = closing
+		testing.expect_value(t, platform.drop_target_enabled(win), closing)
+		if !testing.expect(t, platform.drop_has_files(win, release.drop_offer)) do return
 		dnd_external(app, release)
 		testing.expect_value(t, app.bare.tabs.count, 0)
+		if !testing.expect(t, app.dnd.pending == nil) do return
 		testing.expect(t, !platform.drop_has_files(win, release.drop_offer))
 	}
 }

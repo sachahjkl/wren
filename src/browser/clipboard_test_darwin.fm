@@ -1,0 +1,904 @@
+#+build darwin
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:platform"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:dom"
+#import "wb:forms"
+#import "wb:host"
+#import "wb:images"
+#import "wb:page"
+
+@(private = "file") CLIPBOARD_TEST_SIZE :: [1, 1]
+@(private = "file") CLIPBOARD_TEST_WORKERS :: 1
+@(private = "file") CLIPBOARD_TEST_NATIVE_CAPACITY :: 32
+@(private = "file") CLIPBOARD_TEST_WAIT_MS :: 20
+@(private = "file") CLIPBOARD_TEST_DEADLINE :: 5 * time.Second
+@(private = "file") CLIPBOARD_TEST_ADDRESS :: "https://clipboard.invalid/"
+@(private = "file") CLIPBOARD_TEST_MARKUP :: `<body><input id="field" value="keep"><input id="other" value="untouched"><b id="rich">rich text</b></body>`
+
+@(private = "file")
+clipboard_test_window :: proc(t: ^testing.T, app: ^App, w: ^Browser_Window, id: int) -> bool {
+	w.id  = id
+	w.win = platform.open_window_offscreen("clipboard fixture", CLIPBOARD_TEST_SIZE)
+	if !testing.expect(t, w.win != nil && platform.is_offscreen(w.win)) do return false
+	_ = collections.append(&app.windows, w)
+	return true
+}
+
+@(private = "file")
+clipboard_test_window_destroy :: proc(app: ^App, w: ^Browser_Window) {
+	for candidate, index in collections.to_slice(&app.windows) {
+		if candidate == w { collections.ordered_remove(&app.windows, index); break }
+	}
+
+	if app.windows.count == 0 { collections.destroy(&app.windows) }
+	platform.destroy_window(w.win)
+	w.win = nil
+	forms_shell_destroy(&w.own.forms)
+	collections.destroy(&w.tabs)
+}
+
+@(private = "file")
+clipboard_test_document :: proc(app: ^App, settings: ^page.Settings, scope: ^base.Scope) -> ^page.Page {
+	app.loader.loop = &app.loop
+	document       := page.page_create(&app.loop, &app.loader, settings, scope, CLIPBOARD_TEST_ADDRESS)
+	page.load_html(document, transmute([]u8) string(CLIPBOARD_TEST_MARKUP))
+	return document
+}
+
+@(private = "file")
+clipboard_test_key :: proc(app: ^App, tab: ^Tab, key: platform.Key) -> bool {
+	return forms_route_event(app, tab, {kind = .Key_Press, .key, mods = {.Ctrl}, super = true}, 0)
+}
+
+@(private = "file")
+clipboard_test_prepared :: proc(t: ^testing.T, app: ^App) -> bool {
+	start := time.monotonic_now()
+
+	for app.clipboard_workers.preparing > 0 && time.monotonic_since(start) < CLIPBOARD_TEST_DEADLINE {
+		host.loop_wait(&app.loop, CLIPBOARD_TEST_WAIT_MS)
+	}
+
+	return testing.expect_value(t, app.clipboard_workers.preparing, 0)
+}
+
+@(private = "file")
+clipboard_test_reply :: proc(t: ^testing.T, w: ^Browser_Window, write, ok: bool) -> (platform.Event, bool) {
+	events := platform.poll_events(w.win, false)
+
+	for event in events {
+		if event.kind == .Clipboard_Data && event.clipboard.write == write {
+			return event, testing.expect_value(t, event.clipboard.ok, ok)
+		}
+	}
+
+	testing.expect(t, false, "the offscreen window has a clipboard reply")
+	return {}, false
+}
+
+@(test)
+darwin_browser_clipboard_paste_keeps_its_document :: proc(t: ^testing.T) {
+	host.main_stack_ensure()
+	app := test_app(t)
+	if !testing.expect(t, page.register_imports()) do return
+	defer page.process_shutdown()
+	w := &app.bare
+	if !clipboard_test_window(t, app, w, 1) do return
+	defer clipboard_test_window_destroy(app, w)
+	defer platform.set_clipboard(w.win, "")
+	host.blocking_init(&app.blocking, &app.loop, CLIPBOARD_TEST_WORKERS)
+	defer { clipboard_workers_shutdown(app); host.blocking_destroy(&app.blocking) }
+	state: ui.State
+	ui.use(&state)
+	defer ui.use(nil)
+	keyboard_move(app, .Page)
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("clipboard paste")
+	defer base.scope_close(scope)
+	tab, other_tab := tab_new_bare(app, w), tab_new_bare(app, w)
+	tab.kind, other_tab.kind = .Web, .Web
+	document := clipboard_test_document(app, &settings, scope)
+	other    := clipboard_test_document(app, &settings, scope)
+	tab.page, other_tab.page = document, other
+	defer {
+		tab.page, other_tab.page = nil, nil
+		page.page_close(document)
+		page.page_close(other)
+		host.loop_drain(&app.loop)
+	}
+	field := dom.find_by_id(document.doc, "field")
+	form  := page.page_forms(document)
+	if !testing.expect(t, forms.focus(form, field)) do return
+	forms.select_all(form, field)
+	platform.set_clipboard(w.win, "pasted")
+
+	testing.expect(t, clipboard_test_key(app, tab, .V))
+	testing.expect_value(t, forms.edit_text(form, field), "keep")
+	tab_select(app, 1)
+	switched := clipboard_test_reply(t, w, false, true) or { return }
+	clipboard_events(app, w, {switched})
+	testing.expect_value(t, forms.edit_text(form, field), "keep")
+	testing.expect_value(t, forms.edit_text(page.page_forms(other), dom.find_by_id(other.doc, "field")), "keep")
+	tab_select(app, 0)
+
+	testing.expect(t, clipboard_test_key(app, tab, .V))
+	tab.page   = other
+	navigated := clipboard_test_reply(t, w, false, true) or { return }
+	clipboard_events(app, w, {navigated})
+	testing.expect_value(t, forms.edit_text(form, field), "keep")
+	tab.page = document
+
+	testing.expect(t, clipboard_test_key(app, tab, .V))
+	other_field := dom.find_by_id(document.doc, "other")
+	testing.expect(t, forms.focus(form, other_field))
+	refocused := clipboard_test_reply(t, w, false, true) or { return }
+	clipboard_events(app, w, {refocused})
+	testing.expect_value(t, forms.edit_text(form, other_field), "untouched")
+	testing.expect_value(t, forms.edit_text(form, field), "keep")
+	testing.expect(t, forms.focus(form, field))
+	forms.select_all(form, field)
+
+	script :: `
+		document.getElementById("field").addEventListener("paste", event => {
+			document.body.setAttribute("data-cancelled", String(event.cancelable));
+			event.preventDefault();
+		}, {once: true});
+	`
+	if !testing.expect_value(t, page.js_run(document, transmute([]u8) string(script), "paste.js"), .Ok) do return
+	testing.expect(t, clipboard_test_key(app, tab, .V))
+	cancelled := clipboard_test_reply(t, w, false, true) or { return }
+	clipboard_events(app, w, {cancelled})
+	cancelled_by_script, _ := dom.get_attribute(document.doc, document.body, "data-cancelled")
+	testing.expect_value(t, cancelled_by_script, "true")
+	testing.expect_value(t, forms.edit_text(form, field), "keep")
+
+	testing.expect(t, clipboard_test_key(app, tab, .V))
+	delivered := clipboard_test_reply(t, w, false, true) or { return }
+	batch: Clipboard_Batch
+	defer clipboard_batch_free(&batch)
+	clipboard_collect(app, w, {delivered}, &batch)
+	_ = platform.poll_events(w.win, false)
+	clipboard_deliver_batch(app, w, &batch)
+	testing.expect_value(t, forms.edit_text(form, field), "pasted")
+	clipboard_deliver_batch(app, w, &batch)
+
+	// Refuse the disposal while its slot still owns the taken reply.
+	host.blocking_flush(&app.blocking)
+	app.blocking.loop = nil
+	clipboard_batch_free(&batch)
+	app.blocking.loop = &app.loop
+	retrying         := false
+
+	for &job in app.clipboard_workers.jobs { retrying ||= job.phase == .Disposal && job.payload.reply.text == "pasted" }
+
+	testing.expect(t, retrying)
+	clipboard_recheck(app)
+	host.blocking_flush(&app.blocking)
+	host.loop_drain(&app.loop)
+
+	for &job in app.clipboard_workers.jobs { testing.expect(t, job.phase == .Free) }
+}
+
+@(test)
+darwin_browser_clipboard_cut_waits_for_publication :: proc(t: ^testing.T) {
+	app := test_app(t)
+	w   := &app.bare
+	if !clipboard_test_window(t, app, w, 1) do return
+	defer clipboard_test_window_destroy(app, w)
+	defer platform.set_clipboard(w.win, "")
+	host.blocking_init(&app.blocking, &app.loop, CLIPBOARD_TEST_WORKERS)
+	defer { clipboard_workers_shutdown(app); host.blocking_destroy(&app.blocking) }
+	state: ui.State
+	ui.use(&state)
+	defer ui.use(nil)
+	keyboard_move(app, .Page)
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("clipboard cut")
+	defer base.scope_close(scope)
+	tab      := tab_new_bare(app, w)
+	tab.kind  = .Web
+	document := clipboard_test_document(app, &settings, scope)
+	tab.page  = document
+	defer { tab.page = nil; page.page_close(document); host.loop_drain(&app.loop) }
+	field := dom.find_by_id(document.doc, "field")
+	form  := page.page_forms(document)
+	testing.expect(t, forms.focus(form, field))
+	forms.select_all(form, field)
+	platform.set_clipboard(w.win, "prior")
+
+	app.blocking.loop = nil
+	testing.expect(t, clipboard_test_key(app, tab, .X))
+	app.blocking.loop = &app.loop
+	testing.expect_value(t, forms.selected_text(form, field), "keep")
+	testing.expect_value(t, platform.get_clipboard(w.win, context.temp_allocator), "prior")
+	clipboard_recheck(app)
+
+	testing.expect(t, clipboard_test_key(app, tab, .X))
+
+	// Fill Trame's queue without reading any native pasteboard.
+	for _ in 0..<CLIPBOARD_TEST_NATIVE_CAPACITY { testing.expect(t, platform.clipboard_request(w.win, .Text) != 0) }
+
+	testing.expect_value(t, platform.clipboard_request(w.win, .Text), u64(0))
+	if !clipboard_test_prepared(t, app) do return
+	testing.expect_value(t, forms.edit_text(form, field), "keep")
+	testing.expect_value(t, platform.get_clipboard(w.win, context.temp_allocator), "prior")
+	clipboard_events(app, w, platform.poll_events(w.win, false))
+
+	testing.expect(t, clipboard_test_key(app, tab, .X))
+	if !clipboard_test_prepared(t, app) do return
+	testing.expect_value(t, forms.edit_text(form, field), "keep")
+	ack := clipboard_test_reply(t, w, true, true) or { return }
+	testing.expect_value(t, forms.edit_text(form, field), "keep")
+	clipboard_events(app, w, {ack})
+	testing.expect_value(t, platform.get_clipboard(w.win, context.temp_allocator), "keep")
+	testing.expect_value(t, forms.edit_text(form, field), "")
+}
+
+@(test)
+darwin_browser_clipboard_preparations_publish_in_request_order :: proc(t: ^testing.T) {
+	app   := test_app(t)
+	first := &app.bare
+	second: Browser_Window
+	if !clipboard_test_window(t, app, first, 1) do return
+	defer clipboard_test_window_destroy(app, first)
+	defer platform.set_clipboard(first.win, "")
+	if !clipboard_test_window(t, app, &second, 2) do return
+	defer clipboard_test_window_destroy(app, &second)
+	host.blocking_init(&app.blocking, &app.loop, CLIPBOARD_TEST_WORKERS)
+	defer { clipboard_workers_shutdown(app); host.blocking_destroy(&app.blocking) }
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("clipboard publication order")
+	defer base.scope_close(scope)
+	one, two := tab_new_bare(app, first), tab_new_bare(app, &second)
+	a, b     := clipboard_test_document(app, &settings, scope), clipboard_test_document(app, &settings, scope)
+	one.page, two.page = a, b
+	defer { one.page, two.page = nil, nil; page.page_close(a); page.page_close(b); host.loop_drain(&app.loop) }
+	first_target, first_ok   := clipboard_copy_target(app, first, a, .Web_Write)
+	second_target, second_ok := clipboard_copy_target(app, &second, b, .Web_Write)
+	if !testing.expect(t, first_ok && second_ok) do return
+	prior, later := clipboard_reserve(app, first, first_target), clipboard_reserve(app, &second, second_target)
+	if !testing.expect(t, prior != nil && later != nil) do return
+	clipboard_enqueue(app, prior, .Preparing)
+	clipboard_enqueue(app, later, .Preparing)
+	prior.payload.text, later.payload.text = "first", "second"
+	app.clipboard_workers.preparing        = 2
+	platform.set_clipboard(first.win, "initial")
+
+	if !testing.expect(t, host.thread_call(clipboard_prepare, later, "prepare later write")) do return
+	clipboard_prepared(later)
+	testing.expect(t, later.phase == .Ready)
+	testing.expect_value(t, platform.get_clipboard(second.win, context.temp_allocator), "initial")
+	if !testing.expect(t, host.thread_call(clipboard_prepare, prior, "prepare first write")) do return
+	clipboard_prepared(prior)
+	testing.expect(t, later.phase == .Ready)
+	_ = platform.poll_events(second.win, false)
+	testing.expect_value(t, platform.get_clipboard(second.win, context.temp_allocator), "initial")
+
+	first_ack := clipboard_test_reply(t, first, true, true) or { return }
+	testing.expect_value(t, platform.get_clipboard(first.win, context.temp_allocator), "first")
+	clipboard_events(app, first, {first_ack})
+	second_ack := clipboard_test_reply(t, &second, true, true) or { return }
+	clipboard_events(app, &second, {second_ack})
+	testing.expect_value(t, platform.get_clipboard(second.win, context.temp_allocator), "second")
+}
+
+@(private = "file")
+Copy_Interruption :: enum { Later_Write, Prevent_Default, Navigate, Close, Expire, Refuse_Work, Stop }
+
+@(private = "file")
+clipboard_test_interruption :: proc(t: ^testing.T, reason: Copy_Interruption) {
+	host.main_stack_ensure()
+	before := base.mem_stats()
+	defer {
+		after := base.mem_stats()
+		testing.expect_value(t, after.bad_frees, before.bad_frees)
+		testing.expect_value(t, after.foreign_frees, before.foreign_frees)
+	}
+	app := test_app(t)
+	w   := &app.bare
+	if !clipboard_test_window(t, app, w, 1) do return
+	defer clipboard_test_window_destroy(app, w)
+	defer platform.set_clipboard(w.win, "")
+	clock: host.Virtual_Clock
+	host.clock_virtual(&app.loop, &clock)
+	defer host.clock_virtual(&app.loop, nil)
+	host.blocking_init(&app.blocking, &app.loop, CLIPBOARD_TEST_WORKERS)
+	defer host.blocking_destroy(&app.blocking)
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("clipboard selection interruption")
+	defer base.scope_close(scope)
+	tab      := tab_new_bare(app, w)
+	tab.kind  = .Web
+	document := clipboard_test_document(app, &settings, scope)
+	tab.page  = document
+	defer { tab.page = nil; page.page_close(document); host.loop_drain(&app.loop) }
+	defer if !app.clipboard_workers.stopping { clipboard_workers_shutdown(app) }
+	platform.set_clipboard(w.win, "prior")
+	_ = page.styles(document, f32(CLIPBOARD_TEST_SIZE.x), f32(CLIPBOARD_TEST_SIZE.y), 1)
+	if !testing.expect(t, page.selection_select_contents(document, document.body)) do return
+
+	// Use a real DOM listener. A script can issue a second write before the first capture resumes.
+	Observer :: struct { app: ^App, tab: ^Tab, reason: Copy_Interruption, calls: int, queued: bool }
+	observer := Observer {.app, .tab, .reason}
+	dispatch := &document.dp
+	invoke, user, window, other := dispatch.invoke, dispatch.user, dispatch.window, dispatch.other
+	defer { dispatch.invoke, dispatch.user, dispatch.window, dispatch.other = invoke, user, window, other }
+	dispatch.user, dispatch.window, dispatch.other = &observer, nil, nil
+	dispatch.invoke = proc(user: rawptr, _: dom.Listener, event: base.Handle) -> bool {
+		probe       := (^Observer)(user)
+		document    := probe.tab.page
+		probe.calls += 1
+		switch probe.reason {
+		case .Later_Write, .Prevent_Default:
+			if probe.reason == .Prevent_Default {
+				copy_event := base.pool_get(&document.dp.events, event)
+				if copy_event.cancelable { copy_event.default_prevented = true }
+			}
+			w      := active_window(probe.app)
+			target := clipboard_copy_target(probe.app, w, document, .Web_Write) or { return false }
+			probe.queued = clipboard_write_start(probe.app, w, target, text = "later")
+		case .Navigate:
+			// Returning to the same document after a cancelled navigation cannot restore the old copy.
+			probe.tab.nav_state.started += 1
+		case .Close, .Expire, .Refuse_Work, .Stop:
+		}
+		return true
+	}
+	_, listener_error := dom.add_listener(document.doc, document.body, "copy", 0, 0, false, false, false)
+	if !testing.expect_value(t, listener_error, dom.Error.None) do return
+	if !testing.expect(t, copy_selection(app, tab)) do return
+	job := &app.clipboard_workers.jobs[0]
+	if !testing.expect(t, job.phase == .Preparing && job.order != 0 && observer.calls == 0) do return
+	start := time.monotonic_now()
+
+	for observer.calls == 0 && time.monotonic_since(start) < CLIPBOARD_TEST_DEADLINE {
+		_ = host.loop_wait(&app.loop, CLIPBOARD_TEST_WAIT_MS)
+	}
+
+	if !testing.expect_value(t, observer.calls, 1) do return
+
+	switch reason {
+	case .Later_Write, .Prevent_Default:
+		if !testing.expect(t, observer.queued) || !clipboard_test_prepared(t, app) do return
+		if reason == .Later_Write {
+			first := clipboard_test_reply(t, w, true, true) or { return }
+			testing.expect_value(t, platform.get_clipboard(w.win, context.temp_allocator), "rich text")
+			clipboard_events(app, w, {first})
+		}
+		last := clipboard_test_reply(t, w, true, true) or { return }
+		clipboard_events(app, w, {last})
+		testing.expect_value(t, platform.get_clipboard(w.win, context.temp_allocator), "later")
+	case .Navigate:
+		testing.expect_value(t, app.clipboard_workers.preparing, 0)
+	case .Close:
+		w.closing = true
+		_         = host.run_ready(&app.loop)
+		w.closing = false
+	case .Expire:
+		host.clock_move(&app.loop, time.Duration(job.deadline - host.now_ns(&app.loop)))
+		_ = host.run_ready(&app.loop)
+	case .Refuse_Work:
+		// The listener returned. The next local turn will submit serialization to the pool.
+		host.blocking_flush(&app.blocking)
+		app.blocking.loop = nil
+		_ = host.run_ready(&app.loop)
+		app.blocking.loop = &app.loop
+		if !testing.expect(t, job.phase == .Disposal && job.payload.has_arena) do return
+		clipboard_recheck(app)
+	case .Stop:
+		if !testing.expect(t, job.phase == .Preparing && job.payload.has_arena) do return
+		clipboard_workers_shutdown(app)
+	}
+	if !clipboard_test_prepared(t, app) do return
+	testing.expect_value(t, w.clipboard.awaiting, 0)
+	if reason != .Later_Write && reason != .Prevent_Default {
+		_ = platform.poll_events(w.win, false)
+		testing.expect_value(t, platform.get_clipboard(w.win, context.temp_allocator), "prior")
+	}
+	finish := time.monotonic_now()
+
+	for job.phase != .Free && time.monotonic_since(finish) < CLIPBOARD_TEST_DEADLINE {
+		_ = host.loop_wait(&app.loop, CLIPBOARD_TEST_WAIT_MS)
+	}
+
+	if !testing.expect(t, job.phase == .Free) do return
+	testing.expect_value(t, observer.calls, 1)
+	if reason == .Stop {
+		testing.expect(t, clipboard_reserve(app, w, {}) == nil)
+	} else {
+		reused := clipboard_reserve(app, w, {})
+		if !testing.expect(t, reused == job) do return
+		_ = host.run_ready(&app.loop)
+		testing.expect(t, reused.phase == .Building)
+		clipboard_retire(app, reused)
+	}
+}
+
+@(test)
+darwin_browser_clipboard_selection_precedes_listener_write :: proc(t: ^testing.T) { clipboard_test_interruption(t, .Later_Write) }
+
+@(test)
+darwin_browser_clipboard_selection_cancel_keeps_listener_write :: proc(t: ^testing.T) { clipboard_test_interruption(t, .Prevent_Default) }
+
+@(test)
+darwin_browser_clipboard_selection_stops_at_navigation :: proc(t: ^testing.T) { clipboard_test_interruption(t, .Navigate) }
+
+@(test)
+darwin_browser_clipboard_selection_stops_at_close :: proc(t: ^testing.T) { clipboard_test_interruption(t, .Close) }
+
+@(test)
+darwin_browser_clipboard_selection_checks_deadline :: proc(t: ^testing.T) { clipboard_test_interruption(t, .Expire) }
+
+@(test)
+darwin_browser_clipboard_selection_retries_disposal :: proc(t: ^testing.T) { clipboard_test_interruption(t, .Refuse_Work) }
+
+@(test)
+darwin_browser_clipboard_selection_drains_at_shutdown :: proc(t: ^testing.T) { clipboard_test_interruption(t, .Stop) }
+
+@(test)
+darwin_browser_clipboard_rich_selection_confirms_all_flavours :: proc(t: ^testing.T) {
+	app := test_app(t)
+	w   := &app.bare
+	if !clipboard_test_window(t, app, w, 1) do return
+	defer clipboard_test_window_destroy(app, w)
+	defer platform.set_clipboard(w.win, "")
+	host.blocking_init(&app.blocking, &app.loop, CLIPBOARD_TEST_WORKERS)
+	defer { clipboard_workers_shutdown(app); host.blocking_destroy(&app.blocking) }
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("clipboard rich copy")
+	defer base.scope_close(scope)
+	tab      := tab_new_bare(app, w)
+	tab.kind  = .Web
+	document := clipboard_test_document(app, &settings, scope)
+	tab.page  = document
+	defer { tab.page = nil; page.page_close(document); host.loop_drain(&app.loop) }
+
+	platform.set_clipboard(w.win, "prior")
+	_ = page.styles(document, f32(CLIPBOARD_TEST_SIZE.x), f32(CLIPBOARD_TEST_SIZE.y), 1)
+	testing.expect(t, page.selection_select_contents(document, document.body))
+	if !testing.expect(t, copy_selection(app, tab)) || !clipboard_test_prepared(t, app) do return
+	testing.expect_value(t, platform.get_clipboard(w.win, context.temp_allocator), "prior")
+	ack := clipboard_test_reply(t, w, true, true) or { return }
+	clipboard_events(app, w, {ack})
+	testing.expect_value(t, platform.get_clipboard(w.win, context.temp_allocator), "rich text")
+	html, source, ok := platform.clipboard_get_html(w.win, context.temp_allocator)
+	testing.expect(t, ok && strings.contains(html, "<b") && strings.contains(html, "rich text"))
+	testing.expect_value(t, source, CLIPBOARD_TEST_ADDRESS)
+
+	// A padded frame must remain readable after the cache gives up its reference.
+	PADDED_STRIDE :: 12
+	RGBA_BYTES :: 4
+	allocator := base.process_allocator()
+	image     := memory.new(images.Image, allocator) or { return }
+	image.allocator = allocator
+	image.frames    = memory.make_slice(images.Frame, 1, allocator) or { images.image_destroy(image); return }
+	pixels         := memory.make_slice(u8, 2 * PADDED_STRIDE, allocator) or { images.image_destroy(image); return }
+	image.frames[0].pixels = pixels
+	copy(pixels, []u8 {100, 25, 50, 255, 0, 0, 0, 255})
+	copy(pixels[PADDED_STRIDE:], []u8 {25, 50, 100, 255, 0, 0, 0, 255})
+	started := clipboard_set_image(app, document, {.pixels, owner = image, width = 2, height = 2, stride = PADDED_STRIDE})
+	images.image_destroy(image)
+	if !testing.expect(t, started) || !clipboard_test_prepared(t, app) do return
+	image_ack := clipboard_test_reply(t, w, true, true) or { return }
+	clipboard_events(app, w, {image_ack})
+	copied, copied_ok := platform.clipboard_get_image(w.win, context.temp_allocator)
+	if !testing.expect(t, copied_ok && copied.size == { 2, 2 }) do return
+	testing.expect(t, copied.rgba[0] == 100 && copied.rgba[2 * RGBA_BYTES] == 25)
+	formats := platform.clipboard_format_names(w.win, context.temp_allocator)
+	testing.expect_value(t, len(formats), 1)
+	if len(formats) == 1 { testing.expect_value(t, formats[0], "image/png") }
+}
+
+@(test)
+darwin_browser_clipboard_web_promises_stay_on_origin :: proc(t: ^testing.T) {
+	host.main_stack_ensure()
+	app := test_app(t)
+	if !testing.expect(t, page.register_imports()) do return
+	defer page.process_shutdown()
+	first := &app.bare
+	second: Browser_Window
+	if !clipboard_test_window(t, app, first, 1) do return
+	defer clipboard_test_window_destroy(app, first)
+	defer platform.set_clipboard(first.win, "")
+	if !clipboard_test_window(t, app, &second, 2) do return
+	defer clipboard_test_window_destroy(app, &second)
+	host.blocking_init(&app.blocking, &app.loop, CLIPBOARD_TEST_WORKERS)
+	defer { clipboard_workers_shutdown(app); host.blocking_destroy(&app.blocking) }
+	clipboard_js_init(app)
+	defer clipboard_js_destroy(app)
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("navigator clipboard")
+	defer base.scope_close(scope)
+	one, two := tab_new_bare(app, first), tab_new_bare(app, &second)
+	one.kind, two.kind = .Web, .Web
+	a := clipboard_test_document(app, &settings, scope)
+	b := clipboard_test_document(app, &settings, scope)
+	one.page, two.page = a, b
+	defer { one.page, two.page = nil, nil; page.page_close(a); page.page_close(b); host.loop_drain(&app.loop) }
+	_ = tab_new_bare(app, first)
+	script :: `navigator.clipboard.readText().then(text => document.body.setAttribute("data-read", text));`
+	if !testing.expect_value(t, page.js_run(a, transmute([]u8) string(script), "read-a.js"), .Ok) do return
+	if !testing.expect_value(t, page.js_run(b, transmute([]u8) string(script), "read-b.js"), .Ok) do return
+	platform.set_clipboard(second.win, "second")
+	got_b := clipboard_test_reply(t, &second, false, true) or { return }
+	// Both native queues start with the same id. The second window cannot complete the first request.
+	testing.expect_value(t, app.clipboard_workers.jobs[0].id, got_b.clipboard.id)
+	clipboard_events(app, first, {got_b})
+	clipboard_events(app, &second, {got_b})
+	host.loop_drain(&app.loop)
+	text_b, _    := dom.get_attribute(b.doc, b.body, "data-read")
+	_, settled_a := dom.get_attribute(a.doc, a.body, "data-read")
+	testing.expect_value(t, text_b, "second")
+	testing.expect(t, !settled_a)
+
+	tab_select(app, 1)
+	platform.set_clipboard(first.win, "first")
+	got_a := clipboard_test_reply(t, first, false, true) or { return }
+	clipboard_events(app, first, {got_a})
+	host.loop_drain(&app.loop)
+	text_a, _ := dom.get_attribute(a.doc, a.body, "data-read")
+	testing.expect_value(t, text_a, "first")
+
+	write :: `navigator.clipboard.writeText("acknowledged").then(() => document.body.setAttribute("data-written", "yes"));`
+	if !testing.expect_value(t, page.js_run(a, transmute([]u8) string(write), "write-a.js"), .Ok) do return
+	if !clipboard_test_prepared(t, app) do return
+	_, wrote_early := dom.get_attribute(a.doc, a.body, "data-written")
+	testing.expect(t, !wrote_early)
+	ack := clipboard_test_reply(t, first, true, true) or { return }
+	clipboard_events(app, first, {ack})
+	host.loop_drain(&app.loop)
+	written, _ := dom.get_attribute(a.doc, a.body, "data-written")
+	testing.expect_value(t, written, "yes")
+	testing.expect_value(t, platform.get_clipboard(first.win, context.temp_allocator), "acknowledged")
+
+	empty :: `navigator.clipboard.writeText("").then(() => navigator.clipboard.readText()).then(text => document.body.setAttribute("data-empty", String(text === "")));`
+	if !testing.expect_value(t, page.js_run(a, transmute([]u8) string(empty), "empty-a.js"), .Ok) do return
+	if !clipboard_test_prepared(t, app) do return
+	empty_ack := clipboard_test_reply(t, first, true, true) or { return }
+	clipboard_events(app, first, {empty_ack})
+	host.loop_drain(&app.loop)
+	empty_read := clipboard_test_reply(t, first, false, true) or { return }
+	clipboard_events(app, first, {empty_read})
+	host.loop_drain(&app.loop)
+	empty_text, _ := dom.get_attribute(a.doc, a.body, "data-empty")
+	testing.expect_value(t, empty_text, "true")
+
+	moved :: `navigator.clipboard.readText().then(
+		() => document.body.setAttribute("data-moved", "wrong"),
+		() => document.body.setAttribute("data-moved", "rejected"));`
+	if !testing.expect_value(t, page.js_run(a, transmute([]u8) string(moved), "move-a.js"), .Ok) do return
+	if !testing.expect(t, tab_move(app, one, &second, devtools_follow = false)) do return
+	moved_reply := clipboard_test_reply(t, first, false, true) or { return }
+	clipboard_events(app, first, {moved_reply})
+	host.loop_drain(&app.loop)
+	moved_result, _ := dom.get_attribute(a.doc, a.body, "data-moved")
+	testing.expect_value(t, moved_result, "rejected")
+	_, other_result := dom.get_attribute(b.doc, b.body, "data-moved")
+	testing.expect(t, !other_result)
+}
+
+@(private = "file")
+Clipboard_Read_Scenario :: enum { Paste, Listener_Read_First, Listener_Write_First, Invalid_Targets, Refused, Expired, Shutdown }
+
+@(private = "file")
+clipboard_test_read_order :: proc(t: ^testing.T, scenario: Clipboard_Read_Scenario) {
+	host.main_stack_ensure()
+	app := test_app(t)
+	if !testing.expect(t, page.register_imports()) do return
+	defer page.process_shutdown()
+	window := &app.bare
+	other_window: Browser_Window
+	FIRST\  _WINDOW :: 1
+	SECOND\ _WINDOW :: 2
+	if !clipboard_test_window(t, app, window, FIRST_WINDOW) do return
+	defer clipboard_test_window_destroy(app, window)
+	if !clipboard_test_window(t, app, &other_window, SECOND_WINDOW) do return
+	defer clipboard_test_window_destroy(app, &other_window)
+	defer platform.set_clipboard(window.win, "")
+	clock: host.Virtual_Clock
+	host.clock_virtual(&app.loop, &clock)
+	defer host.clock_virtual(&app.loop, nil)
+	host.blocking_init(&app.blocking, &app.loop, CLIPBOARD_TEST_WORKERS)
+	defer host.blocking_destroy(&app.blocking)
+	clipboard_js_init(app)
+	defer clipboard_js_destroy(app)
+	state: ui.State
+	ui.use(&state)
+	defer ui.use(nil)
+	keyboard_move(app, .Page)
+	settings := page.settings_default()
+	defer page.settings_destroy(&settings)
+	settings.threads.parse_html = false
+	scope := base.scope_make("ordered clipboard reads")
+	defer base.scope_close(scope)
+	tab, other_tab := tab_new_bare(app, window), tab_new_bare(app, &other_window)
+	tab.kind, other_tab.kind = .Web, .Web
+	document := clipboard_test_document(app, &settings, scope)
+	other    := clipboard_test_document(app, &settings, scope)
+	tab.page, other_tab.page = document, other
+	defer {
+		tab.page, other_tab.page = nil, nil
+		page.page_close(document)
+		page.page_close(other)
+		host.loop_drain(&app.loop)
+	}
+	defer if !app.clipboard_workers.stopping { clipboard_workers_shutdown(app) }
+
+	PRIOR\     _TEXT :: "prior"
+	SELECTION\ _TEXT :: "rich text"
+	LISTENER\  _TEXT :: "listener"
+	REJECTED_READ :: "rejected"
+	READ_SCRIPT :: `navigator.clipboard.readText().then(
+		text => document.body.setAttribute("data-read", text),
+		() => document.body.setAttribute("data-read", "rejected"));`
+	LATE_READ_SCRIPT :: `navigator.clipboard.readText().then(
+		text => document.body.setAttribute("data-late-read", text),
+		() => document.body.setAttribute("data-late-read", "rejected"));`
+	WRITE_SCRIPT :: `navigator.clipboard.writeText("listener");`
+	platform.set_clipboard(window.win, PRIOR_TEXT)
+	_      = page.styles(document, f32(CLIPBOARD_TEST_SIZE.x), f32(CLIPBOARD_TEST_SIZE.y), 1)
+	field := dom.find_by_id(document.doc, "field")
+	form  := page.page_forms(document)
+	if !testing.expect(t, forms.focus(form, field)) do return
+	forms.select_all(form, field)
+	rich := dom.find_by_id(document.doc, "rich")
+	if !testing.expect(t, page.selection_select_contents(document, rich)) do return
+
+	if scenario == .Listener_Read_First || scenario == .Listener_Write_First {
+		read_first :: `
+			document.body.addEventListener("copy", () => {
+				navigator.clipboard.readText().then(text => document.body.setAttribute("data-read", text));
+				navigator.clipboard.writeText("listener");
+			}, {once: true});`
+		write_first :: `
+			document.body.addEventListener("copy", event => {
+				event.preventDefault();
+				navigator.clipboard.writeText("listener");
+				navigator.clipboard.readText().then(text => document.body.setAttribute("data-read", text));
+			}, {once: true});`
+		script := scenario == .Listener_Read_First ?read_first: write_first
+		if !testing.expect_value(t, page.js_run(document, transmute([]u8) string(script), "copy-listener.js"), .Ok) do return
+	}
+
+	if scenario == .Shutdown {
+		// Leave a taken reply in the slot after the pool refuses its disposal.
+		if !testing.expect_value(t, page.js_run(document, transmute([]u8) string(READ_SCRIPT), "abandoned-read.js"), .Ok) do return
+		abandoned := clipboard_test_reply(t, window, false, true) or { return }
+		discarded: Clipboard_Batch
+		clipboard_collect(app, window, {abandoned}, &discarded)
+		app.blocking.loop = nil
+		clipboard_batch_free(&discarded)
+		app.blocking.loop = &app.loop
+		if !testing.expect(t, app.clipboard_workers.jobs[0].phase == .Disposal) do return
+		host.loop_drain(&app.loop)
+
+		// Keep a second reply in its batch and a third request in Trame's queue.
+		if !testing.expect_value(t, page.js_run(other, transmute([]u8) string(READ_SCRIPT), "held-read.js"), .Ok) do return
+		reply := clipboard_test_reply(t, &other_window, false, true) or { return }
+		batch: Clipboard_Batch
+		defer clipboard_batch_free(&batch)
+		clipboard_collect(app, &other_window, {reply}, &batch)
+		if !testing.expect(t, batch.count == 1 && batch.jobs[0].phase == .Collected) do return
+		if !testing.expect_value(t, page.js_run(document, transmute([]u8) string(READ_SCRIPT), "admitted-read.js"), .Ok) do return
+		testing.expect_value(t, window.clipboard.awaiting, 1)
+		if !testing.expect(t, copy_selection(app, tab)) || !clipboard_test_prepared(t, app) do return
+		if !testing.expect(t, clipboard_test_waiting(app, .Copy_Selection)) do return
+		if !testing.expect_value(t, page.js_run(other, transmute([]u8) string(READ_SCRIPT), "waiting-read.js"), .Ok) do return
+		testing.expect(t, clipboard_test_waiting(app, .Web_Read))
+		clipboard_workers_shutdown(app)
+		clipboard_deliver_batch(app, &other_window, &batch)
+
+		for &job in app.clipboard_workers.jobs { testing.expect(t, job.phase == .Free) }
+
+		testing.expect_value(t, window.clipboard.awaiting, 0)
+		testing.expect_value(t, other_window.clipboard.awaiting, 0)
+		testing.expect_value(t, app.clipboard_workers.timer, base.NIL_HANDLE)
+		_, delivered := dom.get_attribute(other.doc, other.body, "data-read")
+		testing.expect(t, !delivered)
+		return
+	}
+
+	if !testing.expect(t, copy_selection(app, tab)) do return
+	if scenario == .Paste || scenario == .Invalid_Targets {
+		form_clipboard_paste(app, document, form, field)
+		if !testing.expect(t, clipboard_test_waiting(app, .Paste)) do return
+		testing.expect_value(t, window.clipboard.awaiting, 0)
+	}
+	if scenario == .Invalid_Targets {
+		if !testing.expect_value(t, page.js_run(other, transmute([]u8) string(READ_SCRIPT), "closing-read.js"), .Ok) do return
+		// Close the second origin before admission. Reopen only after its rejection.
+		other_window.closing = true
+		clipboard_recheck(app)
+		other_window.closing = false
+		host.loop_drain(&app.loop)
+		result, _ := dom.get_attribute(other.doc, other.body, "data-read")
+		testing.expect_value(t, result, REJECTED_READ)
+	}
+
+	if !clipboard_test_prepared(t, app) do return
+	if scenario == .Listener_Read_First || scenario == .Listener_Write_First {
+		if !testing.expect(t, clipboard_test_waiting(app, .Web_Read)) do return
+	}
+	if scenario == .Invalid_Targets {
+		// Change the input after publication is admitted but before the paste can read.
+		forms.set_value(form, field, "changed")
+	}
+	if scenario == .Expired {
+		// This read's deadline expires before the write is acknowledged.
+		if !testing.expect_value(t, page.js_run(other, transmute([]u8) string(READ_SCRIPT), "expired-read.js"), .Ok) do return
+		if !testing.expect(t, clipboard_test_waiting(app, .Web_Read)) do return
+		write := &app.clipboard_workers.jobs[0]
+		host.clock_move(&app.loop, time.Duration(write.deadline - host.now_ns(&app.loop)))
+		start := time.monotonic_now()
+
+		for !write.cancelled && time.monotonic_since(start) < CLIPBOARD_TEST_DEADLINE {
+			_ = host.loop_wait(&app.loop, CLIPBOARD_TEST_WAIT_MS)
+		}
+
+		testing.expect(t, write.phase == .Awaiting && write.cancelled)
+		host.loop_drain(&app.loop)
+		result, _ := dom.get_attribute(other.doc, other.body, "data-read")
+		testing.expect_value(t, result, REJECTED_READ)
+		if !testing.expect_value(t, page.js_run(other, transmute([]u8) string(LATE_READ_SCRIPT), "late-write-read.js"), .Ok) do return
+		testing.expect(t, clipboard_test_waiting(app, .Web_Read))
+	}
+
+	acknowledgement := clipboard_test_reply(t, window, true, true) or { return }
+	late_read_deadline: i64
+	if scenario == .Expired {
+		for &job in app.clipboard_workers.jobs {
+			if job.target.operation == .Web_Read && job.phase == .Ready { late_read_deadline = job.deadline; break }
+		}
+
+		if !testing.expect(t, late_read_deadline > host.now_ns(&app.loop)) do return
+		host.clock_move(&app.loop, time.Duration(late_read_deadline - host.now_ns(&app.loop)) - time.Nanosecond)
+	}
+	if scenario == .Refused {
+		// Trame published the write. Only the original window can release the read.
+		if !testing.expect_value(t, page.js_run(other, transmute([]u8) string(READ_SCRIPT), "refused-read.js"), .Ok) do return
+		if !testing.expect(t, clipboard_test_waiting(app, .Web_Read)) do return
+		clipboard_events(app, &other_window, {acknowledgement})
+		testing.expect(t, clipboard_test_waiting(app, .Web_Read))
+
+		for _ in 0..<CLIPBOARD_TEST_NATIVE_CAPACITY {
+			testing.expect(t, platform.clipboard_request(other_window.win, .Text) != 0)
+		}
+	}
+	clipboard_events(app, window, {acknowledgement})
+
+	switch scenario {
+	case .Paste:
+		reply := clipboard_test_reply(t, window, false, true) or { return }
+		clipboard_events(app, window, {reply})
+		testing.expect_value(t, forms.edit_text(form, field), SELECTION_TEXT)
+	case .Listener_Read_First, .Listener_Write_First:
+		if scenario == .Listener_Read_First {
+			testing.expect(t, clipboard_test_waiting(app, .Web_Write))
+		}
+		reply := clipboard_test_reply(t, window, false, true) or { return }
+		clipboard_events(app, window, {reply})
+		host.loop_drain(&app.loop)
+		result, _ := dom.get_attribute(document.doc, document.body, "data-read")
+		testing.expect_value(t, result, scenario == .Listener_Read_First ?SELECTION_TEXT: LISTENER_TEXT)
+		if scenario == .Listener_Read_First {
+			last := clipboard_test_reply(t, window, true, true) or { return }
+			clipboard_events(app, window, {last})
+		}
+		testing.expect_value(t, platform.get_clipboard(window.win, context.temp_allocator), LISTENER_TEXT)
+	case .Invalid_Targets:
+		testing.expect_value(t, window.clipboard.awaiting, 0)
+		testing.expect_value(t, other_window.clipboard.awaiting, 0)
+		testing.expect_value(t, forms.edit_text(form, field), "changed")
+
+		if !testing.expect_value(t, page.js_run(other, transmute([]u8) string(WRITE_SCRIPT), "cross-window-write.js"), .Ok) do return
+		if !clipboard_test_prepared(t, app) do return
+		if !testing.expect_value(t, page.js_run(document, transmute([]u8) string(READ_SCRIPT), "navigating-read.js"), .Ok) do return
+		if !testing.expect(t, clipboard_test_waiting(app, .Web_Read)) do return
+		// Returning to the original document does not restore this read's authority.
+		host.clock_move(&app.loop, time.Nanosecond)
+		nav_to(app, tab, .Requested)
+		nav_to(app, tab, .Painted)
+		changed := clipboard_test_reply(t, &other_window, true, true) or { return }
+		clipboard_events(app, &other_window, {changed})
+		testing.expect_value(t, window.clipboard.awaiting, 0)
+		host.loop_drain(&app.loop)
+		result, _ := dom.get_attribute(document.doc, document.body, "data-read")
+		testing.expect_value(t, result, REJECTED_READ)
+	case .Refused, .Expired:
+		if scenario == .Refused {
+			host.loop_drain(&app.loop)
+			result, _ := dom.get_attribute(other.doc, other.body, "data-read")
+			testing.expect_value(t, result, REJECTED_READ)
+			events := platform.poll_events(other_window.win, false)
+			clipboard_events(app, &other_window, events)
+			count := 0
+
+			for event in events { if event.kind == .Clipboard_Data { count += 1 } }
+
+			testing.expect_value(t, count, CLIPBOARD_TEST_NATIVE_CAPACITY)
+		} else {
+			// The old write published. The waiting read gets no new deadline after admission.
+			testing.expect_value(t, other_window.clipboard.awaiting, 1)
+
+			for &job in app.clipboard_workers.jobs {
+				if job.target.operation == .Web_Read && job.phase == .Awaiting {
+					testing.expect_value(t, job.deadline, late_read_deadline)
+				}
+			}
+
+			expired_reply := clipboard_test_reply(t, &other_window, false, true) or { return }
+			batch: Clipboard_Batch
+			defer clipboard_batch_free(&batch)
+			clipboard_collect(app, &other_window, {expired_reply}, &batch)
+			if !testing.expect(t, batch.count == 1 && batch.jobs[0].payload.reply.text == SELECTION_TEXT) do return
+			host.clock_move(&app.loop, time.Nanosecond)
+			clipboard_deliver_batch(app, &other_window, &batch)
+			clipboard_batch_free(&batch)
+			host.loop_drain(&app.loop)
+			result, _ := dom.get_attribute(other.doc, other.body, "data-late-read")
+			testing.expect_value(t, result, REJECTED_READ)
+			testing.expect_value(t, other_window.clipboard.awaiting, 0)
+		}
+		if !testing.expect_value(t, page.js_run(other, transmute([]u8) string(READ_SCRIPT), "retry-read.js"), .Ok) do return
+		reply := clipboard_test_reply(t, &other_window, false, true) or { return }
+		clipboard_events(app, &other_window, {reply})
+		host.loop_drain(&app.loop)
+		result, _ := dom.get_attribute(other.doc, other.body, "data-read")
+		testing.expect_value(t, result, SELECTION_TEXT)
+		if !testing.expect_value(t, page.js_run(other, transmute([]u8) string(WRITE_SCRIPT), "next-copy.js"), .Ok) do return
+		if !clipboard_test_prepared(t, app) do return
+		last := clipboard_test_reply(t, &other_window, true, true) or { return }
+		clipboard_events(app, &other_window, {last})
+		testing.expect_value(t, platform.get_clipboard(other_window.win, context.temp_allocator), LISTENER_TEXT)
+	case .Shutdown:
+	}
+}
+
+@(private = "file")
+clipboard_test_waiting :: proc(app: ^App, operation: Clipboard_Operation) -> bool {
+	for &job in app.clipboard_workers.jobs {
+		if job.target.operation == operation && job.phase == .Ready do return true
+	}
+
+	return false
+}
+
+@(test)
+darwin_browser_clipboard_paste_waits_for_selection_copy :: proc(t: ^testing.T) { clipboard_test_read_order(t, .Paste) }
+
+@(test)
+darwin_browser_clipboard_listener_read_precedes_listener_write :: proc(t: ^testing.T) { clipboard_test_read_order(t, .Listener_Read_First) }
+
+@(test)
+darwin_browser_clipboard_listener_write_precedes_listener_read :: proc(t: ^testing.T) { clipboard_test_read_order(t, .Listener_Write_First) }
+
+@(test)
+darwin_browser_clipboard_waiting_reads_keep_their_targets :: proc(t: ^testing.T) { clipboard_test_read_order(t, .Invalid_Targets) }
+
+@(test)
+darwin_browser_clipboard_refused_read_leaves_queue_open :: proc(t: ^testing.T) { clipboard_test_read_order(t, .Refused) }
+
+@(test)
+darwin_browser_clipboard_waiting_read_keeps_its_deadline :: proc(t: ^testing.T) { clipboard_test_read_order(t, .Expired) }
+
+@(test)
+darwin_browser_clipboard_shutdown_releases_waiting_reads :: proc(t: ^testing.T) { clipboard_test_read_order(t, .Shutdown) }

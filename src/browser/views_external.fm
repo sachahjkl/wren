@@ -8,8 +8,7 @@
 // Each view's window belongs to the browser window whose State owns the view (View_Window_Ask.owner_state). Its frames
 // come after each frame of that browser window (view_windows_after, from windows_pass and window_frame), with that
 // browser window still active: a view's build reads its owner's state (dev(), current_tab) as it does as a panel of
-// the browser window. Everything runs on the interface thread; the only system calls are those Wren's own windows make
-// (open, show, present), never in a build: ui.views_windows_step calls `open`, `show`, `hide` and `close` between frames.
+// the browser window. Trame's view step and the platform event pump run outside the view's build.
 
 #import "std:slice"
 #import "trame:draw"
@@ -28,10 +27,12 @@ View_Window :: struct {
 	has_surf:  bool, // a swap chain of its own (a headless Wren's draws into the one offscreen target)
 	owner:     int, // the Browser_Window.id whose State owns the view (ids are never reused: it cannot dangle)
 	shown:     bool, // the toolkit's step showed it: from now on its frames draw (before, its layouts are unseen)
-	busy:      bool, // events came that have not been built, or its State asked for another frame
+	busy:      bool, // The first layout or show needs a pass.
 	closing:   bool, // the system asked it to close: the view went back home, the next step closes it
+	in_frame:  bool, // Native paint can reenter the browser while this window is polling.
 	size_seen: [2]int, // the window's size at its last drawn frame
 	latency:   int, // the most frames its swap chain may queue now (pacer_latency)
+	menu:      Detached_Menu_State,
 }
 
 // The backend given to the program's Views (views_start).
@@ -64,6 +65,7 @@ view_window_open :: proc(user: rawptr, ask: ui.View_Window_Ask) -> (state: ^ui.S
 	owner := browser_window_of_state(app, ask.owner_state)
 	if owner == nil do return
 	vw := (memory.new(View_Window, context.allocator) or_else nil)
+	if vw == nil do return
 	// (made as a browser window is: browser.window.fixed_surface, the program's decorations or the system's as its owner's)
 	fixed := app.wchrome.cfg.fixed_surface
 	// (its user is the record itself: the platform window goes before the record, so no call comes after it is freed)
@@ -98,7 +100,10 @@ view_window_open :: proc(user: rawptr, ask: ui.View_Window_Ask) -> (state: ^ui.S
 	vw.state.mono_font      = app.mono_font
 	// (ui.init selected it: the State in use stays the owner's)
 	ui.use(owner.ui)
-	_ = collections.append(&app.view_windows, vw)
+	if collections.append(&app.view_windows, vw) != .None {
+		view_window_close(app, vw)
+		return
+	}
 	return &vw.state, w, vw
 }
 
@@ -127,6 +132,7 @@ view_window_hide :: proc(user: rawptr, handle: rawptr) {
 view_window_close :: proc(user: rawptr, handle: rawptr) {
 	app := (^App)(user)
 	vw  := (^View_Window)(handle)
+	ui.clipboard_cancel(&vw.state)
 
 	for x, i in collections.to_slice(&app.view_windows) {
 		if x == vw { collections.ordered_remove(&app.view_windows, i); break }
@@ -135,6 +141,7 @@ view_window_close :: proc(user: rawptr, handle: rawptr) {
 	ui.destroy(&vw.state)
 	if vw.has_surf { render.surface_destroy(&app.r, &vw.surf) }
 	platform.destroy_window(vw.win)
+	clipboard_order_forget(app, vw.win)
 	memory.free(vw, context.allocator)
 	if a := app.active; a != nil && a.ui != nil { ui.use(a.ui) }
 }
@@ -142,12 +149,14 @@ view_window_close :: proc(user: rawptr, handle: rawptr) {
 // Whether a view's window has something to build now on its own: input, an animation or a wake of its State, a repaint.
 @(private = "file")
 view_window_busy :: proc(vw: ^View_Window) -> bool {
-	return vw.busy || vw.win.events.count > 0 || vw.win.paint_requested || ui.view_window_due(&vw.state)
+	return !vw.closing && (vw.busy || view_window_has_batch(vw) || platform.is_closed(vw.win) ||
+		platform.events_waiting(vw.win) || ui.view_window_due(&vw.state))
 }
 
 // Whether any view's window has something to build (the loop does not sleep).
 view_windows_busy :: proc(app: ^App) -> bool {
-	for vw in collections.to_slice(&app.view_windows) { if view_window_busy(vw) do return true }
+	// A minimized owner can have no frame cause of its own. Its close step still needs the next pass.
+	for vw in collections.to_slice(&app.view_windows) { if vw.closing || view_window_busy(vw) do return true }
 
 	return false
 }
@@ -157,6 +166,7 @@ view_windows_timeout :: proc(app: ^App, timeout: int) -> int {
 	timeout := timeout
 
 	for vw in collections.to_slice(&app.view_windows) {
+		if vw.closing do continue
 		t := ui.wake_in_ms(&vw.state)
 		if t > 0 && (timeout <= 0 || t < timeout) { timeout = t }
 	}
@@ -170,24 +180,26 @@ view_windows_timeout :: proc(app: ^App, timeout: int) -> int {
 // unless that build came only from the pointer moving over `bw`; else each builds when it is due on its own.
 view_windows_after :: proc(app: ^App, bw: ^Browser_Window, owner_built: bool) {
 	if ui.building() || bw == nil || bw.ui == nil do return
-	ui.views_windows_step(bw.ui)
+	outer := !bw.native_frame && !app.chrome_frames.nested && !ui.frame_effects_deferred() && platform.frame_gate().stage == .Idle
+	// A native callback can occur during a poll. Only the outer pass can retire a detached window.
+	if outer { ui.views_windows_step(bw.ui) }
 	ui.use(bw.ui)
 	quiet := !owner_built || ui.pointer_only_build(bw.ui)
 
 	// (a frame may open or close another: the list is read again each time)
 	for i := 0; i < app.view_windows.count; i += 1 {
 		vw := app.view_windows.data[i]
-		if vw.owner != bw.id do continue
+		if vw.owner != bw.id || vw.closing || vw.in_frame do continue
 		if quiet && !view_window_busy(vw) do continue
-		view_window_frame(app, bw, vw)
+		view_window_frame(app, bw, vw, outer)
 	}
 }
 
-// The window's own on_frame, called while the system owns the loop for it (a resize by its edges, a move, its menu):
-// its browser window goes on too, so the page, its timers and its loads do not stop while the view's window is dragged.
+// The native loop can ask for a picture while it owns input. The outer pass still owns delivery.
 @(private = "file")
 view_window_loop_frame :: proc(app: ^App, vw: ^View_Window) {
 	if app == nil || app.shutting_down || !slice.contains(collections.to_slice(&app.view_windows), vw) { return }
+	if vw.in_frame || vw.closing do return
 	bw := window_by_id(app, vw.owner)
 	if bw == nil do return
 	// (not inside a frame's page phase, build or drawing: the frame gate of windows.odin. The view's input may run
@@ -201,64 +213,82 @@ view_window_loop_frame :: proc(app: ^App, vw: ^View_Window) {
 	prev := app.active
 	window_activate(app, bw)
 	defer if prev != nil && prev != bw && slice.contains(collections.to_slice(&app.windows), prev) { window_activate(app, prev) }
-	if !app.chrome_frames.nested && !platform.is_closed(bw.win) {
-		app.pass_first = true
-		frame(app, true) // (idled: it returns at once when there is nothing to draw nor to run)
+	// Keep the owner's page running in a system resize loop without stepping its views.
+	if !app.chrome_frames.nested && !platform.is_closed(bw.win) && platform.frame_admits(g.stage, g.kind, .Full) {
+		native_frame, pass_first := bw.native_frame, app.pass_first
+		vw.in_frame, bw.native_frame, app.pass_first = true, true, true
+		frame(app, true)
+		vw.in_frame, bw.native_frame, app.pass_first = false, native_frame, pass_first
 		if bw.frames_requested > 0 { bw.frames_requested -= 1 }
 		window_activate(app, bw)
 	}
-	vw.busy = true // (the system asked this window for a picture: it builds whatever its owner did)
-	view_windows_after(app, bw, false)
+	view_window_frame(app, bw, vw, false)
 }
 
 // A frame of a view's window, its owner `bw` active. Hidden (before the toolkit's step shows it), its layouts are
 // built and nothing is drawn: a picture on a surface with no role yet is a protocol error on Wayland.
 @(private = "file")
-view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window) {
-	w      := vw.win
-	events := collections.array_make(platform.Event, w.events.count, context.temp_allocator)
-
-	for e in collections.to_slice(&w.events) { _ = collections.append(&events, e) }
-
-	collections.clear(&w.events)
-	asked_close := platform.is_closed(w)
-
-	for e in collections.to_slice(&events) { if e.kind == .Close { asked_close = true } }
-
-	if asked_close {
-		// (the system's close re-attaches the view; the toolkit closes the window at the next step of its owner)
-		if !vw.closing {
-			vw.closing = true
-			ui.view_window_close_asked(&vw.state)
-			window_request(app, bw, 2)
-		}
-		vw.busy = false
+view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window, outer: bool) {
+	if vw.closing || vw.in_frame do return
+	if !view_window_owner_live(app, bw) {
+		if outer { view_window_drop_batch(vw) }
 		return
 	}
-	vw.busy = false
-	w.paint_requested = false
-	if w.size.x <= 0 || w.size.y <= 0 || platform.is_minimized(w) do return
-	// a Light frame of the gate (windows.odin): after its owner's frame, or from its own window's loop of the system
+	w    := vw.win
 	gate := platform.frame_gate()
 	gate_token, admitted := platform.frame_gate_begin(gate, .Light)
 	if !admitted { w.paint_requested = true; return }
-	defer platform.frame_gate_end(gate, gate_token)
-	draws       := vw.shown
+	vw.in_frame = true
+	defer {
+		ui.use(bw.ui)
+		vw.in_frame = false
+		platform.frame_gate_end(gate, gate_token)
+	}
+	events: []platform.Event
+	if outer {
+		if !platform.is_closed(w) && !view_window_has_batch(vw) {
+			events  = platform.poll_events(w, false)
+			_       = platform.take_wake(w)
+			_       = platform.take_paint_request(w)
+			vw.busy = false
+		}
+		_ = clipboard_order_acknowledge(app, w, events)
+		if view_window_close_requested(w, events) {
+			view_window_retire(bw, vw)
+			return
+		}
+		if !view_window_owner_live(app, bw) do return
+		// Native callbacks must not build while a command changes the target.
+		platform.frame_gate_stage(gate, .Building)
+		ready: bool
+		events, ready = view_window_menu_input(app, bw, vw, events)
+		if platform.is_closed(w) {
+			view_window_retire(bw, vw)
+			return
+		}
+		if !view_window_owner_live(app, bw) || vw.closing || !ready do return
+	} else if platform.is_closed(w) {
+		return
+	}
+	defer if outer { view_window_menu_refresh(app, bw, vw) }
+	draws := vw.shown && w.size.x > 0 && w.size.y > 0 && !platform.is_minimized(w)
+	if !outer && !draws do return
 	frame_start := qpc()
 	if draws && vw.has_surf { render.surface_use(&app.r, &vw.surf) }
 	defer if draws && vw.has_surf { render.surface_use(&app.r, &vw.surf) }
 	if draws { render.resize(&app.r, w.size) }
-	size := draw.Vec2 {f32(w.size.x), f32(w.size.y)}
+	// Keep input delivery independent of the surface, even when its dimensions are unavailable.
+	size := draw.Vec2 {f32(max(w.size.x, 1)), f32(max(w.size.y, 1))}
 	platform.frame_gate_stage(gate, .Building)
 	ui.use(&vw.state) // (the pointer devtools_events reads is this window's)
-	evs := devtools_events(app, collections.to_slice(&events), &vw.state) // devtools.odin: their text size, where they are built
+	evs := devtools_events(app, events, &vw.state)
 	ui.build_frame(&vw.state, {
 			window_size = size, events = evs, dt = pacer_of(app).dt, animations = os_animations_enabled(app),
 			dpi_scale = display_scale_of(app, w), base = chrome_frame_style(app), clipboard_set = ui.window_clipboard_set,
+			clipboard_order = clipboard_order_editor, clipboard_write = clipboard_order_write,
 			disable_zoom = true, window = w, frame_ms = pacer_of(app).frame_ms,
 			inactive = !w.active,
 		}, &vw.state, proc(_: ^ui.State) { ui.views_window_build() })
-	if ui.needs_frame(&vw.state) { vw.busy = true }
 	platform.set_cursor(w, ui.cursor(&vw.state))
 	// (a change made in it is seen by its owner's next build: views.md 2.3, rule 2)
 	if len(evs) > 0 { window_request(app, bw, 2) }
@@ -280,5 +310,28 @@ view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window) {
 		render.frame_end(&app.r, !at_once)
 		prof_window_frame(frame_start, present_start) // prof.odin: the window's frames of a profile run
 	}
-	ui.use(bw.ui)
+}
+
+@(private)
+view_window_owner_live :: proc(app: ^App, bw: ^Browser_Window) -> bool {
+	return !app.shutting_down && !app.quitting && !bw.closing && !platform.is_closed(bw.win)
+}
+
+@(private = "file")
+view_window_retire :: proc(bw: ^Browser_Window, vw: ^View_Window) {
+	// Trame reattaches now and destroys the window at the next owner step.
+	view_window_drop_batch(vw)
+	vw.closing = true
+	ui.clipboard_cancel(&vw.state)
+	ui.view_window_close_asked(&vw.state)
+	window_invalidate(bw, .Chrome)
+}
+
+@(private = "file")
+view_window_close_requested :: proc(w: ^platform.Window, events: []platform.Event) -> bool {
+	if platform.is_closed(w) do return true
+
+	for event in events { if event.kind == .Close do return true }
+
+	return false
 }

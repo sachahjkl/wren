@@ -44,12 +44,15 @@ Run the unit tests and the local browser scenarios on a Mac with Metal:
 export WREN_NETWORK_LOOPBACK_ONLY=1 WREN_AUDIO_OUTPUT=null
 ./build/e2e_test -tests:each_style_of_a_line_is_drawn_as_it_says
 WREN_WEBGL_TEST_GPU=1 ./build/e2e_test -tests:webgl_dedicated_worker_readback
+WREN_WEBGL_TEST_GPU=1 ./build/e2e_test -tests:webgl_idle_exit_over_json
 ./build/e2e_test -tests:darwin_profile_handoff
 ```
 
 The audio tests use a clock without a physical output device. Test CoreAudio playback separately.
-The WebGL scenario reads a pixel in a JavaScript worker and checks the GPU child process.
+The WebGL scenarios read a pixel in a JavaScript worker and check the GPU child exit in memory and through JSON.
 The profile scenario verifies document order across a second launch and a restart.
+On a private desktop, use `./build/wrentool test darwin -Ui` to include the AppKit focus and window order test.
+This test opens and activates browser and console windows.
 
 The workflow stages local demos with `wrentool build demos`. It checks cold and warm Finder opens in a private debug bundle.
 The package action then runs `wrentool build release` to replace the executable.

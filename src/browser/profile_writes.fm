@@ -2,12 +2,13 @@
 
 // The browser's side of the profile's writer (host.File_Writer, src/host/profile_file.odin, which says how every profile file
 // is written): App.writer, how a failed write is told to the user, and the files whose text the shell makes.
-//   * The cookies and the HSTS hosts (profile_stores_save) are copied on the loop thread and written by one job.
+//   * One job writes a retained cookie view and a copy of the HSTS hosts.
 // The text of a file is made on the loop thread (it reads the App), by its owner, only when what it holds changed.
 
 fmt :: #import "std:format"
 #import "std:strings"
 config :: #import "trame:config"
+#import "wb:base"
 #import "wb:cookies"
 #import "wb:fetch"
 #import "wb:host"
@@ -107,9 +108,10 @@ Stores_Job :: struct {
 	cookie_path: string, // owned
 	hsts\ _path: string, // owned
 	now_ms:      i64,
-	jar:         []cookies.Cookie, // a copy (cookies.copy_all)
+	cookie_view: cookies.Snapshot,
 	has_cookies: bool,
 	cookies_ok:  bool,
+	final_write: bool,
 	hsts:        fetch.Hsts, // a copy
 	has_hsts:    bool,
 	hsts_ok:     bool,
@@ -118,6 +120,8 @@ Stores_Job :: struct {
 // At exit the final snapshot follows the previous write, including when both stores are empty.
 profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bool) {
 	if !app.cfg.persist_profile do return
+	profile_cookies_reclaim(app)
+	if !force && !profile_pool_ready(app) do return
 	w       := &app.recovery.writes
 	jar, hs := &app.profile.jar, &app.profile.hsts
 	if force {
@@ -129,11 +133,12 @@ profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bo
 		jar.dirty, hs.dirty = true, true
 	}
 	if w.stores_busy || (!jar.dirty && !hs.dirty) do return
-	job := (memory.new(Stores_Job, context.allocator) or_else nil)
+	job := memory.new(Stores_Job, context.allocator) or { return }
 	job.app, job.now_ms = app, fetch.now_ms()
+	job.final_write     = force
 	job.cookie_path, job.hsts_path = (strings.clone(cookie_path, context.allocator) or_else ""), (strings.clone(hsts_path, context.allocator) or_else "")
 	if jar.dirty {
-		job.jar, job.has_cookies = cookies.copy_all(jar), true
+		job.cookie_view, job.has_cookies = cookies.snapshot_take(jar), true
 		jar.dirty = false // (a failed write sets it again)
 	}
 	if hs.dirty {
@@ -144,9 +149,7 @@ profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bo
 		hs.dirty = false
 	}
 	if !profile_pool_ready(app) {
-		if force { browser_shutdown_work("final cookie and HSTS writes", stores_work, job, app.cfg.shutdown_force_ms) }
-		else { stores_work(job) }
-		stores_done(job)
+		stores_discard(job)
 		return
 	}
 	w.stores_busy = true
@@ -157,25 +160,29 @@ profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bo
 stores_work :: proc(data: rawptr) {
 	j := (^Stores_Job)(data)
 	if j.has_cookies {
-		// a jar of the copied cookies, only for cookies.serialize to read them (it reads nothing else of it)
-		tmp: cookies.Jar
-		tmp.cookies = collections.array_make(cookies.Cookie, len(j.jar), context.allocator)
-		_ = collections.append_slice(&tmp.cookies, j.jar)
-		j.cookies_ok = host.file_put(&j.app.writer, j.cookie_path, transmute([]byte) cookies.serialize(&tmp, j.now_ms, context.temp_allocator))
-		collections.destroy(&tmp.cookies)
+		j.cookies_ok = host.file_put(&j.app.writer, j.cookie_path, transmute([]byte) cookies.snapshot_serialize(j.cookie_view, j.now_ms, context.temp_allocator))
+		cookies.snapshot_destroy(&j.cookie_view)
 	}
 	if j.has_hsts {
 		j.hsts_ok = host.file_put(&j.app.writer, j.hsts_path, transmute([]byte) fetch.hsts_serialize(&j.hsts, j.now_ms, context.temp_allocator))
 	}
 }
 
-// The pool ended before the job started: what it copied is left to the save at exit.
+// Retry a refused autosave on the next save. A final save has no next turn.
 @(private = "file")
 stores_discard :: proc(data: rawptr) {
 	j   := (^Stores_Job)(data)
 	app := j.app
+	if j.final_write {
+		browser_shutdown_work("final cookie and HSTS writes", stores_work, j, app.cfg.shutdown_force_ms)
+		stores_done(j)
+		return
+	}
 	app.recovery.writes.stores_busy = false
-	if j.has_cookies { app.profile.jar.dirty = true; cookies.copy_destroy(j.jar) }
+	if j.has_cookies {
+		app.profile.jar.dirty = true
+		cookies.snapshot_retire(&app.profile.jar, &j.cookie_view)
+	}
 	if j.has_hsts { app.profile.hsts.dirty = true; fetch.hsts_destroy(&j.hsts) }
 	memory.free(j.cookie_path, context.allocator)
 	memory.free(j.hsts_path, context.allocator)
@@ -192,7 +199,6 @@ stores_done :: proc(data: rawptr) {
 	if j.has_cookies {
 		if !j.cookies_ok { app.profile.jar.dirty = true } // (the next autosave tries again)
 		host.file_write_report(&app.writer, &w.cookies, j.cookie_path, j.cookies_ok)
-		cookies.copy_destroy(j.jar)
 	}
 	if j.has_hsts {
 		if !j.hsts_ok { app.profile.hsts.dirty = true }
@@ -202,4 +208,38 @@ stores_done :: proc(data: rawptr) {
 	memory.free(j.cookie_path, context.allocator)
 	memory.free(j.hsts_path, context.allocator)
 	memory.free(j, context.allocator)
+}
+
+@(private = "file")
+Cookie_Reclaim_Job :: struct {
+	jar:     ^cookies.Jar,
+	retired: cookies.Retired,
+}
+
+@(private)
+profile_cookies_reclaim :: proc(app: ^App) {
+	jar := &app.profile.jar
+	if !cookies.retired_pending(jar) || !profile_pool_ready(app) do return
+	job := memory.new(Cookie_Reclaim_Job, base.process_allocator()) or { return }
+	job.jar, job.retired = jar, cookies.retired_take(jar)
+	host.run_blocking(&app.blocking, proc(data: rawptr) {
+			job := (^Cookie_Reclaim_Job)(data)
+			cookies.retired_destroy(&job.retired)
+			memory.free(job, base.process_allocator())
+		}, nil, job, proc(data: rawptr) {
+			job := (^Cookie_Reclaim_Job)(data)
+			cookies.retired_return(job.jar, &job.retired)
+			memory.free(job, base.process_allocator())
+		})
+}
+
+@(private)
+profile_cookies_shutdown :: proc(app: ^App) {
+	jar := &app.profile.jar
+	cookies.clear_all(jar)
+	if !cookies.retired_pending(jar) do return
+	retired := cookies.retired_take(jar)
+	browser_shutdown_work("cookie reclamation", proc(data: rawptr) {
+			cookies.retired_destroy((^cookies.Retired)(data))
+		}, &retired, app.cfg.shutdown_force_ms)
 }

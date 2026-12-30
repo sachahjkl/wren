@@ -8,9 +8,9 @@ tkbase :: #import "trame:base"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
+time :: #import "std:temporal"
 win :: #import "std:sys/windows"
 #import "wb:stacks"
-#import "std:memory"
 
 kernel32 :: #foreign "system:Kernel32.lib"
 
@@ -21,6 +21,7 @@ kernel32 :: #foreign "system:Kernel32.lib"
 
 Process :: struct {
 	handle:   win.HANDLE,
+	job:      win.HANDLE, // only set for an owned process tree
 	out, err: win.HANDLE, // the read ends of the pipes it writes to, those it was given (Start_Options)
 }
 
@@ -92,19 +93,31 @@ command_line :: proc(args: []string) -> string {
 }
 
 // Starts `args` (args[0] the program). err "": started.
-process_start :: proc(args: []string, o: Start_Options = Start_Options {}) -> (p: Process, pid: int, err: string) {
+@(contract = "blocking")
+process_start :: proc(args: []string, o: Start_Options = Start_Options {}, kill_tree: bool = false,
+	admit: proc(rawptr) -> bool = nil, admission: rawptr = nil) -> (p: Process, pid: int, err: string) {
 	si := win.STARTUPINFOW {cb = size_of(win.STARTUPINFOW)}
 	pi: win.PROCESS_INFORMATION
 	wline      := tkbase.utf8_to_wstring(command_line(args), context.temp_allocator)
 	redirected := o.stdout != {} || o.stderr != {} || o.merged
-	if redirected {
-		si.dwFlags    = win.STARTF_USESTDHANDLES
-		si.hStdOutput = output_of_child(o.stdout, &p.out)
-		si.hStdError  = o.merged ?si.hStdOutput: output_of_child(o.stderr, &p.err)
-	}
 	defer if redirected {
 		if si.hStdOutput != nil { win.CloseHandle(si.hStdOutput) }
 		if si.hStdError != nil && !o.merged { win.CloseHandle(si.hStdError) }
+	}
+	if redirected {
+		si.dwFlags = win.STARTF_USESTDHANDLES
+		failure: string
+		si.hStdOutput, failure = output_of_child(o.stdout, &p.out)
+		if failure != "" do return {}, 0, fmt.temp("could not open child output: {}", failure)
+		if o.merged {
+			si.hStdError = si.hStdOutput
+		} else {
+			si.hStdError, failure = output_of_child(o.stderr, &p.err)
+			if failure != "" {
+				process_close_streams(&p)
+				return {}, 0, fmt.temp("could not open child error output: {}", failure)
+			}
+		}
 	}
 	flags: win.DWORD
 	// (what it prints goes elsewhere: no console to show, and from a process with none, a test's, a console program would make one with a window: on a desktop of a run,
@@ -113,11 +126,16 @@ process_start :: proc(args: []string, o: Start_Options = Start_Options {}) -> (p
 	block: [^]u16
 	if o.env != nil { flags |= win.CREATE_UNICODE_ENVIRONMENT; block = environment_block(o.env) }
 	cwd: win.LPCWSTR = o.cwd != "" ?tkbase.utf8_to_wstring(o.cwd, context.temp_allocator): nil
-	if !win.CreateProcessW(nil, wline, nil, nil, win.BOOL(redirected), flags, block, cwd, &si, &pi) {
-		code := win.GetLastError()
-		process_release(&p)
-		return {}, 0, fmt.temp("error {}", code)
+	if admit != nil && !admit(admission) {
+		process_close_streams(&p)
+		return {}, 0, "child launch admission is closed"
 	}
+	job, start_error := start_child_process(wline, kill_tree, flags, block, cwd, si, &pi)
+	if start_error != "" {
+		process_close_streams(&p)
+		return {}, 0, start_error
+	}
+	p.job = job
 	win.CloseHandle(pi.hThread)
 	p.handle = pi.hProcess
 	return p, int(pi.dwProcessId), ""
@@ -125,18 +143,38 @@ process_start :: proc(args: []string, o: Start_Options = Start_Options {}) -> (p
 
 // The handle a child writes one of its outputs to (nil: it has none); `read` gets the read end of a pipe.
 @(private = "file")
-output_of_child :: proc(o: Output, read: ^win.HANDLE) -> win.HANDLE {
+output_of_child :: proc(o: Output, read: ^win.HANDLE) -> (win.HANDLE, string) {
 	sa := win.SECURITY_ATTRIBUTES {nLength = size_of(win.SECURITY_ATTRIBUTES), bInheritHandle = true}
 	if o.file != "" {
-		h := win.CreateFileW(tkbase.utf8_to_wstring(o.file, context.temp_allocator), win.GENERIC_WRITE, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, &sa, win.CREATE_ALWAYS, win.FILE_ATTRIBUTE_NORMAL, nil)
-		return h != win.INVALID_HANDLE_VALUE ?h: nil
+		info, status := os.stat(o.file, Allocator {})
+		if status == .None && info.type != .Regular do return nil, os.error_string(.Invalid_File)
+		if status != .None && status != .Not_Found do return nil, os.error_string(status)
+		// Avoid opening device names as existing files. Check the handle before truncating.
+		disposition := win.OPEN_EXISTING if status == .None else win.CREATE_NEW
+		handle := win.CreateFileW(tkbase.utf8_to_wstring(o.file, context.temp_allocator), win.GENERIC_WRITE,
+			win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, &sa, disposition, win.FILE_ATTRIBUTE_NORMAL, nil)
+		if handle == win.INVALID_HANDLE_VALUE do return nil, fmt.temp("error {}", win.GetLastError())
+		failure := os.Error.Invalid_File
+		if win.GetFileType(handle) == win.FILE_TYPE_DISK {
+			failure = os.truncate(os.File {descriptor = -1, .handle, kind = .Handle}, 0)
+		}
+		if failure != .None {
+			_ = win.CloseHandle(handle)
+			return nil, os.error_string(failure)
+		}
+		return handle, ""
 	}
-	if !o.pipe do return nil
+	if !o.pipe do return nil, ""
 	r, w: win.HANDLE
-	if !win.CreatePipe(&r, &w, &sa, OUTPUT_PIPE_BYTES) do return nil
-	win.SetHandleInformation(r, win.HANDLE_FLAG_INHERIT, 0)
+	if !win.CreatePipe(&r, &w, &sa, OUTPUT_PIPE_BYTES) do return nil, fmt.temp("error {}", win.GetLastError())
+	if !win.SetHandleInformation(r, win.HANDLE_FLAG_INHERIT, 0) {
+		error := win.GetLastError()
+		_      = win.CloseHandle(r)
+		_      = win.CloseHandle(w)
+		return nil, fmt.temp("error {}", error)
+	}
 	read^ = r
-	return w
+	return w, ""
 }
 
 // This process's environment with `over` on it: UTF-16, each "NAME=value" ended by a zero, a zero at the end.
@@ -162,15 +200,19 @@ environment_block :: proc(over: []string) -> [^]u16 {
 process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) -> (out, err: string) {
 	drain :: proc(pipe: win.HANDLE, allocator: Allocator = context.allocator) -> string {
 		if pipe == nil do return ""
+		// Read one snapshot. A concurrent writer must not keep this call in the loop.
+		available: win.DWORD
+		if !win.PeekNamedPipe(pipe, nil, 0, nil, &available, nil) || available == 0 do return ""
+		// Keep the stack small while reading large redirected writes.
+		chunk_bytes :: 16 * 1024
+		chunk: [chunk_bytes]u8
 		b := strings.builder_make(0, allocator)
 
-		for {
-			there: win.DWORD
-			if !win.PeekNamedPipe(pipe, nil, 0, nil, &there, nil) || there == 0 do break
-			chunk := (memory.make_slice(byte, int(there), context.temp_allocator) or_else nil)
-			n: win.DWORD
-			if !win.ReadFile(pipe, raw_data(chunk), there, &n, nil) || n == 0 do break
-			_, _ = strings.builder_write_bytes(&b, chunk[:n])
+		for available > 0 {
+			count: win.DWORD
+			if !win.ReadFile(pipe, &chunk[0], min(available, chunk_bytes), &count, nil) || count == 0 do break
+			if _, failure := strings.builder_write_bytes(&b, chunk[:count]); failure != .None do break
+			available -= count
 		}
 
 		return strings.to_string(&b)
@@ -208,12 +250,41 @@ process_wait :: proc(p: ^Process, ms: int) -> bool { return win.WaitForSingleObj
 
 process_kill :: proc(p: ^Process) { win.TerminateProcess(p.handle, 1) }
 
-process_release :: proc(p: ^Process) {
-	if p.handle != nil { win.CloseHandle(p.handle) }
-	if p.out != nil { win.CloseHandle(p.out) }
-	if p.err != nil { win.CloseHandle(p.err) }
-	p^ = {}
+process_tree_kill :: proc(p: ^Process) -> (failure: os.Error, identity_lost: bool) {
+	if p.job == nil do return .Invalid_Argument, false
+	child := os.Process {handle = p.handle, job = p.job, kill_tree = true}
+	return os.process_kill(&child), false
 }
+
+process_tree_collect :: proc(p: ^Process, timeout: time.Duration) -> (os.Error, bool) {
+	// The job also terminates its members at last close. The kernel keeps teardown after a timeout.
+	child         := os.Process {handle = p.handle, job = p.job}
+	_, failure    := os.process_wait(&child, timeout)
+	close_failure := os.process_close(&child)
+	p.handle, p.job = nil, nil
+	return (close_failure if close_failure != .None else failure), true
+}
+
+process_close_streams :: proc(p: ^Process) {
+	if p.out != nil do win.CloseHandle(p.out)
+	if p.err != nil do win.CloseHandle(p.err)
+	p.out, p.err = nil, nil
+}
+
+process_close :: proc(p: ^Process) -> os.Error {
+	failure: os.Error
+	if p.job != nil {
+		child  := os.Process {handle = p.handle, job = p.job, kill_tree = true}
+		failure = os.process_close(&child)
+	} else if p.handle != nil {
+		win.CloseHandle(p.handle)
+	}
+	process_close_streams(p)
+	p^ = {}
+	return failure
+}
+
+process_release :: proc(p: ^Process) { _ = process_close(p) }
 
 // Lets the process go on alone (a session `wren ctl stop` ends later).
 process_detach :: proc(p: ^Process) { process_release(p) }

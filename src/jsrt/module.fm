@@ -32,11 +32,11 @@ Import_Entry :: struct {
 }
 
 Module :: struct {
-	using cell: Cell,
-	name:       Atom,
-	ctx:        ^_Pkg_Context,
-	req:        collections.Array(Req_Entry),
-	exports:    collections.Array(Export_Entry),
+	using #as cell: Cell,
+	name:    Atom,
+	ctx:     ^_Pkg_Context,
+	req:     collections.Array(Req_Entry),
+	exports: collections.Array(Export_Entry),
 	star_exports: collections.Array(int),
 	imports:      collections.Array(Import_Entry),
 	has_tla:      bool,

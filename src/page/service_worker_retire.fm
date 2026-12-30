@@ -1,0 +1,101 @@
+#module page
+
+#import "std:collections"
+#import "std:memory"
+#import "wb:base"
+#import "wb:fetch"
+#import "wb:host"
+
+@(private)
+Sw_Retired :: struct {
+	registration: ^Sw_Registration,
+	allocator:    Allocator,
+	pages:        ^Pages,
+	hosts:        collections.Array(Sw_Retired_Host),
+	next:         ^Sw_Retired,
+}
+
+@(private)
+Sw_Retired_Host :: struct { thread: ^host.Thread, link: ^Worker_Link }
+
+@(private)
+sw_retire_registration :: proc(registration: ^Sw_Registration) {
+	allocator := base.process_allocator()
+	retired   := (memory.new(Sw_Retired, allocator) or_else nil)
+	retired.registration, retired.allocator = registration, context.allocator
+	retired.pages = the_pages
+	retired.hosts = collections.array_make(Sw_Retired_Host, 0, allocator)
+	if registration.job != base.NIL_HANDLE && the_pages.sw_registry.loader != nil {
+		fetch.cancel(the_pages.sw_registry.loader, registration.job)
+	}
+
+	for version in [registration.installing, registration.waiting, registration.active] {
+		if version == nil do continue
+		if version.idle != base.NIL_HANDLE && the_pages.sw_registry.loop != nil { host.clear_timer(the_pages.sw_registry.loop, version.idle) }
+		if page := version.host_page; page != nil {
+			// Close the loop-owned side after termination, but let the pool own every join.
+			for worker in collections.array_to_slice(&page.workers.hosts) { worker_terminate(worker) }
+
+			for worker in collections.array_to_slice(&page.workers.hosts) {
+				error := collections.array_append(&retired.hosts, Sw_Retired_Host {worker.thread, worker.link})
+				assert(error == .None, "cannot retain a service worker host for retirement")
+				link_retain(worker.link)
+				worker.thread = nil
+			}
+
+			version.host_page, version.worker = nil, nil
+			page_close(page)
+		}
+	}
+
+	registry := &the_pages.sw_registry
+	if registry.retire_pool == nil {
+		if registry.storage != nil {
+			registry.retire_pool = storage_load_pool(registry.storage)
+		} else if registry.writer != nil {
+			registry.retire_pool = registry.writer.blocking
+		}
+	}
+	if registry.retire_pool == nil || registry.retire_pool.threads.count == 0 {
+		sw_retire_refused(retired)
+		return
+	}
+	host.run_blocking(registry.retire_pool, sw_retire_work, nil, retired, sw_retire_refused)
+}
+
+@(private)
+sw_retire_work :: proc(data: rawptr) {
+	retired  := (^Sw_Retired)(data)
+	previous := the_pages
+	bind(retired.pages) // Queued messages can still own ends in the profile's port router.
+	defer bind(previous)
+	push_context (allocator = retired.allocator) {
+		for worker in collections.array_to_slice(&retired.hosts) { host.thread_join(worker.thread) }
+
+		for worker in collections.array_to_slice(&retired.hosts) { link_release(worker.link) }
+
+		sw_reg_dispose(retired.registration)
+	}
+	collections.array_destroy(&retired.hosts)
+	memory.free_ptr(retired, base.process_allocator())
+}
+
+@(private)
+sw_retire_refused :: proc(data: rawptr) {
+	retired     := (^Sw_Retired)(data)
+	retired.next = the_pages.sw_registry.retired
+	the_pages.sw_registry.retired = retired
+}
+
+@(private)
+sw_retire_shutdown :: proc() {
+	registry := &the_pages.sw_registry
+	// A draining worker still has access to the profile's stores.
+	if registry.retire_pool != nil && registry.retire_pool.threads.count != 0 { host.blocking_flush(registry.retire_pool) }
+
+	for registry.retired != nil {
+		retired         := registry.retired
+		registry.retired = retired.next
+		sw_retire_work(retired)
+	}
+}

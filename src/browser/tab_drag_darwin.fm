@@ -1,0 +1,55 @@
+#+build darwin
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "trame:draw"
+#import "trame:platform"
+
+tab_drag_native_darwin :: proc(w: ^platform.Window) -> bool {
+	return w != nil && !platform.is_offscreen(w) && w.window != nil
+}
+
+@(private = "file")
+tab_drag_client_darwin :: proc(w: ^platform.Window, desktop_top: f64) -> Tab_Drag_Coordinates {
+	bounds := platform.darwin_rect(w.view, platform.darwin_sel("bounds"))
+	client := platform.darwin_rect_object(w.view, platform.darwin_sel("convertRect:toView:"), bounds, nil)
+	screen := platform.darwin_rect_rect(w.window, platform.darwin_sel("convertRectToScreen:"), client)
+	return {origin = {screen.origin.x, desktop_top - (screen.origin.y + screen.size.height)}, scale = w.dpi_scale}
+}
+
+tab_drag_screen_darwin :: proc(w: ^platform.Window, pos: draw.Vec2) -> [2]f64 {
+	pool := platform.darwin_pool_push()
+	defer platform.darwin_pool_pop(pool)
+	return tab_drag_to_screen(tab_drag_client_darwin(w, platform.darwin_desktop_top()), pos)
+}
+
+tab_drop_target_darwin :: proc(app: ^App, carried: ^Browser_Window, t: ^Tab, screen: [2]f64) -> (^Browser_Window, Drop_Slot) {
+	count := platform.ordered_windows(nil)
+	if count == 0 do return nil, {}
+	order   := memory.make_slice(^platform.Window, count, context.temp_allocator) or { return nil, {} }
+	written := platform.ordered_windows(order)
+	pool    := platform.darwin_pool_push()
+	defer platform.darwin_pool_pop(pool)
+	desktop_top := platform.darwin_desktop_top()
+
+	for native in order[:written] {
+		if native == carried.win do continue
+		frame     := platform.darwin_rect(native.window, platform.darwin_sel("frame"))
+		left, top := frame.origin.x, desktop_top - (frame.origin.y + frame.size.height)
+		if screen.x < left || screen.x >= left + frame.size.width ||
+		screen.y < top || screen.y >= top + frame.size.height do continue
+
+		// A native window without a browser record can cover the strip, but cannot take the tab.
+		for w in collections.to_slice(&app.windows) {
+			if w.win != native || !tab_drag_window_open(w) do continue
+			point := tab_drag_to_client(tab_drag_client_darwin(native, desktop_top), screen)
+			if slot, on_bar := tab_drop_at(w, point, t); on_bar do return w, slot
+			break
+		}
+
+		return nil, {}
+	}
+
+	return nil, {}
+}

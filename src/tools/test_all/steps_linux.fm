@@ -17,7 +17,7 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 	CHECK := []string {"base", "host", "css", "http", "xml", "adblock", "canvas2d", "license", "dom", "url", "urlpattern", "html", "cookies", "csp", "extensions", "forms", "vault", "vault/pin", "tools/wrentool", "style", "layout", "webfont", "wasm", "js", "idb", "httpcache", "images",
 		"webauthn", "desktop", "update", "remote", "testenv", "net", "fetch", "media", "page", "profile", "embed", "blocker", "remote/api", "remote/client", "tools/wpt/reftest", "tools/wpt", "tools/test_all", "tools/fuzz", "tools/endurance", "browser", "e2e", "tools/e2e",
 		"jscapi"}
-	UNITS         := []string {"base", "host", "css", "http", "xml", "adblock", "canvas2d", "dom", "url", "urlpattern", "html", "cookies", "csp", "extensions", "forms", "vault", "vault/pin", "tools/wrentool/deps", "tools/wrentool/vaulttool", "style", "layout", "webfont", "js", "idb", "httpcache", "webauthn", "desktop", "update", "net", "fetch", "media", "blocker", "page", "profile", "embed", "tools/wpt/reftest"}
+	UNITS         := []string {"base", "host", "css", "http", "xml", "adblock", "canvas2d", "dom", "url", "urlpattern", "html", "cookies", "csp", "extensions", "forms", "vault", "vault/pin", "tools/wrentool/deps", "tools/wrentool/vaulttool", "style", "layout", "webfont", "js", "idb", "httpcache", "webauthn", "desktop", "update", "net", "fetch", "media", "blocker", "page", "profile", "embed", "tools/wpt/reftest", "e2e"}
 	ONE_AT_A_TIME := []string {"wasm", "remote", "remote/api", "remote/client"} // (one channel per process, as on Windows)
 	POISONED      := []string {"base", "style", "layout"}
 	js_stub       := linux_prepare_stubs()
@@ -35,6 +35,24 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 	for p in CHECK {
 		_ = collections.append(&t, Step {name = fmt.to_string("check: src/{}", p), actions = slice_of(Command {argv = check_command(fmt.temp("src/{}", p), "linux"), pkg = fmt.to_string("src/{}", p)})})
 	}
+
+	run_capi :: proc(run: ^Task_Run) -> bool {
+		NO_LOW_HEAP :: 2 // jscapi_check reserves this exit code for an unavailable low heap.
+		code := task_exec(run, {run.arg})
+		if code == NO_LOW_HEAP {
+			task_say(run, "SKIP [jscapi_check] cannot reserve memory below 4 GiB")
+			return true
+		}
+		return code == 0
+	}
+
+	capi_check := "build/linux/jscapi_check"
+	// A skip in one process does not establish that the next process cannot reserve a low heap.
+	_ = collections.append(&t, Step {
+			name    = "the engine's C API natively (src/tools/jscapi_check)",
+			actions = actions_join(tool_build_actions("src/tools/jscapi_check", capi_check), slice_of(Task {"jscapi_check", run_capi, capi_check})),
+			marks   = {.No_Result},
+		})
 
 	linux_unit :: proc(t: ^collections.Array(Step), p: string, defines: []string, label: string = "unit tests", suffix: string = "_test") {
 		name, _  := strings.replace_all(p, "/", "_", context.allocator)

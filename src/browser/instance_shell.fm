@@ -1,8 +1,8 @@
 #module browser
 
 #import "base:target"
-#import "wb:base"
 #import "wb:host"
+#import "std:os"
 #import "std:strings"
 #import "trame:instance"
 config :: #import "trame:config"
@@ -110,37 +110,33 @@ decode_message :: proc(data: []byte, allocator: Allocator = context.temp_allocat
 	return m, true
 }
 
-@(private = "file") instance_asked: string
+// Setup calls these before the window loop. Its user is the app for this profile.
+instance_running :: proc(user: rawptr) -> bool { return instance_ask((^App)(user), instance.MESSAGE_PING) }
 
-// The install's questions to the Wren that runs on this profile (setup.Setup_Options.running and quit: --status, --quit),
-// with the messages every program's instance takes (instance.MESSAGE_PING, MESSAGE_QUIT). `app` names the profile.
-instance_ask_of :: proc(app: ^App) {
-	instance_asked = (strings.clone(instance_name(app.profile_dir), base.permanent_allocator()) or_else "")
-}
-
-instance_running :: proc() -> bool { return instance_ask(instance.MESSAGE_PING) }
-
-instance_quit :: proc() -> bool { return instance_ask(instance.MESSAGE_QUIT) }
+instance_quit :: proc(user: rawptr) -> bool { return instance_ask((^App)(user), instance.MESSAGE_QUIT) }
 
 @(private = "file")
-instance_ask :: proc(message: string) -> bool {
-	if instance_asked == "" do return false
+instance_ask :: proc(app: ^App, message: string) -> bool {
+	if app == nil || app.profile_dir == "" do return false
 	#if target.OS == .Darwin {
-		Query :: struct { name, message: string, sent: bool }
-		query := Query {name = instance_asked, .message}
-		// The command-line installer asks before creating the browser loop.
+		Query :: struct { folder, message: string, sent: bool }
+		query := Query {folder = app.profile_dir, .message}
 		return host.thread_call(proc(data: rawptr) {
 				query     := (^Query)(data)
-				query.sent = instance_send_query(query.name, query.message)
+				query.sent = instance_send_query(query.folder, query.message)
 			}, &query, "wren-instance-query") && query.sent
 	} else {
-		return instance_send_query(instance_asked, message)
+		return instance_send_query(app.profile_dir, message)
 	}
 }
 
 @(private = "file")
-instance_send_query :: proc(name, message: string) -> bool {
-	options := instance.Instance_Options {.name, identity = process.executable_path(), wait_ms = INSTANCE_QUERY_WAIT_MS}
+instance_send_query :: proc(folder, message: string) -> bool {
+	name := instance_name(folder)
+	if name == "" do return false
+	identity := process.executable_path()
+	if identity == "" do return false
+	options := instance.Instance_Options {.name, .identity, wait_ms = INSTANCE_QUERY_WAIT_MS}
 	return instance.send(options, transmute([]u8) message) == .Forwarded
 }
 
@@ -157,11 +153,13 @@ instance_wanted :: proc(pref, new_window, driven: bool, env: string, persisted: 
 	return pref
 }
 
-// The single-instance name of this profile and channel: the same name the previous releases used ("Wren.<channel>.<hash>").
+// Use the existing Wren.<channel>.<hash> name. Do not let Trame hash an unresolved path.
 @(private)
 instance_name :: proc(profile_folder: string) -> string {
+	folder, error := os.absolute_path(profile_folder, context.temp_allocator)
+	if error != .None do return ""
 	prefix := strings.concatenate([]string { "Wren.", channel_name() }, context.temp_allocator) or { return "" }
-	return instance.key(prefix, profile_folder)
+	return instance.key(prefix, folder)
 }
 
 @(private)

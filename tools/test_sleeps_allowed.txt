@@ -2,12 +2,13 @@
 # What counts (TEST_SLEEP_CALLS): a sleep; a spin (thread.yield, base.await: a whole processor for the wait); a wait with a timeout on a semaphore or a futex; e2e's real time (busy_wait, wait_at_rest, rest_turns).
 # A test simulates a failure, it does not wait for it (docs/testing.md, Waits): a fake at a seam, the loop's virtual clock, a condition, a gate of the test server.
 src/base/process_times_test.odin 1  # the system's count of a process's threads goes down some time after a thread ended: nothing signals it
+src/browser/newtab_art_cache_test.fm 1  # The worker waits for the cache clear to release a queued write. A timeout fails the test.
 src/browser/platform_windows_test.odin 1  # poll of a flag set by the thread under test, bounded by one slot: what is checked is that thread's real wait
+src/browser/remote_eval_test.fm 2  # The storage worker and WebSocket client each require an explicit permit. A timeout fails the test.
 src/e2e/e2e.odin 3  # rest_until_frames and wait_at_rest turn the loop with nothing asking (rest_turns): wait_at_rest ends when the timers due within 500 ms have run with no frame, rest_until_frames on a count of frames
 src/e2e/process.odin 1  # wait_for: what another process does to the disk or the registry, looked at until it holds: nothing can run its loop
 src/host/dialog_test.odin 1  # poll of the state the dialog's own thread sets, bounded: what is checked is that thread's real answer
 src/host/loop_test.odin 1  # a hammer of posts from many threads: each post signals the semaphore, the timeout only bounds a lost one
-src/host/shutdown_test.odin 1  # base.await: the watchdog's report comes from its own thread, which has no signal for a test (docs/test-review.md 1.9: to wait on a futex)
 src/host/thread_test.odin 3  # -Perf only: how often a hook runs in real time is the measure; base.await on the state threads under test set (1.9)
 src/images/images_test.odin 4  # the decoder pool's threads end on their idle time and have no signal for a test (base.await on their count, 1.9); a yield between tries of a lock another thread holds for a moment
 src/layout/bench_load_test_windows.odin 2  # a benchmark asked for these pauses: what the threads do during them is the measure

@@ -7,6 +7,10 @@
 #import "wb:webgl"
 
 e2e_register_platform :: proc(out: ^collections.Array(E2e_Test)) {
+	#if target.OS == .Darwin || target.OS == .Linux {
+		_ = collections.append(out, E2e_Test {name = "jsweb_idb_pages", run = jsweb_idb_pages})
+		_ = collections.append(out, E2e_Test {name = "zz_the_process_ends_with_nothing_left", run = zz_the_process_ends_with_nothing_left})
+	}
 	#if target.OS == .Darwin {
 		_ = collections.append(out, E2e_Test {name = "darwin_profile_handoff", run = darwin_profile_handoff})
 	}
@@ -14,6 +18,7 @@ e2e_register_platform :: proc(out: ^collections.Array(E2e_Test)) {
 		webgl.gpu_process_role()
 		if enabled, _ := os.lookup_env("WREN_WEBGL_TEST_GPU", context.temp_allocator); enabled == "1" {
 			_ = collections.append(out, E2e_Test {name = "webgl_dedicated_worker_readback", run = webgl_dedicated_worker_readback})
+			_ = collections.append(out, E2e_Test {name = "webgl_idle_exit_over_json", run = webgl_idle_exit_over_json})
 		}
 	}
 }

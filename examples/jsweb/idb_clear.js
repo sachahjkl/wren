@@ -1,5 +1,4 @@
-// IndexedDB and "Clear site data": everything the origin keeps goes, open connections are closed (onclose), the next open
-// finds nothing.
+// The clear closes the open connection and aborts a blocked upgrade before the database can be opened again.
 
 test("clear site data", async () => {
   const db = await new Promise((resolve, reject) => {
@@ -9,9 +8,26 @@ test("clear site data", async () => {
     r.onerror = () => reject(r.error);
   });
   ok((await indexedDB.databases()).some((d) => d.name === "to_clear"), "the database is listed");
-  const closed = new Promise((resolve) => { db.onclose = () => resolve("close"); });
-  await signal("clear");
-  eq(await closed, "close", "the connection heard close");
+  const fixture = "clear-site-data";
+  await caches.open(fixture);
+  const root = await navigator.storage.getDirectory();
+  await root.getFileHandle(fixture, {create: true});
+  const closed = new Promise((resolve) => { db.onclose = resolve; });
+  const upgrade = indexedDB.open("to_clear", db.version + 1);
+  const blocked = new Promise((resolve) => { upgrade.onblocked = resolve; });
+  const cancelled = new Promise((resolve) => {
+    upgrade.onerror = () => resolve(upgrade.error.name);
+    upgrade.onsuccess = () => {
+      upgrade.result.close();
+      resolve("success");
+    };
+  });
+  await blocked;
+  eq(await signal("clear"), true, "the journal was cleared");
+  eq((await closed).type, "close", "the connection heard close");
+  eq(await cancelled, "AbortError", "the blocked upgrade was cancelled");
+  eq(await caches.has(fixture), false, "the cache was cleared");
+  await rejects(root.getFileHandle(fixture), "NotFoundError", "the origin private file was cleared");
   throws(() => db.transaction("s"), "InvalidStateError", "no transaction on it");
   eq((await indexedDB.databases()).length, 0, "no database left");
   const db2 = await new Promise((resolve, reject) => {

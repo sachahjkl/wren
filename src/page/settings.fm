@@ -1,5 +1,6 @@
 #module page
 
+#import "std:collections"
 #import "wb:canvas2d"
 config :: #import "trame:config"
 #import "wb:fetch"
@@ -119,6 +120,24 @@ settings_default :: proc() -> Settings {
 	p := config.prefs_make(context.temp_allocator)
 	register_prefs(&p)
 	return settings_from_prefs(&p)
+}
+
+// Takes ownership of the new settings on the profile's page thread.
+settings_replace :: proc(s: ^Settings, updated: Settings) {
+	audio_changed := s.media.player.audio_null != updated.media.player.audio_null
+	settings_destroy(s)
+	s^ = updated
+	if !audio_changed do return
+
+	for entry in live_pages.entries {
+		if entry.state != .Occupied do continue
+		p := entry.value
+		if p.closed || p.settings != s || p.media == nil do continue
+
+		for audio in collections.array_to_slice(&p.media.audio_graphs) {
+			webaudio.graph_set_audio_null(audio.g, s.media.player.audio_null)
+		}
+	}
 }
 
 settings_destroy :: proc(s: ^Settings) {

@@ -45,8 +45,8 @@ Closure_Var :: struct {
 }
 
 Function_Bytecode :: struct {
-	using cell:    Cell,
-	has_prototype: bool,
+	using #as cell: Cell,
+	has_prototype:  bool,
 	has_simple_parameter_list: bool,
 	is_derived_class_ctor:     bool,
 	need_home_object: bool,

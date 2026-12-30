@@ -1,0 +1,268 @@
+#module headless
+
+fmt :: #import "std:format"
+#import "std:collections"
+#import "std:net/address"
+#import "std:net/socket"
+loopback_http :: #import "std:net/http"
+#import "std:strings"
+#import "std:temporal"
+#import "std:testing"
+#import "wb:base"
+#import "wb:host"
+#import "wb:idb"
+#import "wb:page"
+#import "wb:tools/tooling"
+
+@(test)
+indexeddb_reopens_and_reads_a_cold_profile :: proc(t: ^testing.T) {
+	bad_frees := base.mem_stats().bad_frees
+	defer testing.expect_value(t, base.mem_stats().bad_frees, bad_frees)
+	serving: Indexeddb_HTTP_Run
+	server := &serving.server
+	options := loopback_http.Server_Options {
+		listen_address      = address.socket_address(address.IP4_LOOPBACK, 0),
+		read_header_timeout = INDEXEDDB_HTTP_TIMEOUT,
+		read_body_timeout   = INDEXEDDB_HTTP_TIMEOUT,
+		write_timeout       = INDEXEDDB_HTTP_TIMEOUT,
+		idle_timeout        = INDEXEDDB_HTTP_TIMEOUT,
+	}
+	if !testing.expect_value(t, loopback_http.server_init(server, options, serve_indexeddb_document,
+			allocator = base.process_allocator()), loopback_http.Server_Error.None) do return
+	defer loopback_http.server_destroy(server)
+	if !testing.expect_value(t, loopback_http.server_listen(server), loopback_http.Server_Error.None) do return
+	bound, bound_error := loopback_http.server_local_address(server)
+	if !testing.expect_value(t, bound_error, socket.Socket_Error.None) ||
+	!testing.expect(t, bound.port != 0, "The kernel must assign a port.") do return
+	// Refuse a second listener. The browser must still reach the original one.
+	if !testing.expect_value(t, loopback_http.server_listen(server), loopback_http.Server_Error.Invalid_Argument) do return
+
+	server_thread := host.thread_start(proc(data: rawptr) {
+			serving       := (^Indexeddb_HTTP_Run)(data)
+			serving.result = loopback_http.server_serve(&serving.server)
+		}, &serving, name = "indexeddb-http-test")
+	if !testing.expect(t, server_thread != nil, "The loopback server worker must start.") do return
+	defer {
+		// Wake the server even when the browser fails before it sends a request.
+		loopback_http.server_shutdown(server)
+		host.thread_join(server_thread)
+		testing.expect_value(t, serving.result, loopback_http.Server_Error.None)
+		testing.expect_value(t, server.active_connections, 0)
+		_, closed := loopback_http.server_local_address(server)
+		testing.expect_value(t, closed, socket.Socket_Error.Closed)
+	}
+
+	browser := Indexeddb_Browser_Run {
+		test = t,
+		url  = fmt.temp("http://127.0.0.1:{}{}", bound.port, INDEXEDDB_DOCUMENT_PATH),
+	}
+	thread := host.thread_start(proc(data: rawptr) {
+			browser        := (^Indexeddb_Browser_Run)(data)
+			worker_context := context
+			worker_context.allocator = base.process_allocator()
+			context = worker_context
+			run_indexeddb_profile(browser.test, browser.url)
+		}, &browser, tooling.JS_THREAD_STACK_BYTES, name = "indexeddb-browser-test")
+	if testing.expect(t, thread != nil) { host.thread_join(thread) }
+}
+
+@(private = "file")
+Indexeddb_HTTP_Run :: struct {
+	server: loopback_http.Http_Server,
+	result: loopback_http.Server_Error,
+}
+
+@(private = "file")
+Indexeddb_Browser_Run :: struct { test: ^testing.T, url: string }
+
+@(private = "file")
+INDEXEDDB_DOCUMENT_PATH :: "/frames/doc"
+
+// Bound I/O on unused or incomplete connections without imposing a delay on page loads.
+@(private = "file")
+INDEXEDDB_HTTP_TIMEOUT :: INDEXEDDB_DEADLINE_MS * temporal.Millisecond
+
+@(private = "file")
+serve_indexeddb_document :: proc(request: ^loopback_http.Server_Request, response: ^loopback_http.Response_Writer, _: rawptr) {
+	if request.method != .Get || request.path != INDEXEDDB_DOCUMENT_PATH {
+		loopback_http.response_write_status(response, .Not_Found)
+		return
+	}
+	loopback_http.response_write_status(response, .Ok)
+	_ = loopback_http.response_set_header(response, "Content-Type", "text/html; charset=utf-8")
+	_ = loopback_http.response_set_header(response, "Cache-Control", "no-store")
+	_ = loopback_http.response_write(response, transmute([]u8) string("<!doctype html>"))
+}
+
+@(private = "file")
+run_indexeddb_profile :: proc(t: ^testing.T, address: string) {
+	profile := fmt.temp("{}/idb-guest-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer base.remove_tree(profile)
+	env: Env
+	if !testing.expect(t, init(&env, profile_dir = profile, blocking_threads = 1)) do return
+	defer destroy(&env)
+	env.settings.idb.value_cache_bytes = 0
+	if !seed_indexeddb_profile(t, &env, address) do return
+	page.storage_manager_destroy(&env.storage)
+	page.storage_manager_init(&env.storage, &env.loop, &env.blocking, profile)
+
+	doc := open(&env, address)
+	defer { close(doc) }
+	if !indexeddb_document_ready(t, doc) do return
+	page.js_run(doc.page, transmute([]byte) READ_SCRIPT, "idb-reopen.js")
+	if !indexeddb_expect_signal(t, doc, "reads complete") do return
+
+	// Hold the cold read after admission. The abort must settle the request before
+	// the read worker runs or posts a result.
+	manager := &env.storage.idb.m
+	gate    := Index_Read_Gate {submit = manager.submit, user = manager.submit_user}
+	manager.submit_user = &gate
+	manager.submit      = hold_indexeddb_job
+	defer {
+		manager.submit, manager.submit_user = gate.submit, gate.user
+		if gate.data != nil { gate.discard(gate.data) }
+	}
+	page.js_run(doc.page, transmute([]byte) "startCanceledRead();", "idb-cancel-start.js")
+	if !indexeddb_wait_for_job(t, doc, &gate) do return
+	page.js_run(doc.page, transmute([]byte) "abortRead();", "idb-cancel.js")
+	if !indexeddb_expect_signal(t, doc, "read aborted") do return
+	release_indexeddb_job(&gate)
+	host.blocking_settle(&env.blocking)
+
+	page.js_run(doc.page, transmute([]byte) "startRefusedRead();", "idb-refuse-start.js")
+	if !indexeddb_wait_for_job(t, doc, &gate) do return
+	gate.discard(gate.data)
+	gate.data = nil
+	if !indexeddb_expect_signal(t, doc, "refused read aborted") do return
+	manager.submit, manager.submit_user = gate.submit, gate.user
+
+	page.js_run(doc.page, transmute([]byte) "checkRollback();", "idb-rollback.js")
+	if !indexeddb_expect_signal(t, doc, "rollback verified") do return
+
+	if !indexeddb_start_bucket_read(t, doc, manager, &gate) do return
+	page.js_run(doc.page, transmute([]byte) "deleteReadBucket();", "idb-delete-bucket.js")
+	if !indexeddb_expect_signal(t, doc, "old bucket closed") do return
+	if !testing.expect(t, gate.data != nil, "The abort and close must arrive before the read worker runs.") do return
+	manager.submit, manager.submit_user = gate.submit, gate.user
+	release_indexeddb_job(&gate)
+	if !indexeddb_expect_signal(t, doc, "bucket deleted") do return
+	page.js_run(doc.page, transmute([]byte) "recreateReadBucket();", "idb-recreate-bucket.js")
+	if !indexeddb_expect_signal(t, doc, "bucket recreated") do return
+
+	// Close the realm before delivering its queued abort and close. Hold the wipe
+	// until the replacement realm has a client, so completion cannot rely on the bucket name.
+	if !indexeddb_start_bucket_read(t, doc, manager, &gate, "bucket read ready again") do return
+	page.js_run(doc.page, transmute([]byte) "deleteReadBucket();", "idb-delete-before-close.js")
+	close(doc)
+	doc = nil
+	if !testing.expect_value(t, manager.clients.count, 0) do return
+	release_indexeddb_job(&gate)
+	host.blocking_settle(&env.blocking)
+	if !testing.expect(t, gate.data != nil, "The wipe must wait for the cold read to finish.") do return
+
+	doc = open(&env, address)
+	if !indexeddb_document_ready(t, doc) do return
+	manager.submit, manager.submit_user = gate.submit, gate.user
+	page.js_run(doc.page, transmute([]byte) READ_SCRIPT, "idb-replacement.js")
+	if !indexeddb_expect_signal(t, doc, "reads complete") do return
+	release_indexeddb_job(&gate)
+	host.blocking_settle(&env.blocking)
+	page.js_run(doc.page, transmute([]byte) "recreateReadBucket();", "idb-recreate-after-close.js")
+	_ = indexeddb_expect_signal(t, doc, "bucket recreated")
+}
+
+@(private = "file")
+Index_Read_Gate :: struct {
+	submit: idb.Submit_Proc,
+	user:   rawptr,
+	work, done, discard: host.Task_Proc,
+	data: rawptr,
+}
+
+@(private = "file")
+hold_indexeddb_job :: proc(user: rawptr, work, done, discard: host.Task_Proc, data: rawptr) {
+	gate := (^Index_Read_Gate)(user)
+	if gate.data != nil { gate.submit(gate.user, work, done, discard, data); return }
+	gate.work, gate.done, gate.discard, gate.data = work, done, discard, data
+}
+
+@(private = "file")
+release_indexeddb_job :: proc(gate: ^Index_Read_Gate) {
+	data     := gate.data
+	gate.data = nil
+	gate.submit(gate.user, gate.work, gate.done, gate.discard, data)
+}
+
+@(private = "file")
+indexeddb_wait_for_job :: proc(t: ^testing.T, doc: ^Doc, gate: ^Index_Read_Gate) -> bool {
+	doc.user = gate
+	defer { doc.user = nil }
+	return testing.expect(t, pump(doc, INDEXEDDB_DEADLINE_MS, proc(doc: ^Doc) -> bool {
+				return ((^Index_Read_Gate)(doc.user)).data != nil
+			}), "The cold read must reach the worker queue.")
+}
+
+@(private = "file")
+indexeddb_start_bucket_read :: proc(t: ^testing.T, doc: ^Doc, manager: ^idb.Manager, gate: ^Index_Read_Gate, signal: string = "bucket read ready") -> bool {
+	script := fmt.temp("prepareBucketRead('{}');", signal)
+	page.js_run(doc.page, transmute([]byte) script, "idb-prepare-bucket.js")
+	if !indexeddb_expect_signal(t, doc, signal) do return false
+	manager.submit, manager.submit_user = hold_indexeddb_job, gate
+	page.js_run(doc.page, transmute([]byte) "startBucketRead();", "idb-bucket-start.js")
+	return indexeddb_wait_for_job(t, doc, gate)
+}
+
+// Allow a cold debug engine start and a journal read on a loaded test host.
+@(private = "file")
+INDEXEDDB_DEADLINE_MS :: 20_000
+
+@(private = "file")
+indexeddb_document_ready :: proc(t: ^testing.T, doc: ^Doc) -> bool {
+	ready := pump(doc, INDEXEDDB_DEADLINE_MS, proc(doc: ^Doc) -> bool {
+			return doc.parsed || doc.failed != ""
+		})
+	return testing.expect(t, ready && doc.parsed && doc.status == 200, "The loopback document must load.")
+}
+
+@(private = "file")
+indexeddb_expect_signal :: proc(t: ^testing.T, doc: ^Doc, expected: string) -> bool {
+	signal  := expected
+	saved   := doc.user
+	doc.user = &signal
+	defer doc.user = saved
+	ready := pump(doc, INDEXEDDB_DEADLINE_MS, proc(doc: ^Doc) -> bool {
+			expected := (^string)(doc.user)^
+
+			for message in collections.to_slice(&doc.console) {
+				if message.text == expected || strings.has_prefix(message.text, "Uncaught") do return true
+			}
+
+			return false
+		})
+	found := false
+
+	for message in collections.to_slice(&doc.console) {
+		if strings.has_prefix(message.text, "Uncaught") {
+			testing.expect(t, false, message.text)
+			return false
+		}
+		if message.text == expected { found = true }
+	}
+
+	return testing.expectf(t, ready && found, "Expected IndexedDB signal: {}", expected)
+}
+
+@(private = "file")
+seed_indexeddb_profile :: proc(t: ^testing.T, env: ^Env, address: string) -> bool {
+	doc := open(env, address)
+	defer close(doc)
+	if !indexeddb_document_ready(t, doc) do return false
+	page.js_run(doc.page, transmute([]byte) SEED_SCRIPT, "idb-seed.js")
+	return indexeddb_expect_signal(t, doc, "profile saved")
+}
+
+@(private = "file")
+SEED_SCRIPT :: #load("indexeddb_seed.js")
+
+@(private = "file")
+READ_SCRIPT :: #load("indexeddb_read.js")

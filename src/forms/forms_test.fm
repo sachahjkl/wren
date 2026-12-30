@@ -489,6 +489,29 @@ implicit_submission_and_reset :: proc(t: ^testing.T) {
 // Editing
 
 @(test)
+deferred_cut_keeps_selection_until_commit :: proc(t: ^testing.T) {
+	fixture := fx_make(`<input id=i value="keep">`)
+	defer fx_destroy(fixture)
+	form  := fixture.f
+	field := id(fixture, "i")
+	focus(form, field)
+	select_all(form, field)
+	clear_events(fixture)
+	_ = collections.set(&fixture.cancel, "beforeinput", true)
+	testing.expect(t, !cut_prepare(form, field))
+	testing.expect_value(t, events_string(fixture), "beforeinput@i")
+	testing.expect_value(t, selected_text(form, field), "keep")
+
+	clear_events(fixture)
+	_ = collections.set(&fixture.cancel, "beforeinput", false)
+	testing.expect(t, cut_prepare(form, field))
+	testing.expect_value(t, selected_text(form, field), "keep")
+	testing.expect(t, cut_commit(form, field))
+	testing.expect_value(t, edit_text(form, field), "")
+	testing.expect_value(t, events_string(fixture), "beforeinput@i input@i")
+}
+
+@(test)
 text_editing :: proc(t: ^testing.T) {
 	x := fx_make(`<input id=i value="héllo"><textarea id=ta>ab
 cd</textarea><input id=ro readonly value=r>`)

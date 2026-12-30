@@ -61,6 +61,7 @@ it answers an "not supported by this adapter" error (`-32601`), so a tool can fe
   `frameNavigated`, `loadEventFired`, `lifecycleEvent`.
 - **Runtime**: `enable`, `evaluate`, `callFunctionOn` (a thin shim: the function is called on the global object);
   events `consoleAPICalled`.
+- **Wren**: `Wren.eval` takes the same parameters and returns the same result as `Runtime.evaluate`.
 - **DOM**: `getDocument`, `getOuterHTML`, `querySelectorAll`, `getBoxModel` (the document's own selector engine, no
   script engine needed).
 - **CSS**: `getComputedStyleForNode` (needs the page's JavaScript).

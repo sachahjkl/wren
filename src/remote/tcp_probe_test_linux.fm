@@ -1,0 +1,34 @@
+#+build linux
+#module remote
+
+address :: #import "std:net/address"
+#import "std:net/socket"
+#import "std:sys/linux"
+#import "std:sys/posix"
+
+@(private)
+tcp_test_begin_connect :: proc(port: u16) -> (socket.Tcp_Stream, socket.Socket_Error) {
+	descriptor := linux.socket_open(linux.AF_INET, linux.SOCK_STREAM | linux.SOCK_NONBLOCK | linux.SOCK_CLOEXEC, 0)
+	if descriptor < 0 do return {}, .Io_Error
+	client := socket.Tcp_Stream {handle = {raw = uintptr(descriptor), open = true}}
+	peer := posix.sockaddr_in {
+		sin_family = posix.sa_family_t(linux.AF_INET),
+		sin_port   = u16be(port),
+		sin_addr   = {s_addr = transmute(u32be)(address.IP4_LOOPBACK)},
+	}
+	status := linux.socket_connect(i32(descriptor), &peer, size_of(posix.sockaddr_in))
+	if status == 0 do return client
+	if status == i64(-i32(linux.Errno.EINPROGRESS)) || status == linux.EINTR do return client, .Would_Block
+	socket.close(&client)
+	return {}, .Connect_Failed
+}
+
+@(private)
+tcp_test_connect_status :: proc(descriptor: i32) -> socket.Socket_Error {
+	pending_error: i32
+	length := u32(size_of(i32))
+	if linux.socket_get_option(descriptor, linux.SOL_SOCKET, linux.SO_ERROR, &pending_error, &length) != 0 || pending_error != 0 {
+		return .Connect_Failed
+	}
+	return .None
+}

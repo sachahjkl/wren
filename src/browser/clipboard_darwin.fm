@@ -1,0 +1,8 @@
+#module browser
+
+@(private)
+Clipboard_Work :: struct {
+	using request: Clipboard_Request,
+	vault_copy:    Vault_Clipboard_Copy,
+	clear_change:  u64,
+}

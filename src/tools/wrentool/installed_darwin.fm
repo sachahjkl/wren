@@ -1,0 +1,55 @@
+#module wrentool
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "trame:cli"
+toolbox :: #import "trame:toolbox"
+#import "wb:tools/wrentool/darwintests"
+
+@(private)
+check_installed_window :: proc(args: []string) -> cli.Exit {
+	png := toolbox.plain_args(args)[0]
+	return installed_result(darwintests.window_capture_error(png, .Home))
+}
+
+@(private)
+check_installed_document :: proc(args: []string) -> cli.Exit {
+	positionals  := toolbox.plain_args(args)
+	bundle, root := positionals[0], positionals[1]
+	if os.get_env("GITHUB_ACTIONS", context.temp_allocator) != "true" || os.get_env("RUNNER_OS", context.temp_allocator) != "macOS" {
+		return installed_result("the installed document test requires an isolated GitHub macOS runner")
+	}
+	if !strings.has_prefix(bundle, "/") || !strings.has_suffix(bundle, ".app") || !strings.has_prefix(root, "/") {
+		return installed_result("expected an absolute application bundle and private installation directory")
+	}
+	bundle = os.canonical_path(bundle, context.temp_allocator) or { return installed_result("cannot resolve the installed bundle") }
+	root   = os.canonical_path(root, context.temp_allocator) or { return installed_result("cannot resolve the private installation directory") }
+	if !strings.has_prefix(bundle, fmt.temp("{}/", root)) {
+		return installed_result("the bundle is outside the private installation directory")
+	}
+	fixture := os.make_directory_temp(root, "wren-document-*", context.temp_allocator) or {
+		return installed_result("cannot create the installed document fixture directory")
+	}
+	defer _ = os.remove_all(fixture)
+	environment, why := toolbox.macos_test_environment(fixture)
+	if why != "" do return installed_result(why)
+	document := fmt.temp("{}/Installed window proof.html", fixture)
+	png      := fmt.temp("{}/window.png", fixture)
+	if os.write_entire_file(document, transmute([]u8) darwintests.document_fixture()) != .None {
+		return installed_result("cannot write the installed document fixture")
+	}
+	// LaunchServices passes the path as one argument after Wren's file separator.
+	why = toolbox.window_test(bundle, png, {"-psn_0_1", "--", document}, require_ready = true, environment = environment)
+	if why != "" do return installed_result(why)
+	return installed_result(darwintests.window_capture_error(png, .Document))
+}
+
+@(private = "file")
+installed_result :: proc(why: string) -> cli.Exit {
+	if why != "" {
+		_ = os.write_standard_error(fmt.temp("wrentool: {}\n", why))
+		return .Failed
+	}
+	return toolbox.ended(os.write_standard_output("Verified the installed page and browser controls in WindowServer pixels\n"))
+}

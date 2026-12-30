@@ -856,10 +856,11 @@ Stats :: struct {
 	history_restoring:  bool, // the current tab is still putting back what its history entry showed (history_restore.odin)
 	gpu_process_id:     int, // the process of the pages' WebGL (0: none)
 	gpu_process_starts: int, // ... how many this browser has started
-	chrome\ _frames:    int, // frames of the chrome alone, made while a page holds the thread (shell_frames.odin)
-	full\   _frames:    int, // full frames begun
-	paint\  _frames:    int, // frames asked for by the window procedure (a loop of the system)
-	modal_loops:        int, // loops of the system the window has been in
+	gpu_idle_exit_start, gpu_idle_exit_pid, gpu_idle_exit_status: int, // start 0: no sample; stats reports unavailable status as -1
+	chrome\ _frames: int, // frames of the chrome alone, made while a page holds the thread (shell_frames.odin)
+	full\   _frames: int, // full frames begun
+	paint\  _frames: int, // frames asked for by the window procedure (a loop of the system)
+	modal_loops:     int, // loops of the system the window has been in
 	cursor:        Cursor_Shown,
 	surface:       Surface,
 	panel_surface: Surface, // of the developer tools' window
@@ -914,11 +915,25 @@ Memory_Stats :: struct {
 	trims: int, // how many times the browser gave memory back
 }
 
+GPU_IDLE_EXIT_STATUS_UNAVAILABLE :: -1
+
+@(private)
+gpu_idle_exit_from_json :: proc(o: json.Object) -> (start, pid, status: int) {
+	start_value, has_start   := (json.object_get(&o, "gpuIdleExitStart") or_else nil).(json.Integer)
+	pid_value, has_pid       := (json.object_get(&o, "gpuIdleExitPid") or_else nil).(json.Integer)
+	status_value, has_status := (json.object_get(&o, "gpuIdleExitStatus") or_else nil).(json.Integer)
+	// A missing status must never turn a matching start and PID into a clean exit.
+	if !has_start || !has_pid || !has_status || start_value <= 0 || pid_value <= 0 ||
+	status_value < 0 || status_value > i64(~u32(0)) do return 0, 0, GPU_IDLE_EXIT_STATUS_UNAVAILABLE
+	return int(start_value), int(pid_value), int(status_value)
+}
+
 stats :: proc(s: ^Session, reset_latency: bool = false, reset_frames: bool = false, loc := #caller_location) -> (r: Stats, e: Error) {
 	p := params(loc)
 	p_bool(&p, "resetLatency", reset_latency)
 	p_bool(&p, "resetFrames", reset_frames)
-	o    := request(s, "Wren.stats", &p) or_return
+	o := request(s, "Wren.stats", &p) or_return
+	exit_start, exit_pid, exit_status := gpu_idle_exit_from_json(o)
 	g, _ := remote.param_object(o, "frameGate")
 	drag_samples, has_samples := remote.param_array(o, "dragSamples")
 	samples := (memory.make_slice(Drag_Sample, json.array_len(&drag_samples), context.temp_allocator) or_else nil)
@@ -1007,6 +1022,7 @@ stats :: proc(s: ^Session, reset_latency: bool = false, reset_frames: bool = fal
 		},
 		workers_running = i_of(o, "workersRunning"), shared_workers = i_of(o, "sharedWorkers"), history_restoring = b_of(o, "historyRestoring"),
 		gpu_process_id = i_of(o, "gpuProcessId"), gpu_process_starts = i_of(o, "gpuProcessStarts"), chrome_frames = i_of(o, "chromeFrames"), full_frames = i_of(o, "fullFrames"),
+		gpu_idle_exit_start = exit_start, gpu_idle_exit_pid = exit_pid, gpu_idle_exit_status = exit_status,
 		paint_frames = i_of(o, "paintFrames"), modal_loops = i_of(o, "modalLoops"),
 		cursor = {name = s_of(cur, "name"), custom = b_of(cur, "custom"), source = s_of(cur, "source"), size = size_in(cur, "size"), hotspot = size_in(cur, "hotspot")},
 		surface = surface_of(o, "surface"), panel_surface = surface_of(o, "panelSurface"), devtools_windows = i_of(o, "devtoolsWindows"),

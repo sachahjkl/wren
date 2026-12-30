@@ -1,0 +1,573 @@
+#module page
+
+fmt :: #import "std:format"
+#import "std:collections"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "wb:base"
+#import "wb:host"
+#import "wb:testenv/fixture"
+
+@(private = "file") STORAGE_TEST_ORIGIN :: "https://first.example"
+@(private = "file") STORAGE_TEST_KEY :: "k"
+@(private = "file") STORAGE_TEST_IMAGE :: "WLS1\x01\x00\x00\x00\x01\x00\x00\x00k\x04\x00\x00\x00disk"
+@(private = "file") STORAGE_TEST_INLINE :: `<script>console.log("first:" + localStorage.getItem("k"))</script>`
+@(private = "file") STORAGE_TEST_BOUND :: 5 * time.Second
+
+@(private = "file")
+Storage_Test_Result :: struct {
+	test:      ^testing.T,
+	parsed:    int,
+	persisted: bool,
+}
+
+@(private = "file")
+storage_test_console :: proc(user: rawptr, level: Log_Level, message: string) {
+	result := (^Storage_Test_Result)(user)
+	if level == .Error { testing.expect(result.test, false, message) }
+	if strings.contains(message, "first:disk") { result.persisted = true }
+}
+
+@(private = "file")
+storage_test_parsed :: proc(p: ^Page, user: rawptr, d: ^Parsed_Document) {
+	(^Storage_Test_Result)(user).parsed += 1
+	adopt_document(p, d)
+	scripts_start(p)
+}
+
+@(private = "file")
+storage_test_seed :: proc(m: ^Storage_Manager, key, image: string) -> bool {
+	file := struct { path, image: string, written: bool } { path = area_path(m, key), .image }
+	fixture.run(proc(data: rawptr) {
+			file        := (^struct { path, image: string, written: bool })(data)
+			file.written = host.file_put(nil, file.path, transmute([]byte) file.image)
+		}, &file)
+	return file.written
+}
+
+@(test)
+web_storage_first_inline_waits_for_persisted_value :: proc(t: ^testing.T) {
+	test_pages(t)
+	if !testing.expect(t, register_imports()) do return
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	pool: host.Blocking_Pool
+	host.blocking_init(&pool, &loop, 1)
+	defer host.blocking_destroy(&pool)
+	dir := fmt.temp("{}/wren-storage-load-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(dir)
+	manager: Storage_Manager
+	storage_manager_init(&manager, &loop, &pool, dir)
+	defer storage_manager_destroy(&manager)
+	if !testing.expect(t, storage_test_seed(&manager, STORAGE_TEST_ORIGIN, STORAGE_TEST_IMAGE)) do return
+	settings := settings_default()
+	defer settings_destroy(&settings)
+	result := Storage_Test_Result {test = t}
+	scope  := base.scope_make("storage-test")
+	defer base.scope_close(scope)
+	p := page_create(&loop, nil, &settings, scope, STORAGE_TEST_ORIGIN, storage_test_console, &result)
+	set_embedder(p, {storage = &manager})
+	parse_document(p, transmute([]byte) string(STORAGE_TEST_INLINE), "UTF-8", storage_test_parsed, &result)
+	// The HTML parser had no pool. The storage worker cannot publish until the test drives the loop.
+	testing.expect_value(t, result.parsed, 0)
+	deadline := time.monotonic_advance(time.monotonic_now(), STORAGE_TEST_BOUND)
+
+	for !result.persisted {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do break
+		host.loop_wait(&loop, max(1, int(remaining / time.Millisecond)))
+	}
+
+	testing.expect_value(t, result.parsed, 1)
+	testing.expect(t, result.persisted, "the first inline script reads the disk value")
+}
+
+@(private = "file")
+Storage_Load_Fixture :: struct {
+	loop:     host.Loop,
+	pool:     host.Blocking_Pool,
+	manager:  Storage_Manager,
+	settings: Settings,
+	scope:    ^base.Scope,
+	folder:   string,
+}
+
+@(private = "file")
+storage_load_fixture :: proc(f: ^Storage_Load_Fixture) {
+	host.loop_init(&f.loop)
+	host.blocking_init(&f.pool, &f.loop, 1)
+	f.folder = (strings.clone(fmt.temp("{}/wren-storage-load-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator)), context.allocator) or_else "")
+	storage_manager_init(&f.manager, &f.loop, &f.pool, f.folder)
+	f.settings = settings_default()
+	f.scope    = base.scope_make("storage-test")
+}
+
+@(private = "file")
+storage_load_fixture_end :: proc(f: ^Storage_Load_Fixture) {
+	base.scope_close(f.scope)
+	storage_manager_destroy(&f.manager)
+	host.blocking_destroy(&f.pool)
+	host.loop_drain(&f.loop)
+	host.loop_destroy(&f.loop)
+	settings_destroy(&f.settings)
+	fixture.remove_tree(f.folder)
+	memory.free_string(f.folder, context.allocator)
+}
+
+@(private = "file")
+storage_test_page :: proc(f: ^Storage_Load_Fixture, address: string, result: ^Storage_Test_Result = nil) -> ^Page {
+	p := page_create(&f.loop, nil, &f.settings, f.scope, address, storage_test_console if result != nil else nil, result)
+	set_embedder(p, {storage = &f.manager})
+	return p
+}
+
+@(private = "file")
+storage_test_pump :: proc(loop: ^host.Loop, until: proc(data: rawptr) -> bool, data: rawptr) -> bool {
+	deadline := time.monotonic_advance(time.monotonic_now(), STORAGE_TEST_BOUND)
+
+	for !until(data) {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do return false
+		host.loop_wait(loop, max(1, int(remaining / time.Millisecond)))
+	}
+
+	return true
+}
+
+@(test)
+web_storage_first_inline_uses_frame_partition :: proc(t: ^testing.T) {
+	test_pages(t)
+	if !testing.expect(t, register_imports()) do return
+	f: Storage_Load_Fixture
+	storage_load_fixture(&f)
+	defer storage_load_fixture_end(&f)
+	f.settings.frames.storage_partition = true
+	TOP :: "https://top.example"
+	PARTITION :: STORAGE_TEST_ORIGIN + "^" + TOP
+	UNPARTITIONED :: "WLS1\x01\x00\x00\x00\x01\x00\x00\x00k\x03\x00\x00\x00raw"
+	if !testing.expect(t, storage_test_seed(&f.manager, PARTITION, STORAGE_TEST_IMAGE)) do return
+	if !testing.expect(t, storage_test_seed(&f.manager, STORAGE_TEST_ORIGIN, UNPARTITIONED)) do return
+	parent := storage_test_page(&f, TOP)
+	load_html(parent, transmute([]byte) string("<iframe></iframe>"))
+	frames_scan(parent)
+	children := frames_children(parent)
+	if !testing.expect_value(t, len(children), 1) do return
+	child := frame_install_page(children[0], STORAGE_TEST_ORIGIN, .Own)
+	if !testing.expect(t, child != nil) do return
+	testing.expect_value(t, storage_origin_key(child), PARTITION)
+	result := Storage_Test_Result {test = t}
+	child.console, child.console_user = storage_test_console, &result
+
+	parse_document(child, transmute([]byte) string(STORAGE_TEST_INLINE), "UTF-8", storage_test_parsed, &result)
+	testing.expect_value(t, result.parsed, 0)
+	testing.expect(t, storage_test_pump(&f.loop, proc(data: rawptr) -> bool { return (^Storage_Test_Result)(data).persisted }, &result))
+	testing.expect_value(t, result.parsed, 1)
+
+	// A later grant selects the raw origin without waiting for another read.
+	sa_activate(child)
+	value, found, err := storage_get_item(child, .Local, STORAGE_TEST_KEY)
+	testing.expect(t, found && err == 0 && value == "raw")
+}
+
+@(test)
+web_storage_missing_file_and_refused_load_differ :: proc(t: ^testing.T) {
+	test_pages(t)
+	f: Storage_Load_Fixture
+	storage_load_fixture(&f)
+	defer storage_load_fixture_end(&f)
+	area_terminal :: proc(data: rawptr) -> bool { return (^Storage_Area)(data).state != .Loading }
+	missing := storage_test_page(&f, "https://missing.example")
+	if !testing.expect(t, storage_test_pump(&f.loop, area_terminal, missing.web.storage_areas[0])) do return
+	length, err := storage_length(missing, .Local)
+	testing.expect_value(t, length, 0)
+	testing.expect_value(t, err, 0)
+	testing.expect_value(t, storage_set_item(missing, .Local, "new", "value"), 0)
+
+	UNREADABLE :: "https://not-a-file.example"
+	path := area_path(&f.manager, UNREADABLE)
+	fixture.run(proc(data: rawptr) {
+			_ = os.make_directory_all((^string)(data)^)
+		}, &path)
+	unreadable := storage_test_page(&f, UNREADABLE)
+	if !testing.expect(t, storage_test_pump(&f.loop, area_terminal, unreadable.web.storage_areas[0])) do return
+	testing.expect_value(t, storage_set_item(unreadable, .Local, "new", "value"), WEB_ERR_INVALID_STATE)
+
+	MALFORMED :: "https://malformed.example"
+	if !testing.expect(t, storage_test_seed(&f.manager, MALFORMED, "damaged")) do return
+	damaged := storage_test_page(&f, MALFORMED)
+	if !testing.expect(t, storage_test_pump(&f.loop, area_terminal, damaged.web.storage_areas[0])) do return
+	testing.expect_value(t, storage_set_item(damaged, .Local, "erase", "damaged file"), WEB_ERR_INVALID_STATE)
+	testing.expect(t, !damaged.web.storage_areas[0].dirty)
+
+	if !testing.expect(t, storage_test_seed(&f.manager, STORAGE_TEST_ORIGIN, STORAGE_TEST_IMAGE)) do return
+	host.blocking_destroy(&f.pool)
+	refused := storage_test_page(&f, STORAGE_TEST_ORIGIN)
+	result  := Storage_Test_Result {test = t}
+	parse_document(refused, transmute([]byte) string("<p>still loads</p>"), "UTF-8", storage_test_parsed, &result)
+	testing.expect_value(t, result.parsed, 1)
+	_, err = storage_length(refused, .Local)
+	testing.expect_value(t, err, WEB_ERR_INVALID_STATE)
+	testing.expect_value(t, storage_set_item(refused, .Local, STORAGE_TEST_KEY, "new"), WEB_ERR_INVALID_STATE)
+	testing.expect(t, !refused.web.storage_areas[0].dirty)
+}
+
+// The single worker posts the read before it takes this marker. The test can then change live state
+// without giving the loop a chance to publish the old file.
+@(private = "file")
+storage_test_read_posted :: proc(pool: ^host.Blocking_Pool) -> bool {
+	marker: struct { mutex: sync.Mutex, changed: sync.Cond, posted: bool }
+	host.run_blocking(pool, proc(data: rawptr) {
+			marker := (^struct { mutex: sync.Mutex, changed: sync.Cond, posted: bool })(data)
+			sync.mutex_lock(&marker.mutex)
+			marker.posted = true
+			sync.cond_signal(&marker.changed)
+			sync.mutex_unlock(&marker.mutex)
+		}, nil, &marker)
+	deadline := time.monotonic_advance(time.monotonic_now(), STORAGE_TEST_BOUND)
+	sync.mutex_lock(&marker.mutex)
+
+	for !marker.posted {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do break
+		_ = sync.cond_wait_with_timeout(&marker.changed, &marker.mutex, remaining)
+	}
+
+	posted := marker.posted
+	sync.mutex_unlock(&marker.mutex)
+	if !posted { host.blocking_destroy(pool) }
+	return posted
+}
+
+@(private = "file")
+storage_test_restore :: proc(manager: ^Storage_Manager, images: []Storage_Image) -> bool {
+	work := struct { plan: ^Local_Restore, images: []Storage_Image, ready: bool } {
+		plan = storage_local_restore_new(manager), .images,
+	}
+	if work.plan == nil do return false
+	defer storage_local_restore_retire(manager, work.plan)
+	fixture.run(proc(data: rawptr) {
+			work      := (^struct { plan: ^Local_Restore, images: []Storage_Image, ready: bool })(data)
+			work.ready = storage_local_restore_prepare(work.plan, work.images)
+		}, &work)
+	if !work.ready do return false
+	storage_local_restore_begin(manager, work.plan)
+	// These tests use at most two origins and must complete in one unit.
+	return storage_local_restore_step(manager)
+}
+
+@(test)
+web_storage_clear_and_restore_win_over_posted_read :: proc(t: ^testing.T) {
+	test_pages(t)
+	f: Storage_Load_Fixture
+	storage_load_fixture(&f)
+	defer storage_load_fixture_end(&f)
+	RESTORE :: "https://restore.example"
+	if !testing.expect(t, storage_test_seed(&f.manager, STORAGE_TEST_ORIGIN, STORAGE_TEST_IMAGE)) do return
+	if !testing.expect(t, storage_test_seed(&f.manager, RESTORE, STORAGE_TEST_IMAGE)) do return
+	cleared  := storage_test_page(&f, STORAGE_TEST_ORIGIN)
+	restored := storage_test_page(&f, RESTORE)
+	if !testing.expect(t, storage_test_read_posted(&f.pool)) do return
+	testing.expect_value(t, cleared.web.storage_areas[0].state, .Loading)
+	testing.expect_value(t, restored.web.storage_areas[0].state, .Loading)
+
+	RESTORED_IMAGE :: "WLS1\x01\x00\x00\x00\x01\x00\x00\x00k\x04\x00\x00\x00kept"
+	if !testing.expect(t, storage_test_restore(&f.manager, [{ key = RESTORE, data = transmute([]byte) string(RESTORED_IMAGE) }])) do return
+	testing.expect_value(t, storage_set_item(restored, .Local, "new", "mutation"), 0)
+	host.loop_drain(&f.loop)
+	length, err := storage_length(cleared, .Local)
+	testing.expect_value(t, err, 0)
+	testing.expect_value(t, length, 0)
+	value, found, err := storage_get_item(restored, .Local, STORAGE_TEST_KEY)
+	testing.expect(t, found && err == 0 && value == "kept")
+	value, found, err = storage_get_item(restored, .Local, "new")
+	testing.expect(t, found && err == 0 && value == "mutation")
+}
+
+@(test)
+web_storage_restore_prefers_committed_images_between_batches :: proc(t: ^testing.T) {
+	storage_write_check_allocations(t)
+	test_pages(t)
+	f: Storage_Load_Fixture
+	storage_load_fixture(&f)
+	defer storage_load_fixture_end(&f)
+	if !testing.expect(t, storage_test_seed(&f.manager, STORAGE_TEST_ORIGIN, STORAGE_TEST_IMAGE)) do return
+	p := storage_test_page(&f, STORAGE_TEST_ORIGIN)
+	if !testing.expect(t, storage_test_read_posted(&f.pool)) do return
+	host.loop_drain(&f.loop)
+	area := p.web.storage_areas[0]
+	INVALID_IMAGE :: "WLS1\x01\x00\x00\x00"
+	testing.expect(t, !storage_test_restore(&f.manager, [{key = STORAGE_TEST_ORIGIN, data = transmute([]byte) string(INVALID_IMAGE)}]))
+	value, found, err := storage_get_item(p, .Local, STORAGE_TEST_KEY)
+	testing.expect(t, found && err == 0 && value == "disk")
+
+	KEPT\ _SESSION :: "https://kept-session.example"
+	CLOSED_SESSION :: "https://closed-session.example"
+	CLOSED_TAB :: "closed"
+	kept      := area_new(&f.manager, "kept\x00" + KEPT_SESSION, KEPT_SESSION, .Session)
+	kept.state = .Loaded
+	testing.expect(t, area_put(kept, STORAGE_TEST_KEY, "old"))
+	closed      := area_new(&f.manager, CLOSED_TAB + "\x00" + CLOSED_SESSION, CLOSED_SESSION, .Session)
+	closed.state = .Loaded
+	testing.expect(t, area_put(closed, STORAGE_TEST_KEY, "old"))
+	IMMEDIATE_TAB :: "immediate"
+	IMMEDIATE_ORIGIN :: "https://immediate-session.example"
+	immediate := area_new(&f.manager, IMMEDIATE_TAB + "\x00" + IMMEDIATE_ORIGIN, IMMEDIATE_ORIGIN, .Session)
+	before    := storage_sites_capture(&f.manager)
+	defer storage_sites_release(&before)
+	old := storage_sites_live(before, context.temp_allocator)
+	testing.expect_value(t, storage_sites_count(nil, &old), 3)
+
+	// This many images force another loop turn after the first group of replacements.
+	IMAGE_COUNT :: 24
+	images: [IMAGE_COUNT]Storage_Image
+
+	for index in 0..<len(images) {
+		images[index] = {fmt.temp("https://batch-{}.example", index), transmute([]byte) string(STORAGE_TEST_IMAGE)}
+	}
+
+	work := struct { plan: ^Local_Restore, images: []Storage_Image, ready: bool } {
+		plan = storage_local_restore_new(&f.manager), images = images[:],
+	}
+	if !testing.expect(t, work.plan != nil) do return
+	defer storage_local_restore_retire(&f.manager, work.plan)
+	fixture.run(proc(data: rawptr) {
+			work      := (^struct { plan: ^Local_Restore, images: []Storage_Image, ready: bool })(data)
+			work.ready = storage_local_restore_prepare(work.plan, work.images)
+		}, &work)
+	if !testing.expect(t, work.ready) do return
+	storage_local_restore_begin(&f.manager, work.plan)
+	storage_clear_live(&f.manager, CLOSED_SESSION, {.Session})
+	cleared := storage_sites_capture(&f.manager)
+	defer storage_sites_release(&cleared)
+	cleared_rows := storage_sites_live(cleared, context.temp_allocator)
+	testing.expect(t, (collections.get(&cleared_rows, CLOSED_SESSION) or_else nil) == nil)
+	testing.expect(t, (collections.get(&cleared_rows, KEPT_SESSION) or_else nil) != nil)
+	storage_drop_session(&f.manager, CLOSED_TAB)
+	storage_local_restore_tabs_done(work.plan)
+	testing.expect(t, work.plan.live == immediate)
+	storage_drop_session(&f.manager, IMMEDIATE_TAB)
+	testing.expect(t, work.plan.live == closed, "closing the next area advances the restore cursor")
+	_, found, err = storage_get_item(p, .Local, STORAGE_TEST_KEY)
+	testing.expect(t, !found && err == 0)
+	testing.expect(t, p.web.storage_areas[0] == area)
+	if !testing.expect(t, !storage_local_restore_step(&f.manager)) do return
+	testing.expect_value(t, storage_set_item(p, .Local, STORAGE_TEST_KEY, "new generation"), 0)
+	if !testing.expect(t, storage_local_restore_step(&f.manager)) do return
+	value, found, err = storage_get_item(p, .Local, STORAGE_TEST_KEY)
+	testing.expect(t, found && err == 0 && value == "new generation")
+
+	after := storage_sites_capture(&f.manager)
+	defer storage_sites_release(&after)
+	live := storage_sites_live(after, context.temp_allocator)
+	testing.expect(t, (collections.get(&live, KEPT_SESSION) or_else nil) == nil)
+	testing.expect(t, (collections.get(&live, CLOSED_SESSION) or_else nil) == nil)
+	if !testing.expect(t, (collections.get(&f.manager.session_tabs, CLOSED_TAB) or_else nil) == nil) do return
+	testing.expect(t, (collections.get(&f.manager.session_origins, CLOSED_SESSION) or_else nil) == nil)
+	storage_drop_session(&f.manager, CLOSED_TAB)
+	restored := collections.get(&live, images[IMAGE_COUNT - 1].key) or_else nil
+	if testing.expect(t, restored != nil) { testing.expect_value(t, restored.local_keys, 1) }
+	current := collections.get(&live, STORAGE_TEST_ORIGIN) or_else nil
+	if testing.expect(t, current != nil) {
+		testing.expect_value(t, current.local_bytes, i64((len(STORAGE_TEST_KEY) + len("new generation")) * size_of(u16)))
+	}
+}
+
+@(test)
+web_storage_memory_capture_keeps_a_replaced_journal :: proc(t: ^testing.T) {
+	test_pages(t)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	manager: Storage_Manager
+	storage_manager_init(&manager, &loop, nil, "")
+	defer storage_manager_destroy(&manager)
+	area      := area_new(&manager, STORAGE_TEST_ORIGIN, STORAGE_TEST_ORIGIN, .Local)
+	area.state = .Loaded
+	update, accepted := storage_new_update(area, .Set, STORAGE_TEST_KEY, "captured")
+	if !testing.expect(t, accepted) do return
+	area_put(area, STORAGE_TEST_KEY, "captured")
+	storage_queue_write(area, update, 0)
+	snapshot := storage_local_snapshot(&manager)
+	if !testing.expect(t, snapshot != nil) do return
+	defer storage_local_images_retire(&manager, snapshot)
+	storage_replace_area(area)
+	fixture.run(proc(data: rawptr) { assert(storage_local_read((^Local_Images)(data))) }, snapshot)
+	storage_local_capture_end(&manager)
+	testing.expect_value(t, area.items.count, 0)
+	testing.expect_value(t, snapshot.images.count, 1)
+	host.run_ready(&loop)
+	testing.expect(t, manager.journal_finished == nil)
+}
+
+@(test)
+web_storage_closed_and_replaced_documents_skip_waiting_parse :: proc(t: ^testing.T) {
+	test_pages(t)
+	f: Storage_Load_Fixture
+	storage_load_fixture(&f)
+	defer storage_load_fixture_end(&f)
+	if !testing.expect(t, storage_test_seed(&f.manager, STORAGE_TEST_ORIGIN, STORAGE_TEST_IMAGE)) do return
+	old      := storage_test_page(&f, STORAGE_TEST_ORIGIN)
+	closed   := storage_test_page(&f, STORAGE_TEST_ORIGIN)
+	skipped  := Storage_Test_Result {test = t}
+	complete := Storage_Test_Result {test = t}
+	parse_document(closed, transmute([]byte) string("<p>closed</p>"), "UTF-8", storage_test_parsed, &skipped)
+	parse_document(old, transmute([]byte) string("<p>replaced</p>"), "UTF-8", storage_test_parsed, &skipped)
+	if !testing.expect(t, storage_test_read_posted(&f.pool)) do return
+	page_close(closed)
+	cancel_document_parse(old)
+	fresh := storage_test_page(&f, STORAGE_TEST_ORIGIN + "/next")
+	parse_document(fresh, transmute([]byte) string("<p>current</p>"), "UTF-8", storage_test_parsed, &complete)
+	host.loop_drain(&f.loop)
+	testing.expect_value(t, skipped.parsed, 0)
+	testing.expect_value(t, complete.parsed, 1)
+	value, found, err := storage_get_item(fresh, .Local, STORAGE_TEST_KEY)
+	testing.expect(t, found && err == 0 && value == "disk")
+}
+
+@(test)
+web_storage_last_write_releases_closed_area :: proc(t: ^testing.T) {
+	test_pages(t)
+	f: Storage_Load_Fixture
+	storage_load_fixture(&f)
+	defer storage_load_fixture_end(&f)
+	p := storage_test_page(&f, STORAGE_TEST_ORIGIN)
+	if !testing.expect(t, storage_test_read_posted(&f.pool)) do return
+	host.loop_drain(&f.loop)
+	testing.expect_value(t, storage_set_item(p, .Local, STORAGE_TEST_KEY, "new"), 0)
+	storage_flush(&f.manager)
+	page_close(p)
+	if !testing.expect(t, storage_test_read_posted(&f.pool)) do return
+	host.loop_drain(&f.loop)
+	_, retained := collections.map_get(&f.manager.areas, STORAGE_TEST_ORIGIN)
+	testing.expect(t, !retained, "a completed write must release the unpinned area")
+	view := storage_sites_capture(&f.manager)
+	defer storage_sites_release(&view)
+	live := storage_sites_live(view, context.temp_allocator)
+	testing.expect(t, (collections.get(&live, STORAGE_TEST_ORIGIN) or_else nil) == nil)
+}
+
+@(private)
+storage_write_check_allocations :: proc(t: ^testing.T) {
+	// The guest image and Wasm registry live for the test process.
+	js_code_from_env()
+	Check :: struct { test: ^testing.T, before: base.Mem_Stats }
+	check := (memory.new(Check, context.allocator) or_else nil)
+	check^ = {test = t, before = base.mem_stats()}
+	testing.cleanup(t, proc(data: rawptr) {
+			check := (^Check)(data)
+			after := base.mem_stats()
+			if !testing.expect_value(check.test, after.live_blocks, check.before.live_blocks) {
+				_ = base.mem_report("storage update ownership")
+			}
+			testing.expect_value(check.test, after.bad_frees, check.before.bad_frees)
+			testing.expect_value(check.test, after.foreign_frees, check.before.foreign_frees)
+			memory.free_ptr(check, context.allocator)
+		}, check)
+}
+
+@(test)
+web_storage_queued_updates_follow_authoritative_replacement :: proc(t: ^testing.T) {
+	storage_write_check_allocations(t)
+	test_pages(t)
+	f: Storage_Load_Fixture
+	storage_load_fixture(&f)
+	defer storage_load_fixture_end(&f)
+	if !testing.expect(t, storage_test_seed(&f.manager, STORAGE_TEST_ORIGIN, STORAGE_TEST_IMAGE)) do return
+	p := storage_test_page(&f, STORAGE_TEST_ORIGIN)
+	if !testing.expect(t, storage_test_read_posted(&f.pool)) do return
+	host.loop_drain(&f.loop)
+	area := p.web.storage_areas[0]
+	testing.expect_value(t, storage_set_item(p, .Local, "old", "first batch"), 0)
+	storage_flush(&f.manager)
+	if !testing.expect(t, storage_test_read_posted(&f.pool)) do return
+	testing.expect(t, host.profile_pending(f.manager.writer, area_path(&f.manager, area.origin)))
+
+	// The first write is on disk, but its completion cannot publish until the loop runs.
+	RESTORED :: "WLS1\x01\x00\x00\x00\x01\x00\x00\x00r\x04\x00\x00\x00base"
+	image: [len(RESTORED)]byte
+	copy(image[:], RESTORED)
+	if !testing.expect(t, storage_test_restore(&f.manager, [{ key = STORAGE_TEST_ORIGIN, data = image[:] }])) do return
+	image[len(image) - 1] = 'x'
+	value, found, err    := storage_get_item(p, .Local, "r")
+	testing.expect(t, found && err == 0 && value == "base")
+	source := [3]byte {'o', 'n', 'e'}
+	testing.expect_value(t, storage_set_item(p, .Local, "a", string(source[:])), 0)
+	source[0] = 'x'
+	testing.expect_value(t, storage_set_item(p, .Local, "discard", "gone"), 0)
+	testing.expect_value(t, storage_set_item(p, .Local, "last", "keep"), 0)
+	testing.expect_value(t, storage_remove_item(p, .Local, "discard"), 0)
+	testing.expect_value(t, storage_set_item(p, .Local, "last", "updated"), 0)
+	storage_flush(&f.manager)
+	page_close(p)
+	host.loop_drain(&f.loop)
+	if !testing.expect(t, storage_test_read_posted(&f.pool)) do return
+	host.loop_drain(&f.loop)
+	_, retained := collections.map_get(&f.manager.areas, STORAGE_TEST_ORIGIN)
+	testing.expect(t, !retained)
+
+	p = storage_test_page(&f, STORAGE_TEST_ORIGIN)
+	if !testing.expect(t, storage_test_read_posted(&f.pool)) do return
+	host.loop_drain(&f.loop)
+	length, length_error := storage_length(p, .Local)
+	testing.expect(t, length == 3 && length_error == 0)
+
+	for expected, position in ([]string { "r", "a", "last" }) {
+		key, present, key_error := storage_key(p, .Local, position)
+		testing.expect(t, present && key_error == 0 && key == expected)
+	}
+
+	value, found, err = storage_get_item(p, .Local, "a")
+	testing.expect(t, found && err == 0 && value == "one")
+	value, found, err = storage_get_item(p, .Local, "last")
+	testing.expect(t, found && err == 0 && value == "updated")
+}
+
+@(test)
+web_storage_refused_write_survives_clear_and_profile_close :: proc(t: ^testing.T) {
+	storage_write_check_allocations(t)
+	test_pages(t)
+	f: Storage_Load_Fixture
+	storage_load_fixture(&f)
+	defer storage_load_fixture_end(&f)
+	if !testing.expect(t, storage_test_seed(&f.manager, STORAGE_TEST_ORIGIN, STORAGE_TEST_IMAGE)) do return
+	p := storage_test_page(&f, STORAGE_TEST_ORIGIN)
+	if !testing.expect(t, storage_test_read_posted(&f.pool)) do return
+	host.loop_drain(&f.loop)
+	host.blocking_destroy(&f.pool)
+	testing.expect_value(t, storage_set_item(p, .Local, "discard", "queued"), 0)
+	storage_flush(&f.manager)
+	testing.expect_value(t, storage_clear(p, .Local), 0)
+	testing.expect_value(t, storage_set_item(p, .Local, "discard", "after clear"), 0)
+	storage_clear_live(&f.manager, STORAGE_TEST_ORIGIN, {.Local})
+	testing.expect_value(t, storage_set_item(p, .Local, "last", "persisted"), 0)
+	storage_flush(&f.manager)
+	path := area_path(&f.manager, STORAGE_TEST_ORIGIN)
+	seed := struct { path: string, unchanged: bool } { .path }
+	fixture.run(proc(data: rawptr) {
+			seed := (^struct { path: string, unchanged: bool })(data)
+			original, read_error := os.read_entire_file(seed.path, context.temp_allocator)
+			seed.unchanged        = read_error == .None && string(original) == STORAGE_TEST_IMAGE
+		}, &seed)
+	testing.expect(t, seed.unchanged)
+	testing.expect(t, host.profile_pending(f.manager.writer, path))
+	page_close(p)
+	_, retained := collections.map_get(&f.manager.areas, STORAGE_TEST_ORIGIN)
+	testing.expect(t, retained)
+	storage_manager_destroy(&f.manager)
+
+	reopened: Storage_Manager
+	storage_manager_init(&reopened, nil, nil, f.folder)
+	defer storage_manager_destroy(&reopened)
+	area := area_new(&reopened, STORAGE_TEST_ORIGIN, STORAGE_TEST_ORIGIN, .Local)
+	area_load_now(&reopened, area)
+	testing.expect_value(t, area.items.count, 1)
+	if testing.expect_value(t, area.state, .Loaded) && area.items.count == 1 {
+		testing.expect_value(t, area.items.data[0].key, "last")
+		testing.expect_value(t, area.items.data[0].value, "persisted")
+	}
+}

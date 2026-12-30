@@ -1,8 +1,8 @@
 #module embed
 
 fmt :: #import "std:format"
-#import "std:os"
 #import "std:strings"
+time :: #import "std:temporal"
 #import "std:testing"
 config :: #import "trame:config"
 #import "wb:base"
@@ -11,6 +11,7 @@ config :: #import "trame:config"
 #import "wb:js"
 #import "wb:page"
 #import "wb:testenv"
+#import "wb:testenv/fixture"
 #import "std:collections"
 #import "std:memory"
 
@@ -162,36 +163,7 @@ world_lifecycle_and_js :: proc(t: ^testing.T) {
 		}
 	}
 
-	// 3. Upgrade network_only -> pages + lazy storage + reset/clear settings.
-	; {
-		storage_dir := fmt.temp("build/embed_test_storage_{}", os.pid())
-		_ = testenv.remove_tree(storage_dir)
-		defer _ = testenv.remove_tree(storage_dir)
-
-		w: World
-		testing.expect(t, world_init(&w, {network_only = true, blocking_threads = 1}), "network_only world_init succeeds")
-		testing.expect(t, world_enable_pages(&w, {configure_wasm = true, js_cache_bytes = 4 << 20}), "world_enable_pages succeeds")
-		world_enable_storage(&w, storage_dir)
-		testing.expect(t, world_has_storage(&w) && world_storage(&w) != nil, "storage enabled")
-
-		p := page.page_create(&w.loop, &w.loader, &w.settings, w.process, "http://127.0.0.1:8765/storage.html", proc(user: rawptr, level: page.Log_Level, message: string) {})
-		page.set_embedder(p, {storage = world_storage(&w), tab_key = "embed-test"})
-		page.load_html(p, transmute([]byte) string("<!doctype html><html><body><div id='v'></div></body></html>"))
-		page.js_run(p, transmute([]byte) string("localStorage.setItem('k', 'stored'); document.getElementById('v').textContent = localStorage.getItem('k');"), "storage.js")
-		v_ids := dom.ids_all(p.doc, "v")
-		testing.expect(t, len(v_ids) == 1, "found #v element")
-		if len(v_ids) == 1 {
-			testing.expect_value(t, dom.text_content(p.doc, v_ids[0], context.temp_allocator), "stored")
-		}
-		page.page_close(p)
-
-		world_clear_settings(&w)
-		world_reset_settings(&w)
-		world_destroy(&w)
-		testing.expect(t, w.made == {}, "all stages cleared after world_destroy")
-	}
-
-	// 4. Two Worlds sharing one Process_Share with custom Process_Hooks.
+	// 3. Two Worlds sharing one Process_Share with custom Process_Hooks.
 	; {
 		Hook_Counts :: struct { begins, ends: int }
 		on_begin :: proc(user: rawptr) -> bool { (^Hook_Counts)(user).begins += 1; return true }
@@ -222,4 +194,89 @@ world_lifecycle_and_js :: proc(t: ^testing.T) {
 
 	memory.free_all(context.temp_allocator)
 	testing.expect_value(t, testenv.mem_check("embed"), 0)
+}
+
+@(test)
+world_local_storage_survives_restart :: proc(t: ^testing.T) {
+	test_context := context
+	test_context.allocator = base.process_allocator()
+	context = test_context
+	defer {
+		memory.free_all(context.temp_allocator)
+		testing.expect_value(t, testenv.mem_check("embed storage"), 0)
+	}
+
+	profile := fmt.temp("{}/wren-embed-storage-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(profile)
+
+	ADDRESS :: "http://127.0.0.1/storage.html"
+	READY_TIMEOUT :: 5 * time.Second
+	visits := []struct { script, expected: string } {
+		{
+			script = `
+				const previous = localStorage.getItem("value");
+				localStorage.setItem("value", "stored");
+				localStorage.setItem("other", "kept");
+				result.textContent = previous + ":" + localStorage.getItem("value");
+			`,
+			expected = "null:stored",
+		},
+		{
+			script = `
+				const previous = localStorage.getItem("value");
+				localStorage.setItem("value", "updated");
+				result.textContent = previous + ":" + localStorage.getItem("value");
+			`,
+			expected = "stored:updated",
+		},
+		{
+			script   = `result.textContent = localStorage.getItem("value") + ":" + localStorage.getItem("other");`,
+			expected = "updated:kept",
+		},
+	}
+
+	for visit in visits {
+		world: World
+		if !testing.expect(t, world_init(&world, { network_only = true, blocking_threads = 1 }), "network-only world init") do return
+		defer {
+			world_destroy(&world)
+			testing.expect(t, world.made == {}, "all stages cleared after world_destroy")
+		}
+		if !testing.expect(t, world_enable_pages(&world, { configure_wasm = true, shipped_js = true }), "enable pages") do return
+		// Isolate storage publication from parser yields, even when a cold guest takes a full slice to start.
+		world.settings.js_load.pump_slice_ms = 0
+		world_enable_storage(&world, profile)
+		if !testing.expect(t, world_has_storage(&world) && world_storage(&world) != nil, "storage enabled") do return
+
+		page_instance := page.page_create(&world.loop, &world.loader, &world.settings, world.process, ADDRESS, nil)
+		if !testing.expect(t, page_instance != nil, "create page") do return
+		defer {
+			page.page_close(page_instance)
+			world_clear_settings(&world)
+			world_reset_settings(&world)
+		}
+		page.set_embedder(page_instance, {storage = world_storage(&world), tab_key = "embed-test"})
+		html := fmt.temp("<!doctype html><output id='result'></output><script>const result = document.getElementById('result');{}</script>", visit.script)
+		scripts_started := false
+		page.parse_document(page_instance, transmute([]byte) html, "", proc(p: ^page.Page, user: rawptr, document: ^page.Parsed_Document) {
+				page.adopt_document(p, document)
+				page.scripts_start(p)
+				(^bool)(user)^ = true
+			}, &scripts_started, decoded_utf8 = true)
+		testing.expect(t, !scripts_started, "storage publication waits for the loop")
+
+		deadline := time.monotonic_advance(time.monotonic_now(), READY_TIMEOUT)
+
+		for !scripts_started || page.document_ready_state(page_instance) != .Complete {
+			remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+			if remaining <= 0 do break
+			host.loop_wait(&world.loop, max(1, int(remaining / time.Millisecond)))
+		}
+
+		if !testing.expect(t, scripts_started, "document published after the storage load") do return
+		if !testing.expect_value(t, page.document_ready_state(page_instance), page.Ready_State.Complete) do return
+		result_ids := dom.ids_all(page_instance.doc, "result")
+		if !testing.expect_value(t, len(result_ids), 1) do return
+		testing.expect_value(t, dom.text_content(page_instance.doc, result_ids[0], context.temp_allocator), visit.expected)
+	}
 }

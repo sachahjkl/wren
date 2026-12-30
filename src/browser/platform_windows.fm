@@ -539,16 +539,18 @@ system_double_click_ms :: proc() -> f64 { return f64(GetDoubleClickTime()) }
 @(private = "file")
 is_letter :: proc(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
 
-// The file: URL of a local path, or ok = false when `input` is not one (a URL, words, a relative path).
-local_path_url :: proc(input: string, allocator: Allocator = context.temp_allocator) -> (address: string, ok: bool) {
-	s := strings.trim_space(input)
-	if len(s) >= 2 && s[0] == '"' && s[len(s) - 1] == '"' { s = strings.trim_space(s[1:len(s) - 1]) }
+local_path_uses_home :: proc(s: string) -> bool {
+	return s == "~" || strings.has_prefix(s, `~\`) || strings.has_prefix(s, "~/")
+}
+
+// Convert a trimmed, unquoted local path to a file URL.
+local_path_url_with_home :: proc(path, home: string, allocator: Allocator = context.temp_allocator) -> (address: string, ok: bool) {
+	s := path
 	switch {
 	case len(s) == 2 && is_letter(s[0]) && s[1] == ':': // C:
 	case len(s) >= 3 && is_letter(s[0]) && s[1] == ':' && (s[2] == '\\' || s[2] == '/'): // C:\dir, C:/dir
 	case len(s) > 2 && strings.has_prefix(s, `\\`) && s[2] != '\\' && s[2] != '/': // \\server\share, \\?\C:\...
-	case s == "~" || strings.has_prefix(s, `~\`) || strings.has_prefix(s, "~/"):
-		home := user_home()
+	case local_path_uses_home(s):
 		if home == "" do return "", false
 		s = (strings.concatenate([]string {home, "\\", s[min(2, len(s)):]}, context.temp_allocator) or_else "")
 	case:
@@ -564,7 +566,7 @@ local_path_url :: proc(input: string, allocator: Allocator = context.temp_alloca
 command_line_address :: proc(arg: string, allocator: Allocator = context.temp_allocator) -> string {
 	s := strings.trim_space(arg)
 	if s == "" || strings.contains_rune(s, 0) do return ""
-	if address, is_path := local_path_url(s, allocator); is_path do return address
+	if address, is_path := command_line_local_path_url(s, allocator); is_path do return address
 	if strings.contains(s, ":") { return strings.clone(s, allocator) or_else "" }
 	ws := tkbase.utf8_to_wstring(s, context.temp_allocator)
 	if ws == nil do return ""
@@ -575,7 +577,6 @@ command_line_address :: proc(arg: string, allocator: Allocator = context.temp_al
 }
 
 // %USERPROFILE%, without a final separator ("" when unknown).
-@(private = "file")
 user_home :: proc() -> string {
 	buf: [win.MAX_PATH_WIDE]u16
 	n := win.GetEnvironmentVariableW(tkbase.utf8_to_wstring("USERPROFILE", context.temp_allocator), win.LPWSTR(raw_data(buf[:])), u32(len(buf)))

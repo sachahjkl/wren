@@ -277,14 +277,14 @@ media_element_free :: proc(p: ^Page, el: ^Media_Element, page_closing: bool) {
 
 // The document was replaced: the old elements are gone with it; the new tree is scanned for media elements that load by
 // themselves.
-media_document_adopted :: proc(p: ^Page) {
+media_document_adopted :: proc(p: ^Page, discover: bool = true) {
 	pm := media_pm(p)
 
 	for _me0 in pm.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value; media_element_free(p, el, true) }
 
 	collections.map_clear(&pm.elements)
 	pm.doc = p.doc
-	if !p.settings.media.enabled do return
+	if !discover || !p.settings.media.enabled do return
 	stack := collections.array_make(base.Handle, 64, context.temp_allocator)
 	_      = collections.array_append(&stack, p.doc.root)
 

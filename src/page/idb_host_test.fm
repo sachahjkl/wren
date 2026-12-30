@@ -1,0 +1,260 @@
+#module page
+
+fmt :: #import "std:format"
+#import "std:collections"
+#import "std:memory"
+#import "std:testing"
+#import "wb:base"
+#import "wb:host"
+#import "wb:idb"
+
+@(test)
+idb_pool_shutdown_discards_the_published_batch :: proc(t: ^testing.T) {
+	dir := fmt.temp("{}/wren_idb_pool_{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer base.remove_tree(dir)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	pool: host.Blocking_Pool
+	// A pool with no workers accepts jobs but cannot take them before shutdown.
+	host.blocking_init(&pool, &loop, 0)
+	sm := Storage_Manager {loop = &loop, blocking = &pool, .dir}
+	h  := Idb_Host {sm = &sm, pool = &pool}
+	idb.manager_init(&h.m, idb.settings_default(), dir, nil, nil, nil, context.allocator)
+	defer idb.manager_destroy(&h.m)
+	client := idb.client_create(&h.m, "https://idb.test", nil, nil)
+	defer idb.client_destroy(client)
+
+	idb.open_database(client, "saved", 1, true)
+	upgrade := idb_test_event(t, client, .Open_Upgrade)
+	testing.expect_value(t, idb.tx_commit(client, upgrade.tx), idb.Error.None)
+	idb_test_event(t, client, .Tx_Complete)
+	opened := idb_test_event(t, client, .Open_Done)
+	idb.close_connection(client, opened.conn)
+
+	origin        := collections.get(&h.m.origins, client.origin) or_else nil
+	length, valid := idb.file_size(origin.jfile)
+	testing.expect(t, valid && length > 0)
+	saved := memory.make_slice(byte, int(length), context.temp_allocator) or_else nil
+	testing.expect(t, idb.file_read_at(origin.jfile, 0, saved))
+	appends := h.m.stats.appends
+
+	h.m.submit, h.m.submit_user = idb_submit, &h
+	closing := idb.client_create(&h.m, client.origin, nil, nil)
+	idb.open_database(closing, "saved", 2, true)
+	upgrade = idb_test_event(t, closing, .Open_Upgrade)
+	testing.expect_value(t, idb.tx_commit(closing, upgrade.tx), idb.Error.None)
+	testing.expect(t, origin.writing)
+	idb.client_destroy(closing)
+
+	request := idb.open_database(client, "queued", 1, true)
+	queued  := idb_test_event(t, client, .Open_Upgrade)
+	testing.expect_value(t, idb.tx_commit(client, queued.tx), idb.Error.None)
+	testing.expect(t, !idb.client_has_events(client))
+	host.blocking_destroy(&pool)
+	failed := idb_test_event(t, client, .Tx_Aborted)
+	testing.expect_value(t, failed.tx, queued.tx)
+	testing.expect_value(t, failed.err, idb.Error.Io)
+	failed = idb_test_event(t, client, .Open_Error)
+	testing.expect_value(t, failed.req, request)
+	testing.expect_value(t, failed.err, idb.Error.Aborted)
+	testing.expect(t, !idb.client_busy(client))
+	testing.expect_value(t, h.m.txs.count, 0)
+	testing.expect_value(t, h.m.life.refs.load(.Acquire), 1)
+
+	size, ok := idb.file_size(origin.jfile)
+	testing.expect(t, ok)
+	testing.expect_value(t, size, length)
+	testing.expect_value(t, origin.file_len, length)
+	testing.expect_value(t, h.m.stats.appends, appends)
+	current := memory.make_slice(byte, int(length), context.temp_allocator) or_else nil
+	testing.expect(t, idb.file_read_at(origin.jfile, 0, current))
+	testing.expect_value(t, string(current), string(saved))
+
+	request = idb.open_database(client, "refused", 1, true)
+	upgrade = idb_test_event(t, client, .Open_Upgrade)
+	testing.expect_value(t, idb.tx_commit(client, upgrade.tx), idb.Error.None)
+	failed = idb_test_event(t, client, .Tx_Aborted)
+	testing.expect_value(t, failed.tx, upgrade.tx)
+	testing.expect_value(t, failed.err, idb.Error.Io)
+	failed = idb_test_event(t, client, .Open_Error)
+	testing.expect_value(t, failed.req, request)
+	testing.expect_value(t, failed.err, idb.Error.Aborted)
+
+	idb.open_database(client, "saved", 1, true)
+	opened = idb_test_event(t, client, .Open_Done)
+	testing.expect_value(t, opened.v1, 1)
+	idb.close_connection(client, opened.conn)
+}
+
+@(private = "file")
+idb_test_event :: proc(t: ^testing.T, client: ^idb.Client, kind: idb.Event_Kind) -> idb.Event {
+	event, ok := idb.client_pop(client)
+	testing.expect(t, ok)
+	testing.expect_value(t, event.kind, kind)
+	idb.event_free(client, &event)
+	return event
+}
+
+@(test)
+idb_private_pool_drains_the_last_pages_commits_before_closing_files :: proc(t: ^testing.T) {
+	test_pages(t)
+	dir := fmt.temp("{}/wren_idb_shutdown_{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer base.remove_tree(dir)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	sm: Storage_Manager
+	storage_manager_init(&sm, &loop, nil, dir)
+	defer storage_manager_destroy(&sm)
+	settings := idb.settings_default()
+	// Make even one frame a complete batch so the second commit must wait for the first completion.
+	settings.write_batch_bytes = 1
+	h := idb_host_get(&sm, settings)
+	if !testing.expect(t, h != nil && h.pool == &sm.idb_pool) do return
+	origin_key := "https://idb.test"
+	client     := idb.client_create(&h.m, origin_key, nil, nil)
+	idb.open_database(client, "first", 1, true)
+	idb.open_database(client, "second", 1, true)
+	testing.expect(t, !idb.client_has_events(client))
+	host.blocking_settle(h.pool)
+	first  := idb_test_event(t, client, .Open_Upgrade)
+	second := idb_test_event(t, client, .Open_Upgrade)
+	testing.expect_value(t, idb.tx_commit(client, first.tx), idb.Error.None)
+	testing.expect_value(t, idb.tx_commit(client, second.tx), idb.Error.None)
+	origin := collections.get(&h.m.origins, origin_key) or_else nil
+	testing.expect(t, origin.writing && origin.wq.count == 1)
+	idb.client_destroy(client)
+	storage_manager_destroy(&sm)
+
+	storage_manager_init(&sm, &loop, nil, dir)
+	h      = idb_host_get(&sm, settings)
+	client = idb.client_create(&h.m, origin_key, nil, nil)
+	defer idb.client_destroy(client)
+
+	for name in (["first", "second"]) {
+		idb.open_database(client, name, 1, true)
+		host.blocking_settle(h.pool)
+		opened := idb_test_event(t, client, .Open_Done)
+		testing.expect_value(t, opened.v1, 1)
+		idb.close_connection(client, opened.conn)
+	}
+}
+
+@(test)
+idb_shared_pool_defers_an_uncached_value_after_reopening :: proc(t: ^testing.T) {
+	test_pages(t)
+	dir := fmt.temp("{}/wren_idb_read_{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer base.remove_tree(dir)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	pool: host.Blocking_Pool
+	// One worker makes the pool shared with the profile while preserving deterministic job order.
+	host.blocking_init(&pool, &loop, 1)
+	defer host.blocking_destroy(&pool)
+	sm: Storage_Manager
+	storage_manager_init(&sm, &loop, &pool, dir)
+	defer storage_manager_destroy(&sm)
+	settings := idb.settings_default()
+	settings.value_cache_bytes = 0
+	h := idb_host_get(&sm, settings)
+	if !testing.expect(t, h != nil && h.pool == &pool) do return
+	origin := "https://idb.test"
+	client := idb.client_create(&h.m, origin, nil, nil)
+	idb.open_database(client, "saved", 1, true)
+	host.blocking_settle(&pool)
+	upgrade := idb_test_event(t, client, .Open_Upgrade)
+	request, reply: idb.Writer
+	defer idb.writer_destroy(&request)
+	defer idb.writer_destroy(&reply)
+	idb.w_u8(&request, u8(idb.Request_Op.Create_Store))
+	idb.w_str(&request, "records")
+	idb.w_bytes(&request, nil)
+	idb.w_u8(&request, 0)
+	if !testing.expect_value(t, idb.tx_exec(client, upgrade.tx, collections.to_slice(&request.data), &reply), idb.Error.None) { idb.client_destroy(client); return }
+	metadata := idb.Reader {data = collections.to_slice(&reply.data)}
+	store    := u32(idb.r_uv(&metadata))
+	key      := idb.key_of_number(1, context.temp_allocator)
+	// Match the structured-clone header and Boolean tag in the guest.
+	CLONE_VERSION :: 1
+	CLONE_TRUE :: 3
+	value := ([]byte) {'W', 'S', 'C', CLONE_VERSION, CLONE_TRUE}
+	collections.clear(&request.data)
+	collections.clear(&reply.data)
+	idb.w_u8(&request, u8(idb.Request_Op.Put))
+	idb.w_uv(&request, u64(store))
+	EXPLICIT_KEY :: 2 // The PUT frame carries a key.
+	idb.w_u8(&request, EXPLICIT_KEY)
+	idb.w_bytes(&request, key)
+	idb.w_bytes(&request, value)
+	idb.w_uv(&request, 0)
+	testing.expect_value(t, idb.tx_exec(client, upgrade.tx, collections.to_slice(&request.data), &reply), idb.Error.None)
+	testing.expect_value(t, idb.tx_commit(client, upgrade.tx), idb.Error.None)
+	idb.client_destroy(client)
+	storage_manager_destroy(&sm)
+
+	storage_manager_init(&sm, &loop, &pool, dir)
+	h      = idb_host_get(&sm, settings)
+	client = idb.client_create(&h.m, origin, nil, nil)
+	defer idb.client_destroy(client)
+	idb.open_database(client, "saved", 1, false)
+	host.blocking_settle(&pool)
+	opened         := idb_test_event(t, client, .Open_Done)
+	read, _, error := idb.begin_transaction(client, opened.conn, {store}, .Read_Only, false)
+	testing.expect_value(t, error, idb.Error.None)
+	host.blocking_settle(&pool)
+	idb_test_event(t, client, .Tx_Started)
+	collections.clear(&request.data)
+	collections.clear(&reply.data)
+	idb.w_uv(&request, read)
+	idb.w_u8(&request, u8(idb.Request_Op.Get))
+	idb.w_uv(&request, u64(store))
+	idb.w_uv(&request, 0) // Query the store itself.
+	idb.w_u8(&request, 0) // No key bounds.
+	idb.w_u8(&request, 0) // Return the value.
+	args        := collections.to_slice(&request.data)
+	args_reader := idb.Reader {data = args}
+	idb.r_uv(&args_reader)
+	frame := args[args_reader.pos:]
+	ip    := Idb_Page {.client}
+	defer collections.destroy(&ip.last)
+	web  := Web_State {idb = &ip}
+	p    := Page {web = &web}
+	call := Call {page = &p}
+	accepted, api_error := api_host_idb_call(&call, IDB_OP_READ, args)
+	testing.expect_value(t, api_error, Api_Error.None)
+	if !testing.expect_value(t, len(accepted), 1) do return
+	testing.expect_value(t, idb.Error(accepted[0]), idb.Error.None)
+	testing.expect(t, !idb.client_has_events(client), "A cold read must not complete on the calling thread.")
+	testing.expect(t, idb.client_busy(client))
+	testing.expect_value(t, idb.tx_read(client, read, frame), idb.Error.Invalid_State)
+	testing.expect_value(t, idb.tx_exec(client, read, frame, &reply), idb.Error.Invalid_State)
+	testing.expect_value(t, idb.tx_commit(client, read), idb.Error.Invalid_State)
+	host.blocking_settle(&pool)
+	event, ok := idb.client_pop(client)
+	if !testing.expect(t, ok) do return
+	defer idb.event_free(client, &event)
+	testing.expect_value(t, event.kind, idb.Event_Kind.Read_Result)
+	testing.expect_value(t, event.tx, read)
+	testing.expect_value(t, event.err, idb.Error.None)
+	result := idb.Reader {data = event.data}
+	testing.expect(t, idb.r_u8(&result) != 0)
+	testing.expect_value(t, string(idb.r_bytes(&result)), string(key))
+	testing.expect_value(t, string(idb.r_bytes(&result)), string(value))
+	testing.expect(t, !result.bad)
+	loaded := collections.get(&h.m.origins, origin) or_else nil
+	testing.expect_value(t, loaded.data.cache_bytes, 0)
+	// A value exactly at the cache admission limit is eligible once the budget grows.
+	settings.value_cache_bytes = i64(len(value) * idb.VALUE_CACHE_MAX_SHARE)
+	idb.manager_set_settings(&h.m, settings)
+	testing.expect_value(t, idb.tx_read(client, read, frame), idb.Error.None)
+	host.blocking_settle(&pool)
+	idb_test_event(t, client, .Read_Result)
+	testing.expect_value(t, loaded.data.cache_bytes, i64(len(value)))
+	testing.expect_value(t, idb.tx_read(client, read, frame), idb.Error.None)
+	testing.expect(t, idb.client_has_events(client), "A cached value needs no worker.")
+	idb_test_event(t, client, .Read_Result)
+	testing.expect_value(t, idb.tx_commit(client, read), idb.Error.None)
+	idb_test_event(t, client, .Tx_Complete)
+}

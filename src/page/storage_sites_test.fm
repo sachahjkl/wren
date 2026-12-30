@@ -2,11 +2,288 @@
 
 fmt :: #import "std:format"
 filepath :: #import "std:path"
+time :: #import "std:temporal"
+#import "base:intrinsics"
+#import "std:os"
 #import "std:testing"
 #import "wb:base"
+#import "wb:fetch"
 #import "wb:host"
+#import "wb:testenv/fixture"
 #import "std:collections"
 #import "std:memory"
+
+@(test)
+site_clear_detaches_session_contents_before_disposal :: proc(t: ^testing.T) {
+	storage_write_check_allocations(t)
+	test_pages(t)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	m: Storage_Manager
+	prepared := storage_manager_prepare("")
+	storage_manager_install(&m, &loop, nil, &prepared)
+	defer storage_manager_destroy(&m)
+
+	origin :: "https://frame.example^https://top.example"
+	other_origin :: "https://frame.example^https://other.example"
+	first  := area_new(&m, "tab-one\x00" + origin, origin, .Session)
+	second := area_new(&m, "tab-two\x00" + origin, origin, .Session)
+	other  := area_new(&m, "tab-one\x00" + other_origin, other_origin, .Session)
+
+	for area in [first, second, other] {
+		area.state = .Loaded
+		testing.expect(t, area_put(area, "key", "value"))
+	}
+
+	storage_clear_live(&m, origin, {.Session})
+	testing.expect(t, first.index.entries == nil && second.index.entries == nil)
+	testing.expect(t, m.retired != nil && (^Storage_Area)(m.retired.data).items.count == 1, "the loop hands off intact contents")
+	testing.expect_value(t, first.used, 0)
+	testing.expect_value(t, second.items.count, 0)
+	testing.expect_value(t, other.items.count, 1)
+	testing.expect(t, area_put(first, "new", "value"))
+
+	storage_drop_session(&m, "tab-one")
+	testing.expect_value(t, m.areas.count, 1)
+	testing.expect(t, area_put(second, "new", "value"))
+	storage_clear_live(&m, origin, {.Session})
+	testing.expect_value(t, second.items.count, 0)
+	storage_drop_session(&m, "tab-two")
+	testing.expect_value(t, m.areas.count, 0)
+}
+
+@(test)
+site_clear_forgets_storage_access_in_both_roles :: proc(t: ^testing.T) {
+	storage_write_check_allocations(t)
+	test_pages(t)
+	defer storage_access_reset()
+	frame :: "https://frame.example"
+	top :: "https://top.example"
+	other :: "https://other.example"
+	sa_decide(frame, top, true)
+	sa_decide(top, frame, false)
+	sa_decide(top, top, true)
+	sa_decide(other, frame, true)
+	sa_decide(top, frame, true)
+
+	storage_clear_registrations(top)
+	testing.expect_value(t, the_pages.sa_decisions.count, 1)
+	if decision, found := collections.map_get(&the_pages.sa_decisions, sa_key(other, frame)); testing.expect(t, found) {
+		testing.expect(t, decision.granted)
+	}
+	sa_decide(frame, top, false)
+	storage_clear_registrations(frame)
+	testing.expect_value(t, the_pages.sa_decisions.count, 0)
+	storage_clear_registrations(top)
+}
+
+@(test)
+site_clear_resumes_after_the_next_session_closes :: proc(t: ^testing.T) {
+	storage_write_check_allocations(t)
+	test_pages(t)
+	manager: Storage_Manager
+	storage_manager_init(&manager, nil, nil, "")
+	defer storage_manager_destroy(&manager)
+	ORIGIN :: "https://frame.example"
+	TOP :: "https://top.example"
+	FIRST\  _TAB :: "first"
+	CLOSED\ _TAB :: "closed"
+	LAST\   _TAB :: "last"
+	last   := area_new(&manager, LAST_TAB + "\x00" + ORIGIN, ORIGIN, .Session)
+	closed := area_new(&manager, CLOSED_TAB + "\x00" + ORIGIN, ORIGIN, .Session)
+	first  := area_new(&manager, FIRST_TAB + "\x00" + ORIGIN, ORIGIN, .Session)
+
+	for area in [first, closed, last] {
+		area.state = .Loaded
+		testing.expect(t, area_put(area, "key", "value"))
+	}
+
+	sa_decide(TOP, ORIGIN, true)
+	storage_site_clear_begin(&manager, ORIGIN, {.Session, .Indexed_Db})
+	defer storage_site_clear_cancel(&manager)
+	ONE_ITEM :: 1 // Only one mutation fits in each turn.
+	budget := ONE_ITEM
+	testing.expect(t, !storage_site_clear_step(&manager, &budget))
+	testing.expect_value(t, first.items.count, 0)
+	testing.expect_value(t, closed.items.count, 1)
+	testing.expect_value(t, last.items.count, 1)
+	storage_drop_session(&manager, CLOSED_TAB)
+	budget = ONE_ITEM
+	testing.expect(t, !storage_site_clear_step(&manager, &budget))
+	testing.expect_value(t, last.items.count, 0)
+	testing.expect_value(t, the_pages.sa_decisions.count, 1)
+	budget = ONE_ITEM
+	testing.expect(t, storage_site_clear_step(&manager, &budget))
+	testing.expect_value(t, the_pages.sa_decisions.count, 0)
+	testing.expect_value(t, len(storage_sites(&manager)), 0)
+}
+
+@(test)
+site_clear_keeps_the_registration_of_existing_clients :: proc(t: ^testing.T) {
+	storage_write_check_allocations(t)
+	test_pages(t)
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	settings := settings_default()
+	defer settings_destroy(&settings)
+	scope := base.scope_make("test")
+	defer base.scope_close(scope)
+	m: Storage_Manager
+	storage_manager_init(&m, &loop, nil, "")
+	defer storage_manager_destroy(&m)
+	the_pages.sw_registry.loop = &loop
+
+	origin :: "https://frame.example"
+	other_origin :: "https://other.example"
+	make_registration :: proc(origin, scope: string) -> ^Sw_Registration {
+		registration := (memory.new(Sw_Registration, context.allocator) or_else nil)
+		the_pages.sw_registry.next += 1
+		registration.id         = the_pages.sw_registry.next
+		registration.origin     = clone_heap(origin)
+		registration.scope      = clone_heap(scope)
+		registration.active     = (memory.new(Sw_Version, context.allocator) or_else nil)
+		registration.active.reg = registration
+		registration.active.script = clone_heap(fmt.temp("{}/worker.js", origin))
+		registration.after_page    = intrinsics.atomic_load(&next_page_id)
+		registration.counted       = true
+		the_pages.sw_registry.active += 1
+		registry := &the_pages.sw_registry
+		assert(collections.array_append(&registry.regs, registration) == .None)
+		sw_register_link(&registry.origins, registration, registry.regs.count - 1)
+		return registration
+	}
+	broad  := make_registration(origin, origin + "/")
+	client := page_create(&loop, nil, &settings, scope, origin + "/narrow/page")
+	testing.expect(t, sw_controller(client) == broad)
+	_      = make_registration(origin, origin + "/narrow/")
+	other := make_registration(other_origin, other_origin + "/")
+	storage_clear_registrations(origin)
+	testing.expect(t, sw_controller(client) == broad, "an existing client retains the registration that controlled it")
+	testing.expect_value(t, the_pages.sw_registry.active, 2)
+	testing.expect(t, sw_match(other_origin + "/", other_origin, true) == other)
+	new_client := page_create(&loop, nil, &settings, scope, origin + "/narrow/page")
+	defer page_close(new_client)
+	testing.expect(t, sw_controller(new_client) == nil)
+	call := Call {page = new_client}
+	promise, error := api_host_service_worker_register(&call, origin + "/worker.js", origin + "/", "imports", false)
+	testing.expect(t, promise != 0 && error == .None)
+	testing.expect(t, sw_match(origin + "/", origin, true) == broad)
+	reactivated := storage_sites_capture(&m)
+	defer storage_sites_release(&reactivated)
+	live := storage_sites_live(reactivated, context.temp_allocator)
+	if row := collections.map_get(&live, origin) or_else nil; testing.expect(t, row != nil) {
+		testing.expect_value(t, row.service_workers, 1)
+	}
+	storage_clear_registrations(origin)
+	testing.expect(t, sw_controller(client) == broad)
+	page_close(client)
+	deadline := time.monotonic_advance(time.monotonic_now(), time.Second)
+
+	for the_pages.sw_registry.active != 1 {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do break
+		host.loop_wait(&loop, max(1, int(remaining / time.Millisecond)))
+	}
+
+	testing.expect_value(t, the_pages.sw_registry.active, 1)
+	testing.expect(t, sw_first_registration(origin) == nil, "the last client releases the registration link")
+}
+
+@(test)
+site_clear_persists_only_the_selected_service_worker_records :: proc(t: ^testing.T) {
+	test_pages(t)
+	register_imports()
+	allocations_before := base.mem_stats()
+	defer {
+		allocations_after := base.mem_stats()
+		testing.expect_value(t, allocations_after.bad_frees, allocations_before.bad_frees)
+		testing.expect_value(t, allocations_after.foreign_frees, allocations_before.foreign_frees)
+	}
+	dir := fmt.temp("{}/wren_service_worker_clear_{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer base.remove_tree(dir)
+	if !testing.expect(t, os.make_directory_all(dir) == .None) do return
+	origin :: "https://frame.example"
+	other_record :: "2\t3\thttps://other.example\thttps://other.example/\thttps://other.example/worker.js\timports\t0\t0\ttrue\t4\t0\n"
+	record :: "2\t1\t" + origin + "\t" + origin + "/\t" + origin + "/worker.js\timports\t0\t0\ttrue\t2\t0\n"
+	separate_dir := fmt.temp("{}/wren_service_worker_other_{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
+	defer fixture.remove_tree(separate_dir)
+	Separate_Profile :: struct { path: string, written, unchanged: bool }
+	separate := Separate_Profile {path = sw_file(separate_dir)}
+	fixture.run(proc(data: rawptr) {
+			other        := (^Separate_Profile)(data)
+			other.written = host.file_put(nil, other.path, transmute([]byte) string(record))
+		}, &separate)
+	if !testing.expect(t, separate.written) do return
+	host.profile_write(nil, sw_file(dir), record + other_record)
+	SCRIPT_VERSION :: 2 // The version of the registration that will run.
+	host.profile_write(nil, sw_script_file(dir, SCRIPT_VERSION), "self.addEventListener('fetch', () => {});")
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	pool: host.Blocking_Pool
+	host.blocking_init(&pool, &loop, 1)
+	defer host.blocking_destroy(&pool)
+	profile := fetch.profile_make()
+	defer fetch.profile_destroy(&profile)
+	loader: fetch.Loader
+	fetch.loader_init(&loader, &loop, nil, &pool, &profile)
+	defer fetch.loader_destroy(&loader)
+	settings := settings_default()
+	defer settings_destroy(&settings)
+	writer: host.File_Writer
+	host.file_writer_init(&writer, &loop, &pool)
+	defer {
+		host.file_writer_flush(&writer)
+		host.file_writer_destroy(&writer)
+	}
+	m: Storage_Manager
+	storage_manager_init(&m, &loop, &pool, dir, &writer)
+	defer storage_manager_destroy(&m)
+	testing.expect_value(t, the_pages.sw_registry.active, 2)
+	the_pages.sw_registry.loop, the_pages.sw_registry.loader      = &loop, &loader
+	the_pages.sw_registry.settings, the_pages.sw_registry.storage = &settings, &m
+	registration := sw_first_registration(origin)
+	if !testing.expect(t, registration != nil && sw_version_start(registration.active)) do return
+	STARTUP_BOUND :: 5 * time.Second
+	startup := time.monotonic_advance(time.monotonic_now(), STARTUP_BOUND)
+
+	for registration.active.worker != nil && !registration.active.running {
+		remaining := time.monotonic_diff(time.monotonic_now(), startup)
+		if remaining <= 0 do break
+		host.loop_wait(&loop, max(1, int(remaining / time.Millisecond)))
+	}
+
+	if !testing.expect(t, registration.active.running, "the stored service worker is running") do return
+
+	link := registration.active.worker.link
+	link_retain(link)
+	defer link_release(link)
+	storage_clear_registrations(origin)
+	testing.expect(t, link_stopping(link) && link.host == nil, "retirement stops the worker and closes its loop-owned host")
+	testing.expect_value(t, the_pages.sw_registry.active, 1)
+	path     := sw_file(dir)
+	deadline := time.monotonic_advance(time.monotonic_now(), time.Second)
+
+	for host.profile_pending(&writer, path) {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do break
+		host.loop_wait(&loop, max(1, int(remaining / time.Millisecond)))
+	}
+
+	if !testing.expect(t, !host.profile_pending(&writer, path), "the profile writer completed the removal") do return
+	bytes, error := os.read_entire_file(path, context.temp_allocator)
+	if testing.expect(t, error == .None) {
+		testing.expect_value(t, string(bytes), other_record)
+	}
+	fixture.run(proc(data: rawptr) {
+			other        := (^Separate_Profile)(data)
+			bytes, error := os.read_entire_file(other.path, context.temp_allocator)
+			other.unchanged = error == .None && string(bytes) == record
+		}, &separate)
+	testing.expect(t, separate.unchanged, "the same origin in another profile stays on disk")
+}
 
 @(test)
 storage_keys_round_trip_through_file_names :: proc(t: ^testing.T) {
@@ -32,8 +309,7 @@ storage_keys_round_trip_through_file_names :: proc(t: ^testing.T) {
 @(test)
 site_data_is_listed_and_cleared_by_type :: proc(t: ^testing.T) {
 	test_pages(t)
-	dir := fmt.temp("{}/wren_sites_test", base.temp_dir(context.temp_allocator))
-	base.remove_tree(dir)
+	dir := fmt.temp("{}/wren-sites-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
 	m: Storage_Manager
 	storage_manager_init(&m, nil, nil, dir)
 	defer {
@@ -43,8 +319,11 @@ site_data_is_listed_and_cleared_by_type :: proc(t: ^testing.T) {
 	a      := area_new(&m, "https://a.example", "https://a.example", .Local)
 	a.state = .Loaded
 	area_put(a, "k", "value")
-	a.dirty = true
-	storage_flush(&m)
+	storage_queue_write(a, nil, 0)
+	exhausted: memory.Arena
+	files_listed := true
+	incomplete, idb_listed := storage_sites_read(&m, memory.fixed_arena_allocator(&exhausted), &files_listed)
+	testing.expect(t, incomplete == nil && !idb_listed && !files_listed, "a refused row must fail the inventory")
 	s      := area_new(&m, "tab-1\x00https://a.example:8443", "https://a.example:8443", .Session)
 	s.state = .Loaded
 	area_put(s, "x", "yy")
@@ -65,10 +344,10 @@ site_data_is_listed_and_cleared_by_type :: proc(t: ^testing.T) {
 		}
 	}
 
-	storage_clear_site(&m, "https://a.example:8443", {.Session})
+	storage_clear_live(&m, "https://a.example:8443", {.Session})
 	testing.expect_value(t, s.items.count, 0)
 	testing.expect_value(t, a.items.count, 1)
-	storage_clear_site(&m, "https://a.example", {.Local})
+	storage_clear_live(&m, "https://a.example", {.Local})
 	testing.expect_value(t, a.items.count, 0)
 	testing.expect_value(t, len(storage_sites(&m)), 0)
 	// the cleared file is empty on the disk too: a new manager finds nothing
@@ -78,56 +357,52 @@ site_data_is_listed_and_cleared_by_type :: proc(t: ^testing.T) {
 }
 
 @(test)
-local_storage_is_put_back_from_its_images :: proc(t: ^testing.T) {
-	test_pages(t)
-
-	for persisted in ([]bool { true, false }) {
-		dir := fmt.temp("{}/wren_images_test_{}", base.temp_dir(context.temp_allocator), persisted)
-		base.remove_tree(dir)
-		m: Storage_Manager
-		storage_manager_init(&m, nil, nil, persisted ?dir: "")
-		a      := area_new(&m, "https://a.example", "https://a.example", .Local)
-		a.state = .Loaded
-		area_put(a, "k", "one")
-		a.dirty = true
-		b      := area_new(&m, "https://b.example", "https://b.example", .Local)
-		b.state = .Loaded
-		area_put(b, "x", "y")
-		storage_flush(&m)
-		images := storage_local_images(&m)
-		testing.expect_value(t, len(images), 2)
-
-		// afterwards: one origin changed, one cleared, a new one
-		area_put(a, "k", "two")
-		area_put(a, "more", "z")
-		area_clear(b)
-		c      := area_new(&m, "https://c.example", "https://c.example", .Local)
-		c.state = .Loaded
-		area_put(c, "new", "1")
-		a.dirty, c.dirty = true, true
-		storage_flush(&m)
-
-		storage_restore_local(&m, images)
-		storage_images_destroy(images)
-		// the pages are closed: the areas are read again, from the files (or made from the images)
-		Want :: struct { key, item, value: string }
-
-		for want in ([]Want { { "https://a.example", "k", "one" }, { "https://b.example", "x", "y" } }) {
-			key := want.key
-			ar  := (collections.map_get(&m.areas, key) or_else {})
-			if ar == nil { ar = area_new(&m, key, key, .Local) }
-			area_load_now(&m, ar)
-			i, ok := collections.map_get(&ar.index, want.item)
-			testing.expectf(t, ok && ar.items.data[i].value == want.value && ar.items.count == 1, "persisted={}: {} should hold only {}={}", persisted, key, want.item, want.value)
-		}
-
-		cr := (collections.map_get(&m.areas, "https://c.example") or_else {})
-		if cr == nil { cr = area_new(&m, "https://c.example", "https://c.example", .Local) }
-		area_load_now(&m, cr)
-		testing.expectf(t, cr.items.count == 0, "persisted={}: the origin that did not exist has nothing", persisted)
-		storage_manager_destroy(&m)
-		base.remove_tree(dir)
+storage_inventory_survives_tab_drop_and_stale_disk_image :: proc(t: ^testing.T) {
+	before := base.mem_stats()
+	defer {
+		after := base.mem_stats()
+		testing.expect_value(t, after.bad_frees, before.bad_frees)
+		testing.expect_value(t, after.foreign_frees, before.foreign_frees)
 	}
+	test_pages(t)
+	manager: Storage_Manager
+	storage_manager_init(&manager, nil, nil, "")
+	defer storage_manager_destroy(&manager)
+	ORIGIN :: "https://frame.example^https://top.example"
+	area      := area_new(&manager, ORIGIN, ORIGIN, .Local)
+	area.state = .Loaded
+	testing.expect(t, area_put(area, "key", "old"))
+	session      := area_new(&manager, "first\x00" + ORIGIN, ORIGIN, .Session)
+	session.state = .Loaded
+	testing.expect(t, area_put(session, "key", "old"))
+	STALE_BYTES :: i64(32) // A nonempty image still exists when the live area has already been cleared.
+	disk := []Site_Data {{key = ORIGIN, local_bytes = STALE_BYTES, local_keys = -1}}
+
+	Read :: struct {
+		view:    Storage_Site_View,
+		disk:    []Site_Data,
+		saw_old: bool,
+	}
+	read := Read {view = storage_sites_capture(&manager), .disk}
+	defer storage_sites_release(&read.view)
+	// Deliver the retained view after both mutations, as a worker queued behind another job sees it.
+	storage_clear_live(&manager, ORIGIN, {.Local})
+	storage_drop_session(&manager, "first")
+	thread := host.thread_start(proc(data: rawptr) {
+			read        := (^Read)(data)
+			live        := storage_sites_live(read.view, context.temp_allocator)
+			sites       := storage_sites_merge(read.disk, &live)
+			read.saw_old = len(sites) == 1 && sites[0].key == ORIGIN &&
+			sites[0].local_keys == 1 && sites[0].local_bytes == STALE_BYTES && sites[0].session_keys == 1
+		}, &read, name = "storage inventory test")
+	if !testing.expect(t, thread != nil) do return
+	host.thread_join(thread)
+	testing.expect(t, read.saw_old)
+
+	fresh := storage_sites_capture(&manager)
+	defer storage_sites_release(&fresh)
+	live := storage_sites_live(fresh, context.temp_allocator)
+	testing.expect_value(t, len(storage_sites_merge(disk, &live)), 0)
 }
 
 @(test)
@@ -144,8 +419,7 @@ cleared_local_storage_is_absent_while_async_write_is_pending :: proc(t: ^testing
 		a      := area_new(&seed, "http://127.0.0.1:8765", "http://127.0.0.1:8765", .Local)
 		a.state = .Loaded
 		area_put(a, "reset_key", "kept?")
-		a.dirty = true
-		storage_flush(&seed)
+		storage_queue_write(a, nil, 0)
 		storage_manager_destroy(&seed)
 	}
 
@@ -169,8 +443,10 @@ cleared_local_storage_is_absent_while_async_write_is_pending :: proc(t: ^testing
 	storage_manager_init(&m, &loop, &pool, dir, writer)
 	defer storage_manager_destroy(&m)
 
-	testing.expect_value(t, len(storage_sites(&m)), 1)
-	storage_clear_site(&m, "http://127.0.0.1:8765", {.Local, .Session, .Indexed_Db})
+	disk, listed := storage_sites_read(&m, context.temp_allocator)
+	testing.expect(t, listed)
+	testing.expect_value(t, len(disk), 1)
+	storage_clear_live(&m, "http://127.0.0.1:8765", {.Local})
 	// Immediately after clear, even while the async empty-file write is still queued or running, no site remains.
 	testing.expect_value(t, len(storage_sites(&m)), 0)
 
@@ -178,4 +454,45 @@ cleared_local_storage_is_absent_while_async_write_is_pending :: proc(t: ^testing
 	// storage_sites trusts the loaded empty area.
 	area := (collections.map_get(&m.areas, "http://127.0.0.1:8765") or_else {})
 	testing.expect(t, area != nil && area.state == .Loaded && area.items.count == 0, "cleared origin stays loaded and empty")
+	view := storage_sites_capture(&m)
+	defer storage_sites_release(&view)
+	live := storage_sites_live(view, context.temp_allocator)
+	testing.expect_value(t, storage_sites_count(disk, &live), 0)
+	snapshot := storage_local_snapshot(&m)
+	if !testing.expect(t, snapshot != nil) do return
+	fixture.run(proc(data: rawptr) { assert(storage_local_read((^Local_Images)(data))) }, snapshot)
+	storage_local_capture_end(&m)
+	testing.expect_value(t, snapshot.images.count, 0)
+	storage_local_images_retire(&m, snapshot)
+
+	// A dirty area with no new disk write still supplies the checkpoint image.
+	origin       := "https://pending.example"
+	pending      := area_new(&m, origin, origin, .Local)
+	pending.state = .Loaded
+	area_put(pending, "key", "pending")
+	update, ready := storage_new_update(pending, .Set, "key", "pending")
+	if !testing.expect(t, ready) do return
+	storage_queue_write(pending, update, 0)
+	snapshot = storage_local_snapshot(&m)
+	if !testing.expect(t, snapshot != nil) do return
+	testing.expect_value(t, snapshot.images.count, 0)
+	defer storage_local_images_retire(&m, snapshot)
+	later, accepted := storage_new_update(pending, .Set, "key", "after capture")
+	if !testing.expect(t, accepted) { storage_local_capture_end(&m); return }
+	area_put(pending, "key", "after capture")
+	storage_queue_write(pending, later, 0)
+	storage_flush(&m)
+	fixture.run(proc(data: rawptr) { assert(storage_local_read((^Local_Images)(data))) }, snapshot)
+	storage_local_capture_end(&m)
+	if testing.expect_value(t, snapshot.images.count, 1) {
+		testing.expect_value(t, snapshot.images.data[0].key, origin)
+		image := Storage_Area {
+			items = collections.array_make(Storage_Item, 0, context.temp_allocator),
+			index = collections.map_make(string, int, 0, context.temp_allocator),
+		}
+		if testing.expect(t, area_parse(&image, snapshot.images.data[0].data, borrowed = true)) {
+			testing.expect_value(t, image.items.data[0].value, "pending")
+		}
+	}
+	testing.expect(t, pending.dirty)
 }

@@ -272,14 +272,14 @@ system_double_click_ms :: proc() -> f64 { return 500 }
 // wl_data_device, X11 XDND) through dnd_shell.odin, so there is no extra window hook here: the drop_files_platform_*
 // procedures are no-ops (the Windows WM_DROPFILES path is only for the elevated browser, which UIPI shuts out there).
 
-// The file: URL of a local path, or ok = false when `input` is not one (a URL, words, a relative path).
-local_path_url :: proc(input: string, allocator: Allocator = context.temp_allocator) -> (address: string, ok: bool) {
-	s := strings.trim_space(input)
-	if len(s) >= 2 && s[0] == '"' && s[len(s) - 1] == '"' { s = strings.trim_space(s[1:len(s) - 1]) }
+local_path_uses_home :: proc(s: string) -> bool { return s == "~" || strings.has_prefix(s, "~/") }
+
+// Convert a trimmed, unquoted local path to a file URL.
+local_path_url_with_home :: proc(path, home: string, allocator: Allocator = context.temp_allocator) -> (address: string, ok: bool) {
+	s := path
 	switch {
 	case strings.has_prefix(s, "/"): // /abs/path
-	case s == "~" || strings.has_prefix(s, "~/"):
-		home := user_home()
+	case local_path_uses_home(s):
 		if home == "" do return "", false
 		s = (strings.concatenate([]string {home, "/", s[min(2, len(s)):]}, context.temp_allocator) or_else "")
 	case:
@@ -296,7 +296,7 @@ local_path_url :: proc(input: string, allocator: Allocator = context.temp_alloca
 command_line_address :: proc(arg: string, allocator: Allocator = context.temp_allocator) -> string {
 	s := strings.trim_space(arg)
 	if s == "" || strings.contains_rune(s, 0) do return ""
-	if address, is_path := local_path_url(s, allocator); is_path do return address
+	if address, is_path := command_line_local_path_url(s, allocator); is_path do return address
 	// a scheme like `https:` or `about:` is an address; a Windows-style drive is not meaningful here, so `:` alone does
 	// not disqualify a POSIX path (a file may contain a colon), but a real scheme prefix before any slash does.
 	if i := strings.index_byte(s, ':'); i > 0 {
@@ -314,7 +314,6 @@ command_line_address :: proc(arg: string, allocator: Allocator = context.temp_al
 }
 
 // $HOME, without a final separator ("" when unknown).
-@(private = "file")
 user_home :: proc() -> string {
 	h := os.get_env("HOME", context.temp_allocator)
 	if h == "" do return ""
@@ -466,16 +465,12 @@ start_error_box :: proc(_, _: string) {}
 
 // ======== tab_drag_other section ========
 // The window-manager queries of tab tear-off off Windows (tab_drag_windows.odin has the Windows ones), for the Carry path:
-// X11 and offscreen windows (Wayland, where a client knows no positions, takes the System path: tab_drag.odin). X11
-// could tell the pointer's position and the stacking order but the toolkit does not surface them yet. So:
-//   * pointer_screen returns the event-derived position the caller already has (correct for a single window and for the
-//     injected input tests and the remote control drive a drag with);
+// X11 and offscreen windows (Wayland takes the System path; native AppKit uses tab_drag_darwin.fm). X11
+// could tell the stacking order but the toolkit does not surface it yet. So:
 //   * keep_on_screen does not clamp (the compositor places windows);
 //   * windows_by_z returns the browser's own windows in their list order, so a drop still finds a window under the
 //     pointer by its client rectangle — only the "topmost when two overlap" tie-break is missing.
 // Tear-off across windows under a real X11 window manager is the piece for the lead to try (docs/portability.md).
-
-pointer_screen :: proc(fallback: draw.Vec2) -> draw.Vec2 { return fallback }
 
 keep_on_screen :: proc(x, y: int, _: ^Browser_Window) -> (int, int) { return x, y }
 

@@ -577,5 +577,5 @@ bookmarks_file_job :: proc(app: ^App, export: bool) {
 
 // Whether what is typed on a built-in page can go to its search field: no menu, dialog or palette takes it.
 builtin_page_types :: proc(app: ^App) -> bool {
-	return !ui.menu_any_open() && !app.bview.edit_open && !palette_shown_here(app) && !setup_is_open(app) && app.qr_url == ""
+	return !ui.menu_any_open() && !app.bview.edit_open && !palette_shown_here(app) && !setup_is_open(app) && active_window(app).qr.address == ""
 }

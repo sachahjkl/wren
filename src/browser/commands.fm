@@ -217,8 +217,12 @@ web_tab :: proc(_: ^App, t: ^Tab, _: ^Command) -> bool { return t != nil && t.ki
 @(private = "file")
 has_tab :: proc(_: ^App, t: ^Tab, _: ^Command) -> bool { return t != nil }
 
-@(private = "file")
-web_page :: proc(_: ^App, t: ^Tab, _: ^Command) -> bool { return t != nil && t.kind == .Web && t.page != nil }
+@(private)
+qr_address_available :: proc(t: ^Tab) -> bool {
+	// Any address within this limit fits in Trame's byte mode at Medium correction.
+	QR_ADDRESS_MAX_BYTES :: 2331 // The byte capacity of a version 40-M symbol.
+	return t != nil && t.kind == .Web && len(t.url) > 0 && len(t.url) <= QR_ADDRESS_MAX_BYTES
+}
 
 // The host of the tab's document ("" for about:, file:, data: documents and other views).
 tab_host :: proc(t: ^Tab) -> string {
@@ -429,18 +433,20 @@ commands_build :: proc(r: ^Command_Registry) {
 				if t.kind == .Config { app.config_view.focus_search = true } else if t.kind == .History { app.hview.focus_search = true } else if fs := find_state(app); fs.open { fs.focus = true } else { find_open(app) }
 			}})
 	add(r, {id = "page.save", label = "Save page as…", group = "Page", tags = command_words(r, "download file"), keys = command_keys(r, {key = .S, mods = ctrl}),
-			enabled = web_page, run = proc(app: ^App, t: ^Tab, c: ^Command) { save_page(app, t) } })
+			enabled = proc(_: ^App, t: ^Tab, _: ^Command) -> bool { return savable(t) },
+			run = proc(app: ^App, t: ^Tab, c: ^Command) { save_page(app, t) } })
 	add(r, {id = "page.view_source", label = "View page source", group = "Page", tags = command_words(r, "html code"), keys = command_keys(r, {key = .U, mods = ctrl}),
-			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && t.kind == .Web && !strings.has_prefix(t.url, VIEW_SOURCE) },
+			enabled = proc(_: ^App, t: ^Tab, _: ^Command) -> bool { return view_source_available(t) },
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { view_source(app, t) } })
 	// printing is not available (print.odin): the shortcut says so
 	add(r, {id = "page.print", label = "Print…", group = "Page", keys = command_keys(r, {key = .P, mods = ctrl}),
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { print_request(app) } })
 	add(r, {id = "page.copy_address", label = "Copy the page's address", group = "Page", tags = command_words(r, "url link clipboard"),
-			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && t.url != "" },
-			run = proc(app: ^App, t: ^Tab, c: ^Command) { clip_set(t.url); announce(app, .Info, "Address copied") } })
+			enabled     = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && t.url != "" },
+			chrome_only = true,
+			run = proc(app: ^App, t: ^Tab, c: ^Command) { clipboard_copy_address(app, active_window(app), t.url) } })
 	add(r, {id = "page.qr_code", label = "QR code of the page's address", group = "Page", tags = command_words(r, "share phone scan camera url link mobile"),
-			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && t.kind == .Web && t.url != "" },
+			enabled = proc(_: ^App, t: ^Tab, _: ^Command) -> bool { return qr_address_available(t) },
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { qr_open(app, t.url) } })
 	add(r, {id = "page.info", label = "Page information", group = "Page", tags = command_words(r, "security certificate cookies connection"),
 			enabled = has_tab, run = proc(app: ^App, t: ^Tab, c: ^Command) { window_ask(app, .Page_Info) } })

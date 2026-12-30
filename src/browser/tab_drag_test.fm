@@ -1,0 +1,177 @@
+#module browser
+
+#import "std:testing"
+#import "trame:draw"
+#import "trame:platform"
+prefs_page :: #import "trame:prefs_page"
+#import "trame:ui"
+
+@(test)
+tab_drag_darwin_points_between_displays :: proc(test: ^testing.T) {
+	// Fractional origins expose rounding. The second display is higher and to the right of the first.
+	RETINA\ _ORIGIN :: [2]f64 {-640.25, 16.5}
+	STANDARD_ORIGIN :: [2]f64 {32.25, -104.25}
+	RETINA\ _SCALE :: 2
+	STANDARD_SCALE :: 1
+	STRIP_LEFT :: 60
+	TAB_PITCH :: 100
+	TAB_COUNT :: 3
+	STANDARD_STRIP_HEIGHT :: 30
+	RETINA_STRIP\ _HEIGHT :: 40
+	source := Tab_Drag_Coordinates {origin = RETINA_ORIGIN, scale = RETINA_SCALE}
+	target := Tab_Drag_Coordinates {origin = STANDARD_ORIGIN, scale = STANDARD_SCALE}
+	strip := Drop_Zone {rect = {{STRIP_LEFT, 0}, {STRIP_LEFT + TAB_COUNT * TAB_PITCH, STANDARD_STRIP_HEIGHT}},
+		pitch = TAB_PITCH, n = TAB_COUNT, valid = true}
+
+	// Capture reports points beyond the edge of the source window in its backing pixels.
+	ACROSS_FROM_RETINA :: draw.Vec2 {1500, -192}
+	POINT_ON\  _STANDARD :: [2]f64 {109.75, -79.5}
+	PIXELS_ON\ _STANDARD :: draw.Vec2 {77.5, 24.75}
+	screen := tab_drag_to_screen(source, ACROSS_FROM_RETINA)
+	testing.expect_value(test, screen, POINT_ON_STANDARD)
+	local := tab_drag_to_client(target, screen)
+	testing.expect_value(test, local, PIXELS_ON_STANDARD)
+	index, inside := drop_index(strip, local)
+	testing.expect(test, inside)
+	testing.expect_value(test, index, 0)
+
+	// On the way back, convert into the Retina window's backing pixels before reading its strip.
+	ACROSS_FROM_STANDARD :: draw.Vec2 {-593.5, 130.75}
+	POINT_ON\  _RETINA :: [2]f64 {-561.25, 26.5}
+	PIXELS_ON\ _RETINA :: draw.Vec2 {158, 20}
+	screen = tab_drag_to_screen(target, ACROSS_FROM_STANDARD)
+	testing.expect_value(test, screen, POINT_ON_RETINA)
+	local = tab_drag_to_client(source, screen)
+	testing.expect_value(test, local, PIXELS_ON_RETINA)
+	strip.rect.max.y = RETINA_STRIP_HEIGHT
+	index, inside    = drop_index(strip, local)
+	testing.expect(test, inside)
+	testing.expect_value(test, index, 1)
+
+	// The point is half a backing pixel below the strip.
+	BELOW_RETINA_STRIP :: [2]f64 {0, 10.25}
+	_, inside = drop_index(strip, tab_drag_to_client(source, screen + BELOW_RETINA_STRIP))
+	testing.expect(test, !inside)
+}
+
+@(test)
+tab_drag_darwin_offscreen_uses_virtual_pixels :: proc(test: ^testing.T) {
+	VIEWPORT :: [2]int {600, 400}
+	RETINA_SCALE :: 2
+	ORIGIN :: [2]int {-30, 40}
+	// Capture delivers an injected point above and to the right of the source.
+	POSITION :: draw.Vec2 {620, -25}
+	SCREEN_POINT :: [2]f64 {590, 15}
+	win := platform.open_window_offscreen("Tab drag", VIEWPORT, dpi_scale = RETINA_SCALE)
+	if !testing.expect(test, win != nil) do return
+	defer platform.destroy_window(win)
+	platform.move_window(win, ORIGIN.x, ORIGIN.y)
+	w := Browser_Window {.win}
+	testing.expect_value(test, tab_drag_event_screen(&w, {kind = .Mouse_Move, pos = POSITION, injected = true}), SCREEN_POINT)
+}
+
+@(private)
+tab_drag_close_fixture :: proc(test: ^testing.T) -> (app: ^App, source, carried: ^Browser_Window, tab: ^Tab) {
+	// No drawable is needed to exercise close admission and tab ownership.
+	VIEWPORT :: [2]int {320, 240}
+	app = app_make()
+	testing.cleanup(test, proc(data: rawptr) { app_free((^App)(data)) }, app)
+	app.headless = true
+	_ = app_prefs_init(app)
+	app_loop_init(app)
+	app_fonts_init(app)
+	win := platform.open_window_offscreen("Tab source", VIEWPORT)
+	if !testing.expect(test, win != nil) do return
+	source = window_adopt_primary(app, win)
+	ui.init(source.ui, &app.fonts, &app.theme)
+	app.made += {.Ui}
+	carried   = window_open(app, VIEWPORT, show = false)
+	if !testing.expect(test, carried != nil) do return
+
+	window_activate(app, source)
+	_ = tab_new(app)
+	source.own.devtools.visible = true
+	source.drag_origin = Drop_Slot {index = 1}
+	tab = tab_new_bare(app, carried)
+	app.tab_drag = {active = true, source = source.id, window = carried.id, tab = tab.id, follow_source_devtools = true}
+	return
+}
+
+@(test)
+tab_drag_close_source_transfers_devtools_after_admission :: proc(test: ^testing.T) {
+	app, source, carried, tab := tab_drag_close_fixture(test)
+	if tab == nil do return
+	source_id := source.id
+	prefs_page.install_init(&app.install, &app.prefs, setup_config(app), &app.announcer)
+	if !testing.expect(test, prefs_page.install_rebind(&app.install, source.ui)) do return
+
+	app.install.dialog.building = true
+	// The source must retain its tools, and the carried window must leave the parking position.
+	ORIGIN :: [2]int {40, 60}
+	PARKED :: [2]int {-32000, -32000}
+	app.tab_drag.parked_origin = ORIGIN
+	platform.move_window(carried.win, PARKED.x, PARKED.y)
+	source.win.closed = true
+	window_close(app, source, carried)
+	app.install.dialog.building = false
+	if !testing.expect(test, window_by_id(app, source_id) == source) do return
+	testing.expect(test, app.tab_drag.active && source.own.devtools.visible && !carried.own.devtools.visible)
+	testing.expect(test, !platform.is_closed(source.win))
+	testing.expect_value(test, platform.outer_origin_cached(carried.win), Maybe([2]int)(ORIGIN))
+
+	start: Instance_Startup
+	app.profile_instance = &start
+	start.wake_busy.store(true)
+	source.win.closed = true
+	window_close(app, source, carried)
+	start.wake_busy.store(false)
+	app.profile_instance = nil
+	if !testing.expect(test, window_by_id(app, source_id) == source) do return
+	testing.expect(test, source.closing && app.tab_drag.active && source.own.devtools.visible)
+	testing.expect(test, !carried.own.devtools.visible)
+
+	window_close(app, source, carried)
+	testing.expect(test, window_by_id(app, source_id) == nil && !app.tab_drag.active)
+	testing.expect(test, window_current_tab(app, carried) == tab && carried.own.devtools.visible)
+}
+
+@(test)
+tab_drag_close_carried_keeps_source_devtools :: proc(test: ^testing.T) {
+	app, source, carried, tab := tab_drag_close_fixture(test)
+	if tab == nil do return
+	tab\   _id := tab.id
+	carried_id := carried.id
+	window_close(app, carried, source)
+	testing.expect(test, window_by_id(app, carried_id) == nil && tab_by_id(app, tab_id) == nil)
+	testing.expect(test, !app.tab_drag.active && source.drag_origin == nil && source.own.devtools.visible)
+}
+
+@(test)
+tab_drag_close_source_skips_closing_carried :: proc(test: ^testing.T) {
+	app, source, carried, tab := tab_drag_close_fixture(test)
+	if tab == nil do return
+	survivor := window_open(app, source.win.size, show = false)
+	if !testing.expect(test, survivor != nil) do return
+	carried_id        := carried.id
+	carried.win.closed = true
+	source.win.closed  = true
+	window_close(app, source, survivor)
+	testing.expect(test, !app.tab_drag.active && !carried.own.devtools.visible && !survivor.own.devtools.visible)
+	window_close(app, carried, survivor)
+	testing.expect(test, window_by_id(app, carried_id) == nil && app.front != carried)
+}
+
+@(test)
+tab_drag_cancel_returns_tab_without_moving_devtools :: proc(test: ^testing.T) {
+	app, source, carried, tab := tab_drag_close_fixture(test)
+	if tab == nil do return
+	// A refused close can leave the empty carried window alive after cancellation.
+	before_parking := platform.outer_origin_cached(carried.win)
+	PARKED :: -32000
+	platform.move_window(carried.win, PARKED, PARKED)
+	app.tab_drag.parked_origin = before_parking
+	tab_drag_events(app, []platform.Event {{kind = .Key_Press, key = .Escape}})
+	testing.expect(test, !app.tab_drag.active && source.drag_origin == nil && carried.closing)
+	testing.expect(test, window_current_tab(app, source) == tab && source.own.devtools.visible && !carried.own.devtools.visible)
+	testing.expect_value(test, platform.outer_origin_cached(carried.win), before_parking)
+}

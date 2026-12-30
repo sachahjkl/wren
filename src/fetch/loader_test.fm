@@ -1,8 +1,10 @@
 #module fetch
 
 #import "std:testing"
+#import "std:memory"
 #import "wb:base"
 #import "wb:host"
+#import "wb:net"
 #import "wb:url"
 #import "std:collections"
 
@@ -70,5 +72,114 @@ cancel_from_a_synthetic_response :: proc(t: ^testing.T) {
 	testing.expect_value(t, second.events.count, 3)
 	if second.events.count == 3 {
 		testing.expect(t, second.events.data[0] == .Response && second.events.data[1] == .Data && second.events.data[2] == .Done, "the new task gets its own events")
+	}
+}
+
+@(test)
+transferable_fetch_body_preserves_storage_and_observer_order :: proc(test: ^testing.T) {
+	State :: struct {
+		body:  Collected_Body,
+		steps: int,
+		observed_bytes: int,
+		done\   _bytes: int,
+		callback_after_observer: bool,
+	}
+	SOURCE :: "prefix"
+	TAIL :: "tail"
+	SPARE_CAPACITY :: 1 // Detect transfer of a slice in place of its original allocation.
+	BODY_LIMIT :: len(SOURCE) + len(TAIL) // Accept a complete filtered body at the exact limit.
+	OBSERVED_STEPS :: 3 // Two body pieces and one completion.
+
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	profile := profile_make()
+	defer profile_destroy(&profile)
+	loader: Loader
+	loader_init(&loader, &loop, nil, nil, &profile)
+	defer loader_destroy(&loader)
+	loader.hold = true // Inject transport events without opening a socket.
+	state: State
+	defer {
+		collections.destroy(&state.body.content)
+		collections.destroy(&state.body.tail)
+	}
+	loader.observer = { user = &state, body_limit = BODY_LIMIT, event = proc(user: rawptr, event: ^Observed) {
+			state := (^State)(user)
+			#partial switch event.kind {
+			case .Body: state.observed_bytes += len(event.data); state.steps += 1
+			case .Done: state.done_bytes = event.bytes; state.steps += 1
+			}
+		}}
+	handle := start(&loader, {
+			request = {url = "http://127.0.0.1/painting", max_body = BODY_LIMIT},
+			take_body = true, user = &state, on_event = proc(user: rawptr, _: base.Handle, event: ^Event) {
+				state := (^State)(user)
+				if event.kind != .Done || event.body == nil do return
+				state.callback_after_observer = state.steps == OBSERVED_STEPS
+				state.body  = event.body^
+				event.body^ = {}
+			},
+		})
+	host.loop_drain(&loop)
+	task := base.pool_get(&loader.tasks, handle)
+	testing.expect_value(test, task.cache.mode, Cache_Mode.No_Store)
+	testing.expect(test, task.follows == nil, "the body is exclusive")
+	_ = collections.reserve(&task.collected, len(SOURCE) + SPARE_CAPACITY)
+	original, capacity := task.collected.data, task.collected.capacity
+	task.filter = {
+		push   = proc(_: rawptr, chunk: []byte, output: ^collections.Array(byte)) { _ = collections.append_slice(output, chunk) },
+		finish = proc(_: rawptr, output: ^collections.Array(byte)) { _ = collections.append_slice(output, transmute([]byte) TAIL) },
+	}
+	kick := memory.new(Kick, context.allocator) or_else nil
+	if kick == nil { testing.expect(test, false, "allocate the transport callback"); return }
+	kick^  = {l = &loader, h = handle}
+	chunk := net.Event {kind = .Data, data = transmute([]byte) SOURCE}
+	done  := net.Event {kind = .Done}
+	main_event(kick, 0, &chunk)
+	main_event(kick, 0, &done)
+	testing.expect(test, state.callback_after_observer, "deliver the borrowed views before offering ownership")
+	testing.expect_value(test, state.observed_bytes, BODY_LIMIT)
+	testing.expect_value(test, state.done_bytes, BODY_LIMIT)
+	testing.expect_value(test, state.body.content.data, original)
+	testing.expect_value(test, state.body.content.capacity, capacity)
+	testing.expect_value(test, string(collections.to_slice(&state.body.content)), SOURCE)
+	testing.expect_value(test, string(collections.to_slice(&state.body.tail)), TAIL)
+	testing.expect_value(test, in_flight(&loader), 0)
+}
+
+@(test)
+transferable_fetch_body_reports_collection_errors :: proc(test: ^testing.T) {
+	SOURCE :: "data"
+	refuse :: proc(_: rawptr, _: memory.Allocator_Mode, _: int, _: int, _: rawptr, _: int, _: Source_Place) -> ([]byte, memory.Allocator_Error) {
+		return nil, .Out_Of_Memory
+	}
+	loop: host.Loop
+	host.loop_init(&loop)
+	defer host.loop_destroy(&loop)
+	profile := profile_make()
+	defer profile_destroy(&profile)
+	loader: Loader
+	loader_init(&loader, &loop, nil, nil, &profile)
+	defer loader_destroy(&loader)
+	loader.hold = true
+
+	for expected in ([]Error_Kind { .Transport, .Body_Too_Large }) {
+		actual := Error_Kind.None
+		limit  := expected == .Body_Too_Large ?len(SOURCE) - 1: len(SOURCE)
+		handle := start(&loader, {
+				request = {url = "http://127.0.0.1/painting", max_body = limit},
+				take_body = true, user = &actual, on_event = proc(user: rawptr, _: base.Handle, event: ^Event) {
+					if event.kind == .Failed { (^Error_Kind)(user)^ = event.error }
+				},
+			})
+		host.loop_drain(&loop)
+		task := base.pool_get(&loader.tasks, handle)
+		if expected == .Transport {
+			task.collected.allocator = {procedure = transmute(rawptr) refuse}
+		}
+		_ = append_collected(task, transmute([]byte) SOURCE)
+		testing.expect_value(test, actual, expected)
+		testing.expect_value(test, in_flight(&loader), 0)
 	}
 }

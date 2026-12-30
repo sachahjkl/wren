@@ -121,7 +121,6 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	}
 	ms :: proc(f: f64) -> Time { return Time(f * 1e6) }
 	set_software_threads(int(config.int_of(p, "media.software.threads")))
-	apply_audio_backend_pref(config.string_of(p, "media.audio.backend"))
 	apply_h264_prefs(config.string_of(p, "media.h264.backend"), config.string_of(p, "media.h264.openh264_path"))
 	set_software_fallbacks(config.bool_of(p, "media.software.vp9_fallback"), config.bool_of(p, "media.software.av1_fallback"))
 	set_software_preferred(config.bool_of(p, "media.software.prefer_builtin"))
@@ -131,6 +130,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 			video_queue = int(config.int_of(p, "media.video.queue_frames")),
 			audio_ahead = ms(config.float_of(p, "media.audio.ahead_ms")),
 			start_audio = ms(config.float_of(p, "media.audio.start_ms")),
+			audio_null  = config.string_of(p, "media.audio.backend") == "null",
 			prefer_gpu  = config.bool_of(p, "media.hardware_decoding"),
 		},
 		autoplay        = policy,

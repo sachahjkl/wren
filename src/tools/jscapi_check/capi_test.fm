@@ -4,7 +4,7 @@
 // borrowed references, classes with opaque data, finalizers and gc_mark (cycles through opaque data), exotic
 // objects, native functions, exceptions, promises and jobs, array buffers, native modules.
 //
-// A JSValue holds a 32-bit pointer, so the engine runs on a heap below 4 GiB: a TLSF arena over memory
+// A JSValue holds a 32-bit pointer, so the engine runs on a heap below 4 GiB: a free-list arena over memory
 // reserved at a low address.
 
 fmt :: #import "std:format"
@@ -18,6 +18,7 @@ js :: #import "wb:jsrt"
 @(private = "file") fails: int
 @(private = "file") finalized: int
 @(private = "file") freed_buffers: int
+@(private = "file") BUFFER_TEST_BYTES :: 16
 @(private = "file") cls_point: capi.Class_ID
 @(private = "file") cls_virt: capi.Class_ID
 @(private = "file") point_proto: capi.JSValue
@@ -171,13 +172,15 @@ buffer_free :: proc "c" (_: ^capi.Runtime, _: rawptr, ptr: rawptr, size: uint) -
 	if size == 0 {
 		freed_buffers += 1
 		context        = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
-		mem.free((^u8)(ptr), context.allocator)
+		mem.free(([^]u8)(ptr)[:BUFFER_TEST_BYTES], context.allocator)
 	}
 	return nil
 }
 
 // The bytes of a SharedArrayBuffer the embedder holds, which another agent writes too.
-@(private = "file") shared_bytes: [8]u8
+// Exceed the cell pool limit by one Int32Array element to keep the shared buffer length aligned.
+@(private = "file") SHARED_SNAPSHOT_BYTES :: js.POOL_MAX_BYTES + size_of(i32)
+@(private = "file") shared_bytes: [size_of(i32) + SHARED_SNAPSHOT_BYTES]u8
 
 @(private = "file")
 shared_read :: proc "contextless" (_: u64, offset: int, dst: [^]u8, n: int) {
@@ -215,7 +218,7 @@ eval :: proc(ctx: ^capi._Pkg_Context, src: string, flags: i32 = 0) -> capi.JSVal
 	return capi.JS_Eval(ctx, raw_data(src), uint(len(src)), "capi.js", flags)
 }
 
-// A JS value as an Odin string (and the reference dropped).
+// Copy the C string before dropping the reference and freeing its bytes.
 @(private = "file")
 text :: proc(ctx: ^capi._Pkg_Context, v: capi.JSValue) -> string {
 	cs := capi.JS_ToCString(ctx, v)
@@ -233,9 +236,18 @@ is_int :: proc(v: capi.JSValue, n: i32) -> bool { return capi.tag_of(v) == capi.
 
 @(private = "file")
 run_jobs :: proc(rt: ^capi.Runtime) {
-	pc: ^capi._Pkg_Context
+	// Each fixture expects a reaction or module evaluation, not a long chain of jobs.
+	JOB_LIMIT :: 64
 
-	for capi.JS_ExecutePendingJob(rt, &pc) > 0 {}
+	for _ in 0..<JOB_LIMIT {
+		result := capi.JS_ExecutePendingJob(rt, nil)
+		if result <= 0 {
+			check(result == 0, "pending jobs finish without an exception")
+			return
+		}
+	}
+
+	check(!capi.JS_IsJobPending(rt), "pending jobs finish within the job limit")
 }
 
 @(private = "file")
@@ -311,10 +323,19 @@ low_alloc_bytes :: proc(h: ^Low_Heap, size, alignment: int, zero: bool) -> ([]u8
 }
 
 @(private = "file")
+low_block_at :: proc(h: ^Low_Heap, p: rawptr) -> ^Low_Block {
+	address := uintptr(p)
+	assert(address >= h.base + uintptr(size_of(Low_Block) + size_of(uintptr)) && address < h.end, "capi: pointer outside the low heap")
+	block := (^^Low_Block)(address - uintptr(size_of(uintptr)))^
+	assert(uintptr(block) >= h.base && uintptr(block) <= address - uintptr(size_of(Low_Block) + size_of(uintptr)), "capi: invalid low heap block")
+	assert(block.used && address < uintptr(block) + uintptr(block.size), "capi: low heap allocation is not live")
+	return block
+}
+
+@(private = "file")
 low_free_ptr :: proc(h: ^Low_Heap, p: rawptr) {
 	if p == nil do return
-	b := (^^Low_Block)(uintptr(p) - uintptr(size_of(uintptr)))^
-	if !b.used do return
+	b     := low_block_at(h, p)
 	b.used = false
 	after := (^Low_Block)(uintptr(b) + uintptr(b.size))
 	if uintptr(after) < h.end && !after.used {
@@ -335,7 +356,7 @@ low_free_ptr :: proc(h: ^Low_Heap, p: rawptr) {
 }
 
 @(private = "file")
-low_heap_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, mem.Allocator_Error) {
+low_heap_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, _: Source_Place) -> ([]u8, mem.Allocator_Error) {
 	h := (^Low_Heap)(allocator_data)
 	switch mode {
 	case .Allocate:
@@ -356,7 +377,7 @@ low_heap_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, al
 			return out, ok ? .None: .Out_Of_Memory
 		}
 		if size == 0 { low_free_ptr(h, old_memory); return nil }
-		b        := (^^Low_Block)(uintptr(old_memory) - uintptr(size_of(uintptr)))^
+		b        := low_block_at(h, old_memory)
 		avail    := int(uintptr(b) + uintptr(b.size) - uintptr(old_memory))
 		copy_len := old_size > 0 ?min(min(old_size, avail), size): min(avail, size)
 		out, ok  := low_alloc_bytes(h, size, alignment, false)
@@ -372,24 +393,37 @@ low_heap_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, al
 }
 
 capi_main :: proc() -> int {
-	// an arena below 4 GiB
+	// The test plan can skip only when the process cannot get a low heap.
+	NO_LOW_HEAP :: 2
+	// Each candidate leaves room for the whole arena in the 32-bit pointer range.
+	LOW_HEAP_BYTES :: 256 << 20
+	LOW_HEAP_CANDIDATES :: 5
+	LAST_LOW_HEAP_BASE :: uintptr(max(u32)) - (LOW_HEAP_BYTES - 1)
 	arena: []u8
 
-	for addr in ([]uintptr { 0x10000000, 0x20000000, 0x30000000, 0x40000000, 0x50000000 }) {
-		p := low_memory_reserve(addr, 1 << 28) // capi_arena_*.odin
-		if p != nil && uintptr(p) + (1 << 28) <= 0x100000000 {
-			arena = ([^]u8)(p)[:1 << 28]
+	for slot in 1..=LOW_HEAP_CANDIDATES {
+		p := low_memory_reserve(uintptr(slot * LOW_HEAP_BYTES), LOW_HEAP_BYTES)
+		if p == nil do continue
+		if uintptr(p) <= LAST_LOW_HEAP_BASE {
+			arena = ([^]u8)(p)[:LOW_HEAP_BYTES]
 			break
+		}
+		if !low_memory_release(p, LOW_HEAP_BYTES) {
+			_ = os.write_standard_error("capi: cannot release a mapping above the low heap range\n")
+			return 1
 		}
 	}
 
 	if arena == nil {
 		_ = os.write_standard_error("capi: cannot reserve memory below 4 GiB\n")
-		return 2
+		return NO_LOW_HEAP
 	}
+	check_cell_projections()
+	check_cell_reservation()
 	heap: Low_Heap
 	low_heap_init(&heap, arena)
-	capi.host_allocator = Allocator {procedure = rawptr(low_heap_proc), data = &heap}
+	callback: mem.Allocator_Proc = low_heap_proc
+	capi.host_allocator = Allocator {procedure = rawptr(callback), data = &heap}
 
 	rt     := capi.JS_NewRuntime()
 	ctx    := capi.JS_NewContext(rt)
@@ -597,7 +631,7 @@ capi_main :: proc() -> int {
 	// a counted reference keeps an object alive; freeing it releases it
 	base = finalized
 	p1  := capi.JS_NewObjectProtoClass(ctx, point_proto, cls_point)
-	capi.JS_SetOpaque(p1, (mem.new(Point, context.allocator) or_else nil))
+	capi.JS_SetOpaque(p1, (mem.new(Point, os.heap_allocator()) or_else nil))
 	(cast(^Point) capi.JS_GetOpaque(p1, cls_point)).held = capi.UNDEFINED
 	extra := capi.JS_DupValue(ctx, p1)
 	capi.JS_FreeValue(ctx, p1)
@@ -691,9 +725,9 @@ capi_main :: proc() -> int {
 	capi.JS_FreeValue(ctx, pr)
 
 	// --- array buffers ---
-	raw   := (mem.make_slice(u8, 16, context.allocator) or_else nil)
+	raw   := (mem.make_slice(u8, BUFFER_TEST_BYTES, os.heap_allocator()) or_else nil)
 	raw[3] = 9
-	ab    := capi.JS_NewArrayBuffer(ctx, raw_data(raw), 16, max(uint), buffer_free, nil, false)
+	ab    := capi.JS_NewArrayBuffer(ctx, raw_data(raw), BUFFER_TEST_BYTES, max(uint), buffer_free, nil, false)
 	capi.JS_SetPropertyStr(ctx, global, "ab", ab)
 	check(is_int(eval(ctx, "new Uint8Array(ab)[3]"), 9), "adopted buffer is readable")
 	eval(ctx, "ab = null; 0")
@@ -709,6 +743,10 @@ capi_main :: proc() -> int {
 	shared_bytes[0] = 3 // (another agent, between two calls: a message says so)
 	check(is_int(eval(ctx, "sv[0]"), 3), "the next call reads what another agent wrote")
 	check(shared_bytes[0] == 3 && eval(ctx, "sv[1] = 7; 0") == capi.mkval(capi.TAG_INT, 0) && shared_bytes[4] == 7, "a write reaches the host at once")
+	SECOND_ELEMENT_OFFSET :: size_of(i32)
+	shared_size: uint
+	snapshot := capi.JS_GetArrayBufferRange(ctx, &shared_size, sab, SECOND_ELEMENT_OFFSET, SHARED_SNAPSHOT_BYTES)
+	check(snapshot != nil && shared_size == len(shared_bytes) && snapshot[SECOND_ELEMENT_OFFSET] == shared_bytes[SECOND_ELEMENT_OFFSET], "shared buffer range reads a snapshot")
 
 	// --- a native module imported by a script module ---
 	capi.JS_SetModuleLoaderFunc2(rt, nil, module_loader, nil, nil)
@@ -788,6 +826,54 @@ capi_main :: proc() -> int {
 	capi.JS_FreeValue(ctx, global)
 	capi.JS_FreeContext(ctx)
 	capi.JS_FreeRuntime(rt)
+	capi.host_allocator = {}
+	check(heap.free_head == (^Low_Block)(heap.base) && heap.free_head.size == len(arena), "runtime returns the whole low heap to its allocator")
+	check(low_memory_release(raw_data(arena), uint(len(arena))), "release the low heap after runtime teardown")
 	_ = os.write_standard_output(fmt.to_string("capi: {} checks, {} failures\n", checks, fails))
 	return fails == 0 ?0: 1
+}
+
+@(private = "file")
+check_cell_projection :: proc(value: ^$T, name: string) {
+	header: ^js.Cell = value
+	missing: ^T
+	missing_header: ^js.Cell = missing
+	check(rawptr(header) == rawptr(value) && missing_header == nil, name)
+}
+
+@(private = "file")
+check_cell_projections :: proc() {
+	symbol: js.Symbol
+	bytecode: js.Function_Bytecode
+	module: js.Module
+	shape: js.Shape
+	object: js.Object
+	big_integer: js.JS_BigInt
+	variable: js.Var_Ref
+	text: js.JS_String
+	check_cell_projection(&symbol, "symbol cell preserves pointer identity and nil")
+	check_cell_projection(&bytecode, "function bytecode cell preserves pointer identity and nil")
+	check_cell_projection(&module, "module cell preserves pointer identity and nil")
+	check_cell_projection(&shape, "shape cell preserves pointer identity and nil")
+	check_cell_projection(&object, "object cell preserves pointer identity and nil")
+	check_cell_projection(&big_integer, "big integer cell preserves pointer identity and nil")
+	check_cell_projection(&variable, "variable reference cell preserves pointer identity and nil")
+	check_cell_projection(&text, "string cell preserves pointer identity and nil")
+}
+
+@(private = "file")
+check_cell_reservation :: proc() {
+	runtime: js.Runtime
+	// Force two commits and leave room for the spare.
+	runtime.config.reserve_bytes = 3 * js.CELL_BLOCK_COMMIT_STEP
+	js.cell_block_open(&runtime)
+	first := (^u8)(js.cell_block_take(&runtime, js.CELL_BLOCK_COMMIT_STEP))
+	next  := (^u8)(js.cell_block_take(&runtime, js.CHUNK_UNIT))
+	if first != nil && next != nil {
+		first^ = 1
+		next^  = 2
+	}
+	check(first != nil && next != nil && js.cell_block_has(&runtime, first) && js.cell_block_has(&runtime, next) && first^ == 1 && next^ == 2, "one cell reservation backs two successive commits")
+	js.cell_block_close(&runtime)
+	check(js.cell_block_size(&runtime) == 0 && !js.cell_block_has(&runtime, first), "closing the cell reservation clears its owner")
 }

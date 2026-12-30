@@ -33,4 +33,14 @@ Use a local page to start a dedicated JavaScript worker. Only the worker creates
 so no synchronous WebGL call runs on the browser main thread. A successful check needs both the worker's RGBA
 readback and a new GPU child reported by the browser. The browser starts without GPU warmup.
 Register the scenario only with `WREN_WEBGL_TEST_GPU=1`: it uses Metal on Darwin or software Vulkan on Linux.
-Keep the worker alive until the test checks the child, then ask the worker to close and wait for its slot to clear.
+Keep the context in the worker until it closes. Shorten idle retirement in the test profile.
+After the worker closes, require a collected zero status for the same GPU PID and start number within a deadline.
+Clearing the current GPU process only removes it from admission. The watcher can still be waiting for that process to exit.
+Publish the actual collection result from the idle shutdown path after sending Exit and before forced cleanup.
+Keep one record, ordered by start number. A writer marks the record unavailable before changing the PID and status.
+Statistics accept a sample only if its start number stayed the same. The reader needs no lock or operating system call.
+
+Check the JSON channel in a separate headless browser with a throwaway profile. Drive the same local worker page
+through the channel. The typed client accepts the collected exit as a unit: an absent or invalid field leaves no
+sample and gives status −1. Zero is the success value. The GPU start number distinguishes two
+successive children even if the operating system reuses a PID.

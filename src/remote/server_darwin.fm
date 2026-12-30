@@ -53,16 +53,16 @@ Server_Sys :: struct {
 }
 
 start :: proc(loop: ^host.Loop, name: string, max_message, max_clients: int, handler: Handler, on_close: On_Close, user: rawptr) -> string {
-	return darwin_start_in(loop, darwin_runtime_dir(), name, max_message, max_clients, handler, on_close, user)
+	return start_in_directory(loop, runtime_directory(), name, max_message, max_clients, handler, on_close, user)
 }
 
 // Start in the given private directory. The caller owns the loop through stop.
-darwin_start_in :: proc(loop: ^host.Loop, directory, name: string, max_message, max_clients: int, handler: Handler, on_close: On_Close, user: rawptr) -> string {
+start_in_directory :: proc(loop: ^host.Loop, directory, name: string, max_message, max_clients: int, handler: Handler, on_close: On_Close, user: rawptr) -> string {
 	if srv.running do return "the remote channel is already running"
 	if !valid_name(name) do return "invalid name: use letters, digits, '-', '_' and '.'"
-	socket_path := darwin_socket_path(directory, name)
+	socket_path := socket_path_for_name(directory, name)
 	address     := darwin.unix_socket_address(socket_path) or { return "the path of the socket is too long" }
-	lock        := lock_socket_directory(directory, directory == darwin_runtime_dir())
+	lock        := lock_socket_directory(directory, directory == runtime_directory())
 	if lock < 0 do return "cannot lock the private socket folder"
 	defer darwin.close(lock)
 	lock_path      := lease_path(socket_path)
@@ -75,7 +75,7 @@ darwin_start_in :: proc(loop: ^host.Loop, directory, name: string, max_message, 
 	path := cstring(&address.sun_path[0])
 	if !clear_stale_socket(path, lease) do return "the socket name is taken by another process or file"
 
-	listener := darwin_open_socket()
+	listener := open_socket()
 	if listener < 0 do return "cannot create the socket"
 	if darwin.bind(listener, &address, u32(address.sun_len)) != 0 {
 		darwin.close(listener)
@@ -267,7 +267,7 @@ accept_main :: proc() {
 			if error != darwin.EINTR && error != darwin.EAGAIN do thread.sleep(POLL_SLICE_MS * time.Millisecond)
 			continue
 		}
-		if !prepare_socket(descriptor) || !darwin_socket_is_owner(descriptor) ||
+		if !prepare_socket(descriptor) || !socket_is_owner(descriptor) ||
 		!room_for_client() || !start_client(descriptor) {
 			darwin.close(descriptor)
 		}

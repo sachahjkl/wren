@@ -162,10 +162,16 @@ Image :: struct {
 	bytes:       int, // memory the pixels hold
 	reduced:     bool, // decoded smaller than the natural size
 	allocator:   Allocator,
+	retained:    Atomic(int), // additional owners of the immutable frames
+}
+
+image_retain :: proc(img: ^Image) -> ^Image {
+	if img != nil { img.retained.add(1, .Relaxed) }
+	return img
 }
 
 image_destroy :: proc(img: ^Image) {
-	if img == nil do return
+	if img == nil || img.retained.sub(1, .Acq_Rel) != 0 do return
 	_ctx_0 := context; _ctx_0.allocator = img.allocator; context = _ctx_0
 
 	for f in img.frames { memory.free(f.pixels, context.allocator) }

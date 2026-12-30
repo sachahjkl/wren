@@ -211,12 +211,13 @@ world_storage :: proc(w: ^World) -> ^page.Storage_Manager {
 
 // Replaces `w.settings` with fresh defaults (or values from `prefs`), freeing any previous copy.
 world_reset_settings :: proc(w: ^World, prefs: ^config.Prefs = nil) {
+	updated := prefs != nil ?page.settings_from_prefs(prefs): page.settings_default()
 	if .Settings in w.made {
-		page.settings_destroy(&w.settings)
-		w.settings = {}
+		page.settings_replace(&w.settings, updated)
+	} else {
+		w.settings = updated
 	}
-	w.settings = prefs != nil ?page.settings_from_prefs(prefs): page.settings_default()
-	w.made    += {.Settings}
+	w.made += {.Settings}
 }
 
 // Destroys `w.settings` without tearing down the rest of the World (per-test cleanup).

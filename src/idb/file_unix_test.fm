@@ -1,8 +1,21 @@
 #+build linux, darwin
 #module idb
 
+fmt :: #import "std:format"
+#import "base:target"
 #import "std:os"
 #import "std:testing"
+
+#if target.OS == .Darwin {
+	test_link_library :: #foreign "/usr/lib/libSystem.B.dylib"
+} else {
+	test_link_library :: #foreign "system:c"
+}
+
+#foreign _ {
+	@(private = "file")
+	link :: proc "c" (source, destination: cstring) -> i32 ---
+}
 
 @(test)
 unix_file_position_survives_replacement :: proc(t: ^testing.T) {
@@ -66,4 +79,64 @@ unix_file_rejects_invalid_ranges :: proc(t: ^testing.T) {
 	size, sized := file_size(file)
 	testing.expect(t, sized)
 	testing.expect_value(t, size, 0)
+}
+
+@(test)
+journal_and_inventory_ignore_generation_links :: proc(t: ^testing.T) {
+	profile := temp_path("journal-link")
+	dir     := fmt.temp("{}/idb", profile)
+	if !testing.expect(t, os.make_directory_all(dir) == .None) do return
+	defer _ = os.remove(profile)
+	defer _ = os.remove(dir)
+	STEM :: "origin"
+	BASE\  _VERSION :: 1 // The original journal must win over the link.
+	FOREIGN_VERSION :: 2 // The link points to a different, otherwise valid journal.
+	LINK_GENERATION :: 1 // The link takes precedence by name if the loader follows it.
+	base\  _path := fmt.temp("{}/{}.widb", dir, STEM)
+	link\  _path := fmt.temp("{}/{}~{}.widb", dir, STEM, LINK_GENERATION)
+	other\ _path := fmt.temp("{}/outside.widb", profile)
+	if !testing.expect(t, write_test_generation(base_path, BASE_VERSION)) do return
+	defer _ = os.remove(base_path)
+	if !testing.expect(t, write_test_generation(other_path, FOREIGN_VERSION)) do return
+	defer _ = os.remove(other_path)
+	if !testing.expect(t, os.symlink(other_path, link_path) == .None) do return
+	defer _ = os.remove(link_path)
+
+	expect_test_generation(t, dir, STEM, 0, BASE_VERSION)
+	files, listed := storage_files(profile)
+	testing.expect(t, listed)
+	if testing.expect_value(t, len(files), 1) { testing.expect_value(t, files[0].stem, STEM) }
+	info, status := os.lstat(link_path, context.temp_allocator)
+	testing.expect(t, status == .None && info.type == .Symlink)
+	expect_test_generation(t, profile, "outside", 0, FOREIGN_VERSION)
+}
+
+@(test)
+journal_keeps_a_newer_generation_it_cannot_open :: proc(t: ^testing.T) {
+	dir := temp_path("journal-unreadable")
+	if !testing.expect(t, os.make_directory(dir) == .None) do return
+	defer _ = os.remove(dir)
+	STEM :: "origin"
+	BASE\ _VERSION :: 1 // The earlier commits must survive the failed open.
+	NEW\  _VERSION :: 2 // These commits must survive until the journal can be opened for writes.
+	NEW_GENERATION :: 1 // This generation takes precedence once it is readable.
+	base\ _path := fmt.temp("{}/{}.widb", dir, STEM)
+	new\  _path := fmt.temp("{}/{}~{}.widb", dir, STEM, NEW_GENERATION)
+	alias       := fmt.temp("{}/hard-link", dir)
+	if !testing.expect(t, write_test_generation(base_path, BASE_VERSION)) do return
+	defer _ = os.remove(base_path)
+	if !testing.expect(t, write_test_generation(new_path, NEW_VERSION)) do return
+	defer _ = os.remove(new_path)
+	// A hard link makes the write open fail even for a privileged test runner.
+	if !testing.expect(t, link(cpath(new_path), cpath(alias)) == 0) do return
+	defer _ = os.remove(alias)
+
+	result := load_origin(dir, STEM, context.allocator)
+	defer data_destroy(&result.data)
+	defer file_close(&result.jfile)
+	testing.expect(t, result.failed && !file_valid(result.jfile))
+	testing.expect(t, file_exists(base_path) && file_exists(new_path))
+	if !testing.expect(t, os.remove(alias) == .None) do return
+	expect_test_generation(t, dir, STEM, NEW_GENERATION, NEW_VERSION)
+	testing.expect(t, !file_exists(base_path))
 }

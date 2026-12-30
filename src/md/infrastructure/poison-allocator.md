@@ -18,6 +18,16 @@ must stop after producers because the queue also owns releases in poison-only bu
 Drain any final records from destroying the consumer thread. Scan the quarantine at
 poison-only shutdown because this mode does not produce a leak report.
 
+A failed release must stop the producer before it can return a guarded block to a caller.
+Publish the address and the cause, then trap. Only the crash handler formats that record.
+The handler never follows the address. It reports no size because the block can already be inaccessible.
+Writing to standard error in a failure branch marks the whole callback as blocking.
+That breaks even a successful allocation in a nonblocking frame.
+
+On Darwin the producer calls the backing allocator with its current context.
+The allocator argument selects the untracked heap. The current context preserves the frame's callback checks.
+Only the consumer can release a quarantined block and report a rejected release to standard error.
+
 The queue removes the allocator's quarantine wait. It does not reserve storage for
 arbitrary frame requests. Native backing heaps can refill through the system, and Windows
 guard pages still commit and decommit synchronously to detect stale reads immediately.

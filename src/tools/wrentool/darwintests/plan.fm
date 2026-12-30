@@ -5,8 +5,9 @@ fmt :: #import "std:format"
 
 // The Formula harness matches substrings, so each selection has an exact count.
 Selection :: struct {
-	filter: string,
-	count:  int,
+	filter:  string,
+	count:   int,
+	desktop: bool,
 }
 
 Package :: struct {
@@ -26,6 +27,9 @@ PACKAGES :: []Package {
 	{source = "src/base", executable = "base_tracked", defines = {"WREN_TRACK_MEMORY=true", "WREN_POISON_MEMORY=true"}, selections = {
 			{"darwin_poison_", 2},
 			{"memory_queue_diagnostics", 1},
+			{"memory_queue_crash_record", 1},
+			{"poison_arena_frame_cycle_queues_release", 1},
+			{"poison_heap_preserves_alignment_and_failed_resize", 1},
 			{"process_allocators", 1},
 			{"permanent_blocks_are_not_leaks", 1},
 			{"threads_share_the_tracker", 1},
@@ -40,10 +44,17 @@ PACKAGES :: []Package {
 	{source = "src/base", executable = "base_poison", defines = {"WREN_POISON_MEMORY=true"}, selections = {
 			{"darwin_poison_", 2},
 			{"memory_queue_diagnostics", 1},
+			{"memory_queue_crash_record", 1},
+			{"poison_arena_frame_cycle_queues_release", 1},
+			{"poison_heap_preserves_alignment_and_failed_resize", 1},
 			{"process_allocators", 1},
 		}},
+	{source = "src/e2e", executable = "e2e", selections = {{"darwin_child_diagnostics_", 1}}},
 	{source = "src/host", executable = "host", selections = {
 			{"darwin_", 7},
+			{"next_turn_", 2},
+			{"profile_write_", 2},
+			{"profile_update_", 2},
 			{"shutdown_watchdog_names_what_waits", 1},
 			{"shutdown_watchdog_exits_with_timeout_status", 1},
 		}},
@@ -53,6 +64,7 @@ PACKAGES :: []Package {
 		}},
 	{source = "src/remote/api", executable = "remote_api", selections = {
 			{"darwin_", 8},
+			{"gpu_idle_exit_", 1},
 		}},
 	{source = "src/js", executable = "js", selections = {
 			{"timezone_darwin_link_name", 1},
@@ -61,12 +73,39 @@ PACKAGES :: []Package {
 	{source = "src/wasm", executable = "wasm", link_native = true, selections = {
 			{"darwin_wasm_stack_", 2},
 			{"wasm_stack_survives_host_reentry", 1},
+			{"shipped_baseline_target_roundtrip", 1},
+		}},
+	{source = "src/layout", executable = "layout", link_native = true, link_lexbor = true, selections = {
+			{"selection_capture_matches_ranges", 1},
+			{"inc_text_change", 1},
+			{"inc_insert_remove", 1},
+		}},
+	{source = "src/embed", executable = "embed", link_native = true, link_lexbor = true, selections = {
+			{"world_lifecycle_and_js", 1},
+			{"world_local_storage_survives_restart", 1},
+		}},
+	{source = "src/httpcache", executable = "httpcache", link_lexbor = true, selections = {
+			{"test_clear_site_inventory", 1},
+			{"test_host_clear_", 2},
+			{"test_disk_", 5},
+			{"test_memory_store", 1},
 		}},
 	{source = "src/page", executable = "page", link_native = true, link_lexbor = true, selections = {
 			{"online_routes_report_only_confirmed_disconnection", 1},
 			{"fs_truncate_preserves_cursor_quota_and_origin", 1},
 			{"packed_drop_", 3},
 			{"drag_listener_", 6},
+			{"clipboard_", 3},
+			{"storage_", 17},
+			{"selection_capture_", 5},
+			// The storage_ group already checks both roles of a storage access grant.
+			{"site_clear_detaches_", 1},
+			{"site_clear_resumes_", 1},
+			{"site_clear_keeps_", 1},
+			{"site_clear_persists_", 1},
+			{"service_worker_profile_", 1},
+			{"site_data_", 1},
+			{"web_audio_output_follows_", 1},
 			{"media_rvfc_", 3},
 			{"media_capture", 1},
 			{"media_source_", 4},
@@ -82,10 +121,12 @@ PACKAGES :: []Package {
 			{"media_output_selects_device_or_null", 1},
 			{"media_builtin_advertises_only_aac_low_complexity", 1},
 			{"media_player_leaves_stream_control_to_the_audio_worker", 1},
+			{"player_audio_", 4},
 		}},
 	{source = "src/webaudio", executable = "webaudio", link_native = true, selections = {
 			{"media_capture", 2},
 			{"decoding_", 2},
+			{"web_audio_", 7},
 			{"a_running_context_follows_the_output_and_stops_with_it", 1},
 			{"closing_a_page_with_a_context_running_leaves_no_thread", 1},
 			{"offline_rendering_on_its_thread_ends_with_the_result", 1},
@@ -93,7 +134,7 @@ PACKAGES :: []Package {
 	{source = "src/tools/wrentool", executable = "wrentool", selections = {{"darwin_", 5}}},
 	{source = "src/tools/wrentool/builder", executable = "builder", selections = {{"darwin_package_", 4}}},
 	{source = "src/tools/wrentool/demos", executable = "demos", selections = {{"demos_stage_", 3}}},
-	{source = "src/tools/wrentool/darwintests", executable = "darwintests", selections = {{"darwin_contract_", 2}}},
+	{source = "src/tools/wrentool/darwintests", executable = "darwintests", selections = {{"darwin_contract_", 2}, {"darwin_window_pixels_", 4}}},
 	{source = "src/tools/wrentool/deps", executable = "wrentool_deps", selections = {
 			{"darwin_cargo_uses_the_apple_silicon_target_directory", 1},
 			{"lexbor_uses_the_macos_sdk_floor_only_for_darwin", 1},
@@ -107,15 +148,32 @@ PACKAGES :: []Package {
 		}},
 	// The registered fetch tests retain both the Rust network imports and the URL shim.
 	{source = "src/fetch", executable = "fetch", link_native = true, link_lexbor = true, selections = {
+			{"transferable_fetch_body_", 2},
 			{"file_directory_posix_", 3},
 			{"folder_listing", 1},
 			{"link_out_of_the_document_tree", 1},
 			{"file_urls_on_posix", 1},
 		}},
-	{source = "src/idb", executable = "idb", selections = {{"unix_file_", 2}}},
+	{source = "src/idb", executable = "idb", selections = {
+			{"unix_file_", 2},
+			{"journal_", 33},
+			{"compaction_preserves_a_foreign_destination", 1},
+			{"compaction_keeps_the_data_and_the_files_shrink", 1},
+			{"value_read", 4},
+			{"worker_loaded_values_", 1},
+			{"site_clear_waits_", 1},
+			{"an_upgrade_request_reports_abort", 1},
+		}},
+	{source = "src/cookies", executable = "cookies", link_lexbor = true, selections = {
+			{"a_copy_of_the_jar", 1},
+			{"host_clear_snapshot", 1},
+		}},
+	{source = "src/tools/headless", executable = "headless", link_native = true, link_lexbor = true, selections = {
+			{"indexeddb_reopens_and_reads_a_cold_profile", 1},
+		}},
 	// The registered Vault tests retain the URL shim, which is part of the Lexbor archive.
 	{source = "src/vault", executable = "vault", link_lexbor = true, selections = {{"vault_helper_pipe_", 2}}},
-	// Enable the offscreen injection API only in the browser test executable.
+	// Only the browser tests need event injection and access to the AppKit window order.
 	{source = "src/browser", executable = "browser", link_native = true, link_lexbor = true,
 		defines = {"TRAME_DARWIN_DESKTOP_TEST=true"}, selections = {
 			{"live_instance_is_not_a_crash", 1},
@@ -126,6 +184,7 @@ PACKAGES :: []Package {
 			{"installed_window_", 4},
 			{"browser_shutdown_", 8},
 			{"setup_intermediate_close_", 1},
+			{"setup_instance_queries_follow_their_profile", 1},
 			{"setup_preserves_borrowed_preferences_", 1},
 			{"webauthn_shell_wake_", 1},
 			{"launch_document_", 8},
@@ -133,7 +192,31 @@ PACKAGES :: []Package {
 			{"profile_recovery_", 2},
 			{"single_instance_", 2},
 			{"two_crashes_in_a_row", 1},
-			{"wren_native_menu_", 7},
+			{"wren_native_menu_", 15},
+			{"wren_detached_", 11},
+			{"web_keyboard_modifiers_reach_page", 1},
+			{"darwin_browser_clipboard_", 19},
+			{"darwin_vault_clipboard_", 5},
+			{"clipboard_order_", 4},
+			{"clipboard_address_", 6},
+			{"clipboard_rich_private_", 4},
+			{"clearing_the_painting_cache_", 2},
+			{"painting_download_rejects_bad_bodies_without_the_shared_decoder", 1},
+			{"remote_checkpoint_", 1},
+			{"remote_restore_", 1},
+			{"remote_stats_", 1},
+			{"remote_eval_", 6},
+			{"cdp_", 5},
+			{"profile_cookie_", 1},
+			{"site_request", 5},
+			{"sites_inventory", 2},
+			{"tab_drag_close_", 3},
+			{"tab_drag_cancel_returns_", 1},
+			{"tab_drag_darwin_close_", 1},
+			{"tab_drag_darwin_release_", 1},
+			{"tab_drag_darwin_points_", 1},
+			{"tab_drag_darwin_offscreen_", 1},
+			{"tab_drag_darwin_desktop_focus_and_order", 1, true},
 			{"macos_title_", 3},
 			{"darwin_file_drop_", 2},
 			{"external_file_drop_", 11},

@@ -19,47 +19,65 @@ CELL_BLOCK_SPARE_PART :: 8
 // What one commit adds at least: a commit is a system call.
 CELL_BLOCK_COMMIT_STEP :: 4 << 20
 
+Cell_Block :: struct {
+	region:    vmem.Virtual_Memory,
+	committed: int,
+	used:      int,
+}
+
+cell_block_size :: #force_inline proc "contextless" (rt: ^Runtime) -> int {
+	return len(rt.block.region.bytes)
+}
+
+// A block from this reservation does not belong to the allocator.
+cell_block_has :: #force_inline proc "contextless" (rt: ^Runtime, p: rawptr) -> bool {
+	base    := uintptr(raw_data(rt.block.region.bytes))
+	address := uintptr(p)
+	return address >= base && address - base < uintptr(cell_block_size(rt))
+}
+
 cell_block_open :: proc(rt: ^Runtime) {
 	// (below 0: no block. An embedder whose allocator keeps every cell in a range of its own, a 32-bit pointer's, needs
 	// the chunks from that allocator: the system would place the block anywhere)
 	if rt.config.reserve_bytes < 0 do return
-	size      := rt.config.reserve_bytes > 0 ?rt.config.reserve_bytes: DEFAULT_RESERVE_BYTES
-	size       = (size + CHUNK_UNIT - 1) &~ (CHUNK_UNIT - 1)
-	data, err := vmem.vmem_reserve(uint(size))
-	if err != .None || data == nil do return // (the chunks then come from the allocator, as in Wasm)
-	rt.block = {base = uintptr(raw_data(data)), reserved = size}
+	size        := rt.config.reserve_bytes > 0 ?rt.config.reserve_bytes: DEFAULT_RESERVE_BYTES
+	size         = (size + CHUNK_UNIT - 1) &~ (CHUNK_UNIT - 1)
+	region, err := vmem.vmem_reserve(uint(size))
+	if err != .None do return // The chunks then come from the allocator.
+	rt.block.region = region
 }
 
 cell_block_close :: proc(rt: ^Runtime) {
-	if rt.block.reserved > 0 { vmem.vmem_release(rawptr(rt.block.base), uint(rt.block.reserved)) }
+	vmem.vmem_release(&rt.block.region)
 	rt.block = {}
 }
 
 // A pool chunk of `size` bytes (a multiple of CHUNK_UNIT), zeroed: nil when the whole block is spent.
 cell_block_take :: proc(rt: ^Runtime, size: int) -> rawptr {
-	b := &rt.block
-	if b.used + size > b.reserved - b.reserved / CELL_BLOCK_SPARE_PART { memory_fail(rt) }
+	reserved := cell_block_size(rt)
+	if rt.block.used + size > reserved - reserved / CELL_BLOCK_SPARE_PART { memory_fail(rt) }
 	return cell_block_bump(rt, size)
 }
 
 // A block from the spare for an allocation the allocator refused: the runtime is out of memory from now on.
 cell_block_spare :: proc(rt: ^Runtime, size: int) -> rawptr {
-	if rt.block.reserved == 0 do return nil
+	if cell_block_size(rt) == 0 do return nil
 	memory_fail(rt)
 	return cell_block_bump(rt, (size + CHUNK_UNIT - 1) &~ (CHUNK_UNIT - 1))
 }
 
 @(private = "file")
 cell_block_bump :: proc(rt: ^Runtime, size: int) -> rawptr {
-	b := &rt.block
-	if b.used + size > b.reserved do return nil
+	b        := &rt.block
+	reserved := cell_block_size(rt)
+	if b.used + size > reserved do return nil
 	if b.used + size > b.committed {
 		grow := max(b.used + size - b.committed, CELL_BLOCK_COMMIT_STEP)
-		grow  = min((grow + CHUNK_UNIT - 1) &~ (CHUNK_UNIT - 1), b.reserved - b.committed)
-		if vmem.vmem_commit(rawptr(b.base + uintptr(b.committed)), uint(grow)) != .None { return nil }
+		grow  = min((grow + CHUNK_UNIT - 1) &~ (CHUNK_UNIT - 1), reserved - b.committed)
+		if vmem.vmem_commit(&b.region, uint(b.committed), uint(grow)) != .None { return nil }
 		b.committed += grow
 	}
-	p      := rawptr(b.base + uintptr(b.used)) // (fresh pages are zero, and a chunk of the block is never used twice)
+	p      := rawptr(&b.region.bytes[b.used]) // (fresh pages are zero, and a chunk of the block is never used twice)
 	b.used += size
 	return p
 }

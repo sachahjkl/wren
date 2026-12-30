@@ -39,5 +39,5 @@ process_shutdown :: proc() {
 	fonts_shutdown()
 	clipboard_shutdown()
 	js_shutdown()
-	wasm.runtime_destroy()
+	if wasm.runtime_destroy() { js_code_release() }
 }

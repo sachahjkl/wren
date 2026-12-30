@@ -1,0 +1,116 @@
+#module inventory
+
+#import "std:memory"
+#import "std:strings"
+#import "wb:base"
+
+// Each record has a stable slot. Shared roots copy only the path to a changed slot.
+// The owner alone takes snapshots and edits the index. Workers visit and release retained roots.
+Index :: struct ($Value: typeid) {
+	@(private) root: ^Node(Value),
+	@(private) last_slot: u64,
+}
+
+View :: struct ($Value: typeid) {
+	@(private) root: ^Node(Value),
+}
+
+@(private)
+Node :: struct ($Value: typeid) {
+	references: Atomic(int),
+	children:   [2]^Node(Value),
+	present:    bool,
+	key:        string,
+	value:      Value,
+}
+
+take :: proc(index: ^Index($Value)) -> View(Value) {
+	return {root = retain(index.root)}
+}
+
+release :: proc(view: ^View($Value)) {
+	release_node(view.root)
+	view.root = nil
+}
+
+destroy :: proc(index: ^Index($Value)) {
+	release_node(index.root)
+	index^ = {}
+}
+
+set :: proc(index: ^Index($Value), slot: ^u64, key: string, value: Value) {
+	if slot^ == 0 {
+		index.last_slot += 1
+		assert(index.last_slot != 0, "Inventory slots exhausted.")
+		slot^ = index.last_slot
+	}
+	edit(&index.root, slot^, key, value, true)
+}
+
+remove :: proc(index: ^Index($Value), slot: u64) {
+	empty: Value
+	if slot != 0 { edit(&index.root, slot, "", empty, false) }
+}
+
+visit :: proc(view: View($Value), user: ^$User, callback: proc(user: ^User, key: string, value: Value)) {
+	visit_node(view.root, user, callback)
+}
+
+@(private)
+visit_node :: proc(node: ^Node($Value), user: ^$User, callback: proc(user: ^User, key: string, value: Value)) {
+	if node == nil do return
+	if node.present { callback(user, node.key, node.value) }
+
+	for child in node.children { visit_node(child, user, callback) }
+}
+
+@(private)
+retain :: proc(node: ^Node($Value)) -> ^Node(Value) {
+	if node != nil { _ = node.references.add(1, .Relaxed) }
+	return node
+}
+
+@(private)
+release_node :: proc(node: ^Node($Value)) {
+	if node == nil || node.references.sub(1, .Acq_Rel) != 1 do return
+
+	for child in node.children { release_node(child) }
+
+	allocator := base.process_allocator()
+	memory.free_string(node.key, allocator)
+	memory.free_ptr(node, allocator)
+}
+
+@(private)
+edit :: proc(link: ^^Node($Value), slot: u64, key: string, value: Value, present: bool) {
+	node := link^
+	if node == nil && !present do return
+	allocator := base.process_allocator()
+	if node == nil || node.references.load(.Acquire) != 1 {
+		previous := node
+		node      = memory.new(Node(Value), allocator) or { panic("Cannot allocate an inventory node.") }
+		node.references.store(1, .Relaxed)
+		if previous != nil {
+			node.children = {retain(previous.children[0]), retain(previous.children[1])}
+			node.present, node.value = previous.present, previous.value
+			node.key = strings.clone(previous.key, allocator) or { panic("Cannot copy an inventory key.") }
+			// The new node still holds every child, so this release cannot walk a shared subtree.
+			release_node(previous)
+		}
+		link^ = node
+	}
+	// Consuming one bit per edge bounds the depth even if a profile has churned through many slots.
+	if slot != 1 {
+		edit(&node.children[slot & 1], slot >> 1, key, value, present)
+	} else {
+		if node.key != key {
+			memory.free_string(node.key, allocator)
+			node.key = strings.clone(key, allocator) or { panic("Cannot copy an inventory key.") }
+		}
+		node.present, node.value = present, value
+	}
+	if !node.present && node.children[0] == nil && node.children[1] == nil {
+		link^ = nil
+		release_node(node)
+	}
+}

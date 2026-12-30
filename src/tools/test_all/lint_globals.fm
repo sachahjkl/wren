@@ -1,6 +1,7 @@
 #module test_all
 
 fmt :: #import "std:format"
+#import "std:lang/lexer"
 #import "std:lang/parser"
 #import "std:os"
 #import "std:slice"
@@ -36,6 +37,11 @@ GLOBAL_CLASSES :: ["const", "process", "thread", "test"]
 Global :: struct { file, name: string, test, thread_local: bool }
 Listed :: struct { class, why: string }
 
+ast_identifier :: proc(a: ^parser.Ast, token: u32) -> string {
+	if int(token) >= len(a.tokens) || a.tokens[token].kind != .Identifier do return ""
+	return lexer.token_value(a.source, a.tokens[token], a.names)
+}
+
 // What the compiler's own parser reads: the top level, its `#if` blocks and procedures' `@(static)` variables; not inside a struct or foreign block.
 find_globals :: proc(dir: string, allocator: Allocator = context.allocator) -> []Global {
 	found        := collections.array_make(Global, 0, allocator)
@@ -54,7 +60,7 @@ find_globals :: proc(dir: string, allocator: Allocator = context.allocator) -> [
 			_ = os.write_standard_error(fmt.to_string("{} does not parse ({})\n", e.fullpath, a.error_text))
 			continue
 		}
-		top_level(&found, &a, a.nodes[a.root].a, e.name, allocator)
+		collect_globals(&found, &a, a.nodes[a.root].a, e.name, allocator)
 	}
 
 	return collections.to_slice(&found)
@@ -66,29 +72,28 @@ is_test_file :: proc(file: string) -> bool {
 }
 
 // The variables of a file's top level, and of its `#if` blocks (every branch: a global of one system is a global all the same).
-@(private = "file")
-top_level :: proc(found: ^collections.Array(Global), a: ^parser.Ast, head: u32, file: string, allocator: Allocator) {
+collect_globals :: proc(found: ^collections.Array(Global), a: ^parser.Ast, head: u32, file: string, allocator: Allocator) {
 	for cur := head; cur != parser.NO_NODE; cur = a.nodes[cur].next {
 		n := a.nodes[cur]
 		#partial switch n.kind {
 		case .Decl_When:
-			top_level(found, a, n.b, file, allocator)
-			top_level(found, a, n.c, file, allocator)
+			collect_globals(found, a, n.b, file, allocator)
+			collect_globals(found, a, n.c, file, allocator)
 		case .Decl_Var:
-			name := ast_tok_text(a, n.token)
+			name := ast_identifier(a, n.token)
 			if name == "" do continue
 			local := (n.flags & parser.NODE_FLAG_THREAD_LOCAL) != 0
 			_      = collections.append(found, Global {(strings.clone(file, allocator) or_else ""), (strings.clone(name, allocator) or_else ""), is_test_file(file), local})
 		case .Decl_Proc:
 			if n.c == parser.NO_NODE do continue
-			owner := ast_tok_text(a, n.token)
+			owner := ast_identifier(a, n.token)
 			if owner == "" do continue
 			walk_statics(a, n.c, found, file, owner, allocator)
 		case .Decl_Const:
 			if n.b == parser.NO_NODE do continue
 			val := a.nodes[n.b]
 			if val.kind == .Expr_Proc_Lit && val.c != parser.NO_NODE {
-				owner := ast_tok_text(a, n.token)
+				owner := ast_identifier(a, n.token)
 				if owner != "" {
 					walk_statics(a, val.c, found, file, owner, allocator)
 				}
@@ -117,7 +122,7 @@ walk_statics :: proc(a: ^parser.Ast, id: u32, found: ^collections.Array(Global),
 			local := (n.flags & parser.NODE_FLAG_THREAD_LOCAL) != 0
 
 			for f := n.a; f != parser.NO_NODE; f = a.nodes[f].next {
-				name := ast_tok_text(a, a.nodes[f].token)
+				name := ast_identifier(a, a.nodes[f].token)
 				if name != "" {
 					_ = collections.append(found, Global {
 							(strings.clone(file, allocator) or_else ""),

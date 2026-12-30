@@ -11,6 +11,10 @@ Keep each State alive until this worker returns. Begin installation teardown on 
 closing the views or destroying the renderer. Finish installation at the same address on a worker.
 Take its pending launch only after finish. Start the new copy after profile release.
 
+A wake can cover several replies. The shutdown fixture waits for the task pool to settle and checks
+publication in each queue without draining it. This keeps replies pending even when an earlier post
+already woke the window.
+
 On intermediate close, rebind Setup before closing the old State's post queue. A refused rebind leaves
 the old State and its post queue live. Setup's jobs and retired watches can still borrow Wren's choices
 and file types after the modal closes. Keep those values through the worker's finish.

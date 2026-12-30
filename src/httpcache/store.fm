@@ -5,6 +5,7 @@ time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
 #import "wb:http"
+#import "wb:inventory"
 #import "std:collections"
 #import "std:memory"
 
@@ -81,13 +82,14 @@ Disk_State :: enum u8 {
 }
 
 Entry :: struct {
-	key:       string, // heap
-	url:       string, // heap
-	status:    int,
-	body_size: i64,
-	file_size: i64, // on disk (0 = not on disk)
-	serial:    u64, // its file (0 = none)
-	disk:      Disk_State,
+	site_slots: [2]u64,
+	key:        string, // heap
+	url:        string, // heap
+	status:     int,
+	body_size:  i64,
+	file_size:  i64, // on disk (0 = not on disk)
+	serial:     u64, // its file (0 = none)
+	disk:       Disk_State,
 	last_used_ms: i64,
 	fresh_until:  i64, // unix s: until when it was fresh when last judged (a hint: about:cache, cache_hint)
 	hits:         int,
@@ -96,6 +98,8 @@ Entry :: struct {
 	meta:     Meta,
 	body:     ^Body,
 	loading:  bool, // a read from disk is under way
+	sequence: u64,
+	hosts:    [2]Clear_Link,
 	// lists
 	prev, next:   ^Entry, // every entry, most recently used first
 	rprev, rnext: ^Entry, // resident entries, most recently used first
@@ -119,10 +123,17 @@ Wait_Proc :: proc(user: rawptr, ok: bool)
 
 @(private)
 Waiter :: struct {
-	ticket: Ticket,
-	key:    string, // "" = waiting for the index
-	fn:     Wait_Proc,
-	user:   rawptr,
+	ticket:     Ticket,
+	serial:     u64, // 0 = waiting for the index
+	prev, next: ^Waiter,
+	fn:         Wait_Proc,
+	user:       rawptr,
+}
+
+@(private)
+Wait_List :: struct {
+	head, tail: ^Waiter,
+	cleared:    bool,
 }
 
 Cache :: struct {
@@ -136,14 +147,22 @@ Cache :: struct {
 	rhead, rtail:   ^Entry,
 	resident_bytes: i64,
 	disk\   _bytes: i64,
+	site_entries:   inventory.Index(i64),
 	stats:       Stats,
 	ready:       bool, // disk startup finished or no disk was requested
-	waiters:     collections.Array(Waiter),
+	waiters:     collections.Map(Ticket, ^Waiter),
+	reads:       collections.Map(u64, Wait_List),
 	next_ticket: Ticket,
 	disk:        ^Disk, // owns the disk workers until shutdown
 	index_dirty: bool,
 	flush_timer: base.Handle, // the index is written when it fires
 	destroyed:   bool,
+	sequence:    u64,
+	by_host:     collections.Map(string, ^Clear_List),
+	clearing:    ^Clear_Job,
+	retired:     ^Entry,
+	retired_storage:       ^Clear_Storage,
+	cleared_before_serial: u64,
 }
 
 // `dir` "" (or disk caching off): memory only. With a directory, the index is read on a thread of the cache; requests
@@ -154,7 +173,9 @@ create :: proc(loop: ^host.Loop, settings: Settings, dir: string) -> ^Cache {
 	c.settings = settings_clone(settings)
 	c.entries  = collections.map_make(string, ^Entry, 0, context.allocator)
 	c.by_url   = collections.map_make(string, ^Entry, 0, context.allocator)
-	c.waiters  = collections.array_make(Waiter, 0, context.allocator)
+	c.waiters  = collections.map_make(Ticket, ^Waiter, 0, context.allocator)
+	c.reads    = collections.map_make(u64, Wait_List, 0, context.allocator)
+	c.by_host  = collections.map_make(string, ^Clear_List, 0, context.allocator)
 	if dir != "" && settings.disk_enabled {
 		c.disk = disk_open(c, dir)
 	}
@@ -165,10 +186,22 @@ create :: proc(loop: ^host.Loop, settings: Settings, dir: string) -> ^Cache {
 // Writes what is pending and the index, stops the threads, frees everything. Waiters are dropped without a call.
 destroy :: proc(c: ^Cache) {
 	if c == nil do return
+	assert(c.clearing == nil, "The cache owner must drain a clear before destroying the cache.")
 	c.destroyed = true
 	if c.flush_timer != base.NIL_HANDLE { host.clear_timer(c.loop, c.flush_timer); c.flush_timer = base.NIL_HANDLE }
 	if c.disk != nil {
 		if c.ready && !c.disk.failed { disk_save_index(c) }
+
+		for old := c.retired_storage; old != nil; old = old.next {
+			for entry := old.head; entry != nil; entry = entry.next {
+				if entry.serial != 0 { disk_delete(c, entry.serial) }
+			}
+		}
+
+		for entry := c.retired; entry != nil; entry = entry.next {
+			if entry.serial != 0 { disk_delete(c, entry.serial) }
+		}
+
 		disk_close(c)
 		c.disk = nil
 	}
@@ -180,11 +213,28 @@ destroy :: proc(c: ^Cache) {
 	}
 
 	collections.destroy(&c.entries)
+	inventory.destroy(&c.site_entries)
 	collections.destroy(&c.by_url) // (its keys were the entries' urls)
 
-	for w in collections.to_slice(&c.waiters) { memory.free(w.key, context.allocator) }
+	for host in c.by_host.entries {
+		if host.state == .Occupied { free_host_list(host.value) }
+	}
+
+	collections.destroy(&c.by_host)
+	free_retired(c.retired)
+
+	for storage := c.retired_storage; storage != nil; {
+		next := storage.next
+		free_clear_storage(storage)
+		storage = next
+	}
+
+	for waiter in c.waiters.entries {
+		if waiter.state == .Occupied { memory.free(waiter.value, base.process_allocator()) }
+	}
 
 	collections.destroy(&c.waiters)
+	collections.destroy(&c.reads)
 	settings_destroy(&c.settings)
 	memory.free(c, context.allocator)
 }
@@ -205,22 +255,33 @@ is_ready :: proc(c: ^Cache) -> bool { return c.ready }
 
 // Calls `fn(user, true)` from the loop when disk startup finishes, including a fallback to memory. Cancel with `cancel`.
 when_ready :: proc(c: ^Cache, fn: Wait_Proc, user: rawptr) -> Ticket {
-	c.next_ticket += 1
-	_ = collections.append(&c.waiters, Waiter {ticket = c.next_ticket, .fn, .user})
-	return c.next_ticket
+	return add_waiter(c, 0, fn, user)
 }
 
 // The callback of `t` will not be called.
 cancel :: proc(c: ^Cache, t: Ticket) {
 	if c == nil || t == 0 do return
 
-	for w, i in collections.to_slice(&c.waiters) {
-		if w.ticket == t { memory.free(w.key, context.allocator); collections.ordered_remove(&c.waiters, i); return }
+	waiter := collections.get(&c.waiters, t) or { return }
+	collections.remove(&c.waiters, t)
+	list := collections.get_ptr(&c.reads, waiter.serial)
+	if list != nil {
+		if waiter.prev != nil { waiter.prev.next = waiter.next } else { list.head = waiter.next }
+		if waiter.next != nil { waiter.next.prev = waiter.prev } else { list.tail = waiter.prev }
+		if list.head == nil {
+			serial := waiter.serial
+			collections.remove(&c.reads, serial)
+			memory.free(waiter, base.process_allocator())
+			clear_read_finished(c, serial)
+			return
+		}
 	}
+	memory.free(waiter, base.process_allocator())
 }
 
 find :: proc(c: ^Cache, key: string) -> ^Entry {
-	return collections.get(&c.entries, key) or_else nil
+	entry := collections.get(&c.entries, key) or_else nil
+	return nil if entry != nil && entry_hidden(c, entry) else entry
 }
 
 // What a test adds to the wall clock (atomic), to see a response go stale without waiting for it. 0 outside tests.
@@ -234,19 +295,18 @@ now_ms :: proc() -> i64 { return i64(i128(base.wall_now()) / 1_000_000) }
 // it is read (ok false: the file was gone or damaged, and the entry with it). Cancel with `cancel`.
 load :: proc(c: ^Cache, e: ^Entry, fn: Wait_Proc, user: rawptr) -> (ticket: Ticket, pending: bool) {
 	if e.resident do return 0, false
-	c.next_ticket += 1
-	_ = collections.append(&c.waiters, Waiter {ticket = c.next_ticket, key = (strings.clone(e.key, context.allocator) or_else ""), .fn, .user})
+	ticket = add_waiter(c, e.serial, fn, user)
 	if !e.loading && c.disk != nil && e.disk == .Stored {
 		e.loading = true
 		c.stats.disk_reads += 1
 		disk_read(c, e.key, e.serial)
 	} else if !e.loading {
 		// nothing to read it from (cannot happen: a non-resident entry is on disk); answer "gone" from the loop
-		k := (strings.clone(e.key, context.allocator) or_else "")
+		serial := e.serial
 		remove(c, e)
-		post_load_failed(c, k)
+		post_load_failed(c, serial)
 	}
-	return c.next_ticket, true
+	return ticket, true
 }
 
 // The stored response's fields, parsed (temp allocator).
@@ -285,13 +345,13 @@ store :: proc(c: ^Cache, d: Store_Desc) -> ^Entry {
 		if d.body_owned { memory.free(d.body, a) }
 		return nil
 	}
-	if old := find(c, d.key); old != nil { remove(c, old) }
+	if old := collections.get(&c.entries, d.key) or_else nil; old != nil { remove(c, old) }
 	data := d.body
 	if !d.body_owned {
 		data = (memory.make_slice(byte, len(d.body), a) or_else nil)
 		copy(data, d.body)
 	}
-	e       := (memory.new(Entry, context.allocator) or_else nil)
+	e       := (memory.new(Entry, a) or_else nil)
 	e.key    = (strings.clone(d.key, a) or_else "")
 	e.url    = (strings.clone(d.url, a) or_else "")
 	e.status = d.status
@@ -307,11 +367,12 @@ store :: proc(c: ^Cache, d: Store_Desc) -> ^Entry {
 	e.resident = true
 	_ = collections.set(&c.entries, e.key, e)
 	url_link(c, e)
+	clear_link(c, e)
 	list_push_front(c, e)
 	rlist_push_front(c, e)
 	c.resident_bytes += e.body_size
 	c.stats.stored   += 1
-	if c.disk != nil && c.ready && !c.disk.failed { disk_write(c, e) }
+	if c.disk != nil && c.ready && !c.disk.failed { disk_write(c, e) } else { site_entry_update(c, e) }
 	trim(c)
 	return find(c, d.key) // (trimming may have taken it at once when the cache is tiny)
 }
@@ -363,18 +424,29 @@ stored_header_block :: proc(h: http.Headers, body_len: int, response_time: i64) 
 
 // Removes `e` (its file too).
 remove :: proc(c: ^Cache, e: ^Entry) {
-	if e == nil do return
-	if cur := find(c, e.key); cur != e { return }
-	collections.remove(&c.entries, e.key)
-	url_unlink(c, e)
-	list_unlink(c, e)
-	if e.resident { rlist_unlink(c, e); c.resident_bytes -= e.body_size }
+	if e == nil || (collections.get(&c.entries, e.key) or_else nil) != e do return
+	hidden := entry_hidden(c, e)
+	entry_detach(c, e)
+	if hidden {
+		if list := collections.get_ptr(&c.reads, e.serial); e.serial != 0 && list != nil { list.cleared = true }
+	}
 	if e.serial != 0 && c.disk != nil {
-		c.disk_bytes -= e.file_size
 		disk_delete(c, e.serial)
-		mark_index_dirty(c)
+		if !hidden { mark_index_dirty(c) }
 	}
 	entry_free(e)
+}
+
+@(private)
+entry_detach :: proc(c: ^Cache, e: ^Entry) {
+	for slot in e.site_slots { inventory.remove(&c.site_entries, slot) }
+
+	collections.remove(&c.entries, e.key)
+	url_unlink(c, e)
+	clear_unlink(c, e)
+	list_unlink(c, e)
+	if e.resident { rlist_unlink(c, e); c.resident_bytes -= e.body_size }
+	c.disk_bytes -= e.file_size
 }
 
 remove_key :: proc(c: ^Cache, key: string) { remove(c, find(c, key)) }
@@ -417,19 +489,6 @@ url_unlink :: proc(c: ^Cache, e: ^Entry) {
 		if e.unext != nil { _ = collections.set(&c.by_url, e.unext.url, e.unext) }
 	}
 	e.uprev, e.unext = nil, nil
-}
-
-// Everything goes (memory and disk). Requests waiting for an entry are told it is gone.
-clear_all :: proc(c: ^Cache) {
-	keys := collections.array_make(string, 0, context.temp_allocator)
-
-	for _me0 in c.entries.entries { if _me0.state != .Occupied do continue; k := _me0.key; _ = collections.append(&keys, (strings.clone(k, context.temp_allocator) or_else "")) }
-
-	for k in collections.to_slice(&keys) { remove_key(c, k) }
-
-	if c.disk != nil && !c.disk.failed { disk_clear(c) }
-	c.stats = {}
-	fail_waiters_for_missing(c)
 }
 
 // Count and bytes, for about:cache.
@@ -510,7 +569,7 @@ entry_free :: proc(e: ^Entry) {
 	meta_destroy(&e.meta)
 	memory.free(e.key, a)
 	memory.free(e.url, a)
-	memory.free(e, context.allocator)
+	memory.free(e, a)
 }
 
 @(private)
@@ -528,42 +587,51 @@ mark_index_dirty :: proc(c: ^Cache) {
 // Waiters
 
 @(private)
-run_waiters :: proc(c: ^Cache, key: string, ok: bool) {
-	// callbacks may add or cancel waiters: take the matching ones out first
-	ready := collections.array_make(Waiter, 0, context.temp_allocator)
-
-	for i := 0; i < c.waiters.count; {
-		w := c.waiters.data[i]
-		if w.key == key { _ = collections.append(&ready, w); collections.ordered_remove(&c.waiters, i) } else { i += 1 }
-	}
-
-	for w in collections.to_slice(&ready) {
-		memory.free(w.key, context.allocator)
-		w.fn(w.user, ok)
-	}
-}
-
-// After a clear: whoever waited for an entry that no longer exists hears so.
-@(private)
-fail_waiters_for_missing :: proc(c: ^Cache) {
-	keys := collections.array_make(string, 0, context.temp_allocator)
-
-	for w in collections.to_slice(&c.waiters) { if w.key != "" && find(c, w.key) == nil { _ = collections.append(&keys, (strings.clone(w.key, context.temp_allocator) or_else "")) } }
-
-	for k in collections.to_slice(&keys) { run_waiters(c, k, false) }
+add_waiter :: proc(c: ^Cache, serial: u64, fn: Wait_Proc, user: rawptr) -> Ticket {
+	waiter        := memory.new(Waiter, base.process_allocator()) or { panic("Cannot allocate the cache waiter.") }
+	c.next_ticket += 1
+	waiter^        = {ticket = c.next_ticket, .serial, .fn, .user}
+	list       := collections.get(&c.reads, serial) or_else {}
+	waiter.prev = list.tail
+	if list.tail != nil { list.tail.next = waiter } else { list.head = waiter }
+	list.tail = waiter
+	_         = collections.set(&c.reads, serial, list)
+	_         = collections.set(&c.waiters, waiter.ticket, waiter)
+	return waiter.ticket
 }
 
 @(private)
-Failed_Load :: struct { c: ^Cache, key: string }
+run_waiters :: proc(c: ^Cache, serial: u64, ok: bool) {
+	list := collections.get(&c.reads, serial) or { return }
+	clear_at_delivery := c.clearing
+	collections.remove(&c.reads, serial)
+	answered := ok && !list.cleared && (serial == 0 || serial >= c.cleared_before_serial)
+
+	// A callback can start a new wait or cancel another ticket.
+	for waiter := list.head; waiter != nil; waiter = waiter.next {
+		collections.remove(&c.waiters, waiter.ticket)
+	}
+
+	for waiter := list.head; waiter != nil; {
+		next := waiter.next
+		waiter.fn(waiter.user, answered)
+		memory.free(waiter, base.process_allocator())
+		waiter = next
+	}
+
+	if c.clearing == clear_at_delivery { clear_read_finished(c, serial) }
+}
 
 @(private)
-post_load_failed :: proc(c: ^Cache, key: string) {
+Failed_Load :: struct { c: ^Cache, serial: u64 }
+
+@(private)
+post_load_failed :: proc(c: ^Cache, serial: u64) {
 	host.post(c.loop, proc(data: rawptr) {
 			f := (^Failed_Load)(data)
-			if !f.c.destroyed { run_waiters(f.c, f.key, false) }
-			memory.free(f.key, context.allocator)
+			if !f.c.destroyed { run_waiters(f.c, f.serial, false) }
 			memory.free(f, context.allocator)
-		}, (proc(_alloc: Allocator, _val: Failed_Load) -> ^Failed_Load { _p := (memory.new(Failed_Load, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Failed_Load { c, key }))
+		}, (proc(_alloc: Allocator, _val: Failed_Load) -> ^Failed_Load { _p := (memory.new(Failed_Load, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Failed_Load { c, serial }))
 }
 
 ////////////////////////////////
@@ -676,34 +744,16 @@ entry_of_host :: proc(e: ^Entry, host: string) -> bool {
 	return false
 }
 
-// The entries and bytes the cache keeps for each host (temporary map; a host is counted for the URL's and the top-level site's).
-bytes_by_host :: proc(c: ^Cache, allocator: Allocator = context.temp_allocator) -> collections.Map(string, i64) {
-	out := collections.map_make(string, i64, 0, allocator)
+@(private)
+site_entry_update :: proc(cache: ^Cache, entry: ^Entry) {
+	bytes := entry.file_size if entry.file_size > 0 else entry.body_size
 
-	for e := c.head; e != nil; e = e.next {
-		n := e.file_size if e.file_size > 0 else e.body_size
-		h := host_of_url(e.url)
-		_mk_0 := ((strings.clone(h, allocator) or_else "")); _ = collections.set(&out, _mk_0, (collections.get(&out, _mk_0) or_else {}) + (n))
-		if strings.has_prefix(e.key, "1/") {
-			rest := e.key[2:]
-			if i := strings.index_byte(rest, ' '); i >= 0 {
-				if th := host_of_url(rest[:i]); th != h { _mk_1 := ((strings.clone(th, allocator) or_else "")); _ = collections.set(&out, _mk_1, (collections.get(&out, _mk_1) or_else {}) + (n)) }
-			}
-		}
+	for link, index in entry.hosts {
+		if link.list != nil { inventory.set(&cache.site_entries, &entry.site_slots[index], link.list.name, bytes) }
 	}
-
-	return out
 }
 
-// Removes the entries of a host; returns how many.
-delete_for_host :: proc(c: ^Cache, host: string) -> int {
-	keys := collections.array_make(string, 0, context.temp_allocator)
-
-	for e := c.head; e != nil; e = e.next {
-		if entry_of_host(e, host) { _ = collections.append(&keys, (strings.clone(e.key, context.temp_allocator) or_else "")) }
-	}
-
-	for k in collections.to_slice(&keys) { remove_key(c, k) }
-
-	return keys.count
+site_usage_capture :: proc(cache: ^Cache) -> inventory.View(i64) {
+	if cache == nil do return {}
+	return inventory.take(&cache.site_entries)
 }

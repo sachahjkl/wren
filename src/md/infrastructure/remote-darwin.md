@@ -30,6 +30,11 @@ The existing developer opt-in starts a separate listener on IPv4 loopback. Keep 
 named channel and leave HTTP, WebSocket and handshake checks with the adapter. Use Formula's TCP socket library
 to prepare the descriptors and suppress SIGPIPE. Start and stop outside the interface event loop.
 
+The adapter marks a connection as closing before it asks the transport to close it. The transport can still
+deliver queued input while it flushes the close frame or refusal. Ignore this input and any late command reply.
+When an upgraded connection closes, detach its Wren operations and event subscription from the supplied App.
+Frame tests without an App can check protocol closure without touching thread-local browser state.
+
 One worker owns the listener and every client socket. Nonblocking I/O and a bounded poll let it serve other peers
 and stop even when a client stops reading. Use the named channel's single-producer queue pattern for the two
 directions. A full inbox pauses reads. A full outbox refuses further replies and closes after the accepted replies.
@@ -45,3 +50,12 @@ An offscreen window has no window server to acknowledge a state change. Let Tram
 rectangle together on every platform. Keep the saved normal rectangle when switching between maximized and
 fullscreen. Apply explicit bounds last, then resize the render target if the final size changed. On Apple
 Silicon the offscreen target uses the same Metal device as a visible window. Metal has no software adapter.
+
+## End-to-end child failures
+
+Redirect the launched browser's default stderr to a private per-launch directory under `build/e2e/children`.
+Keep caller-specified stderr and merged output as requested. Store only stderr and the child's PID and observed exit code.
+Record the PID at launch so a trap in the test runner can leave evidence even when its cleanups cannot run.
+On a fatal remote error, give the browser a short, bounded wait to publish its exit status before the runner exits.
+Use `-1` when the remote process API has no exit code. A missing exit-code file means the runner did not record one.
+Keep the directory on scenario failure and remove it on success. Never copy a profile or read any browser log file.

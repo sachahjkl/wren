@@ -51,14 +51,10 @@ Context_Menu_State :: struct {
 	req:     Context_Request, // asked for, opened by the next build
 	pending: bool,
 	open:    Context_Request, // what the open menu is about
-	// a page field's Paste waits for the clipboard (ui.paste_request): its field, in the page it was asked in
-	paste_page:  ^page.Page,
-	paste_field: base.Handle,
 }
 
 // The keys a menu's paste is asked under: the clipboard answers in a later build, when the menu may be closed.
 @(private = "file") PASTE_GO_ID :: "###ctx_paste_go"
-@(private = "file") PASTE_PAGE_ID :: "###ctx_paste_page"
 
 CTX_MENU_ID :: "###page_context_menu"
 
@@ -230,7 +226,7 @@ short :: proc(s: string, n: int) -> string {
 context_menus_build :: proc(app: ^App) {
 	key := CTX_MENU_ID
 	cm  := &window_own(app).ctx_menu
-	context_menu_pastes(app, cm)
+	context_menu_pastes(app)
 	if cm.pending {
 		cm.pending = false
 		request_free(&cm.open)
@@ -269,14 +265,13 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 		if ui.menu_item("Redo", "Ctrl+Y", icon = lucide.REDO_2, disabled = !(mutable && forms.can_redo(f, h))).clicked { forms.edit(f, h, .History_Redo) }
 		ui.menu_separator()
 		if ui.menu_item("Cut", "Ctrl+X", icon = lucide.SCISSORS, disabled = !(mutable && has_sel && !pw)).clicked {
-			context_edit_after_build(app, t, h, .Cut)
+			clipboard_context_edit(app, p, .Cut, h)
 		}
 		if ui.menu_item("Copy", "Ctrl+C", icon = lucide.COPY, disabled = !(has_sel && !pw)).clicked {
-			context_edit_after_build(app, t, h, .Copy)
+			clipboard_context_edit(app, p, .Copy_Field, h)
 		}
 		if ui.menu_item("Paste", "Ctrl+V", icon = lucide.CLIPBOARD_PASTE, disabled = !mutable).clicked {
-			cm := &window_own(app).ctx_menu
-			if ui.paste_request(ui.key_from_string(0, PASTE_PAGE_ID)) { cm.paste_page, cm.paste_field = p, h }
+			clipboard_context_edit(app, p, .Paste, h)
 		}
 		if ui.menu_item("Delete", "Del", icon = lucide.TRASH_2, disabled = !(mutable && has_sel)).clicked { forms.edit(f, h, .Delete_Backward) }
 		ui.menu_separator()
@@ -288,8 +283,8 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 		if ui.menu_item("Open link", icon = lucide.LINK).clicked { context_open_after_build(app, t, r.link, .Link); return }
 		if ui.menu_item("Open link in new tab", icon = lucide.EXTERNAL_LINK).clicked { context_open_after_build(app, t, r.link, .New_Tab) }
 		ui.menu_separator()
-		if ui.menu_item("Copy link address", icon = lucide.COPY).clicked { clip_set(r.link) }
-		if ui.menu_item("Copy link text", icon = lucide.TEXT_QUOTE, disabled = r.link_text == "").clicked { clip_set(r.link_text) }
+		if ui.menu_item("Copy link address", icon = lucide.COPY).clicked { clipboard_context_copy_text(app, p, &r.link); return }
+		if ui.menu_item("Copy link text", icon = lucide.TEXT_QUOTE, disabled = r.link_text == "").clicked { clipboard_context_copy_text(app, p, &r.link_text); return }
 	}
 	if r.image != "" {
 		sep(&groups)
@@ -297,15 +292,9 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 		if ui.menu_item("Save image as…", icon = lucide.SAVE).clicked { context_open_after_build(app, t, r.image, .Save_Image) }
 		view := page.image_view(p, r.image_node)
 		if ui.menu_item("Copy image", icon = lucide.FILE_IMAGE, disabled = !(view.state == .Ready && view.id != 0)).clicked {
-			Effect :: struct { app: ^App, view: page.Image_View }
-			effect := memory.new(Effect, ui.frame_effect_allocator()) or { return }
-			effect^ = {app, {id = view.id, pixel_size = view.pixel_size}}
-			ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
-					effect := (^Effect)(data)
-					copy_image(effect.app, effect.view)
-				})
+			clipboard_context_edit(app, p, .Copy_Image, view = view)
 		}
-		if ui.menu_item("Copy image address", icon = lucide.COPY).clicked { clip_set(r.image) }
+		if ui.menu_item("Copy image address", icon = lucide.COPY).clicked { clipboard_context_copy_text(app, p, &r.image); return }
 		if r.image_node == p.image_document.img && page.image_document_active(p) { // an image opened by itself (image_document_shell.odin)
 			ui.menu_separator()
 			if ui.menu_item("Rotate right", "R", icon = lucide.REFRESH_CW).clicked { page.image_document_rotate(p, 1) }
@@ -314,7 +303,7 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 	}
 	if r.selection != "" && r.editable == base.NIL_HANDLE {
 		sep(&groups)
-		if ui.menu_item("Copy", "Ctrl+C", icon = lucide.COPY).clicked { context_edit_after_build(app, t, base.NIL_HANDLE, .Selection) }
+		if ui.menu_item("Copy", "Ctrl+C", icon = lucide.COPY).clicked { clipboard_context_edit(app, p, .Copy_Selection) }
 		words := strings.trim_space(r.selection)
 		if ui.menu_item(fmt.temp("Search {} for “{}”###ctx_search", search_engine_name(app), short(words, 28)), icon = lucide.SEARCH).clicked {
 			context_open_after_build(app, t, search_url(app, words), .Search)
@@ -338,13 +327,13 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 		if menu_command(app, t, "nav.forward") do return
 		if menu_command(app, t, "nav.reload") do return
 		ui.menu_separator()
-		menu_command(app, t, "page.save", force_disabled = !savable(t))
+		menu_command(app, t, "page.save")
 		menu_command(app, t, "page.qr_code")
 		ui.menu_separator()
 		if ui.menu_item("Select all", "Ctrl+A", icon = lucide.LIST_CHECKS).clicked { page.selection_select_all(p) }
 		menu_command(app, t, "page.find")
 		ui.menu_separator()
-		menu_command(app, t, "page.view_source", force_disabled = strings.has_prefix(t.url, "view-source:"))
+		menu_command(app, t, "page.view_source")
 		menu_command(app, t, "page.info")
 	}
 	if _, filtered := blocker_page_host(t); filtered && app.bl.started && app.bl.b.cfg.enabled {
@@ -363,45 +352,6 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 
 @(private = "file")
 Context_Open :: enum { Link, New_Tab, Search, Save_Image }
-
-@(private = "file")
-Context_Edit :: enum { Cut, Copy, Paste, Selection }
-
-@(private = "file")
-context_edit_after_build :: proc(app: ^App, tab: ^Tab, field: base.Handle, kind: Context_Edit, text: string = "") {
-	Effect :: struct { app: ^App, tab: u64, tag: u32, field: base.Handle, kind: Context_Edit, text: string }
-	allocator := ui.frame_effect_allocator()
-	effect    := memory.new(Effect, allocator) or { return }
-	owned     := strings.clone(text, allocator) or { return }
-	effect^    = {app, tab.id, tab.page.tag, field, kind, owned}
-	ui.frame_effect(window_own(app), effect, proc(data: rawptr) {
-			effect := (^Effect)(data)
-			tab    := tab_find(effect.app, effect.tab)
-			if tab == nil || tab.page == nil || tab.page.tag != effect.tag do return
-			if effect.kind == .Selection { copy_selection(effect.app, tab); return }
-			document := tab.page
-			field    := effect.field
-			if document.formctl == nil || dom.get(document.doc, field) == nil do return
-			form := page.page_forms(document)
-			if effect.kind != .Copy && !forms.is_mutable(form, field) do return
-			if effect.kind != .Paste && forms.kind(form, field) == .Input && forms.input_type(form, field) == .Password do return
-			switch effect.kind {
-			case .Cut:
-				if page.dispatch_event(document, field, { type = "cut", bubbles = true, cancelable = true }) {
-					if copied := forms.cut(form, field); copied != "" { clip_set(copied) }
-				}
-			case .Copy:
-				if page.dispatch_event(document, field, { type = "copy", bubbles = true, cancelable = true }) {
-					if copied := forms.copy_text(form, field); copied != "" { clip_set(copied) }
-				}
-			case .Paste:
-				if page.dispatch_event(document, field, { type = "paste", bubbles = true, cancelable = true, data = effect.text }) {
-					forms.paste(form, field, effect.text)
-				}
-			case .Selection:
-			}
-		})
-}
 
 @(private = "file")
 context_open_after_build :: proc(app: ^App, tab: ^Tab, address: string, kind: Context_Open) {
@@ -480,20 +430,32 @@ address_menu_items :: proc(app: ^App) {
 	if ui.menu_item("Select all", "Ctrl+A", icon = lucide.LIST_CHECKS, disabled = !(f.buf.count > 0)).clicked { ui.line_edit_select_all(f) }
 }
 
-// The clipboard's answers to the menus' pastes, in the build they come: the address bar's Paste and go opens the text, a
-// page field's Paste goes to the field it was asked for while its page is still the tab's.
+// The address bar opens the text from its Paste and go command.
 @(private = "file")
-context_menu_pastes :: proc(app: ^App, cm: ^Context_Menu_State) {
+context_menu_pastes :: proc(app: ^App) {
 	if a, ok := ui.paste_answer(ui.key_from_string(0, PASTE_GO_ID)); ok {
 		if tab := current_tab(app); tab != nil { navigate_address_after_build(app, tab, a.text) }
 	}
-	if a, ok := ui.paste_answer(ui.key_from_string(0, PASTE_PAGE_ID)); ok {
-		p, h := cm.paste_page, cm.paste_field
-		cm.paste_page, cm.paste_field = nil, base.NIL_HANDLE
-		t := current_tab(app)
-		if t == nil || p == nil || t.page != p || p.formctl == nil || dom.get(p.doc, h) == nil || !forms.is_mutable(page.page_forms(p), h) { return }
-		context_edit_after_build(app, t, h, .Paste, a.text)
+}
+
+// The startup worker captures the home path because reading the environment can wait.
+address_home_prepare :: proc(app: ^App) {
+	set_owned(&app.wchrome.address_home, user_home())
+}
+
+// The command line is prepared on the startup worker, where the environment lookup can wait.
+command_line_local_path_url :: proc(input: string, allocator: Allocator = context.temp_allocator) -> (address: string, ok: bool) {
+	path := local_path_input(input)
+	home := user_home() if local_path_uses_home(path) else ""
+	return local_path_url_with_home(path, home, allocator)
+}
+
+local_path_input :: proc(input: string) -> string {
+	text := strings.trim_space(input)
+	if len(text) >= 2 && text[0] == '"' && text[len(text) - 1] == '"' {
+		return strings.trim_space(text[1:len(text) - 1])
 	}
+	return text
 }
 
 // What the address bar does with words that are not an address: a search.
@@ -508,14 +470,15 @@ address_or_search :: proc(app: ^App, input: string) -> string {
 Address_Search :: struct { engine: int, words: string }
 
 address_target :: proc(app: ^App, input: string) -> (target: string, search: Maybe(Address_Search)) {
-	return address_target_in(&app.sengines, app.ix.search_engine, input)
+	return address_target_in(&app.sengines, app.ix.search_engine, input, app.wchrome.address_home)
 }
 
 // The same with the engines `se`, `default_id` naming the default one.
-address_target_in :: proc(se: ^Search_Engines, default_id, input: string) -> (target: string, search: Maybe(Address_Search)) {
+@(nonblocking)
+address_target_in :: proc(se: ^Search_Engines, default_id, input: string, home: string = "") -> (target: string, search: Maybe(Address_Search)) {
 	s := strings.trim_space(input)
 	if i, words, ok := engines_keyword(se, s); ok { return engine_url(engine_at(se, i), words), Address_Search { i, words } }
-	if u, ok := local_path_url(s); ok { return u, nil } // C:\..., \\server\share, ~ (local_paths.odin)
+	if u, ok := local_path_url_with_home(local_path_input(s), home); ok { return u, nil }
 	looks_like_url := strings.contains(s, "://") || strings.has_prefix(s, "about:") || strings.has_prefix(s, "data:") ||
 	strings.has_prefix(s, "view-source:") || strings.has_prefix(s, "file:")
 	// a relative path (docs\a.html) names no folder for sure: words to search for
@@ -573,16 +536,6 @@ close_other_tabs :: proc(app: ^App, keep: int) {
 }
 
 ////////////////////////////////
-// Images
-
-@(private = "file")
-copy_image :: proc(app: ^App, v: page.Image_View) {
-	fp := page.frame_pixels(v.id, f64(host.now_ns(&app.loop)) / 1e6, v.pixel_size[0], v.pixel_size[1])
-	if !fp.ok do return
-	if !clipboard_set_image(app, fp.pixels, fp.width, fp.height, fp.stride) { announce(app, .Warn, "The image could not be copied") }
-}
-
-////////////////////////////////
 // Save as (a download of the address, written where the Windows dialog says)
 
 Save_Job :: struct {
@@ -598,9 +551,9 @@ Save_Job :: struct {
 	message:   string, // owned
 }
 
-@(private = "file")
+@(private)
 savable :: proc(t: ^Tab) -> bool {
-	return t.kind == .Web && t.page != nil && (strings.has_prefix(t.url, "http:") || strings.has_prefix(t.url, "https:") || strings.has_prefix(t.url, "file:") || strings.has_prefix(t.url, "data:"))
+	return t != nil && t.kind == .Web && t.page != nil && (strings.has_prefix(t.url, "http:") || strings.has_prefix(t.url, "https:") || strings.has_prefix(t.url, "file:") || strings.has_prefix(t.url, "data:"))
 }
 
 save_page :: proc(app: ^App, t: ^Tab) {

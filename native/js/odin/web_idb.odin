@@ -43,7 +43,7 @@ idb_call_scratch :: proc "contextless" (op: i32, args: []u8) -> (n: i32, grown: 
 		if !wj.wj_scratch_grow(u32(n)) { return n, false }
 		n = wj.wr_Idb_call(op | IDB_AGAIN, nil, 0, wj.scratch_data(), wj.scratch_cap())
 	}
-	return n, true
+	return n, n <= 0 || u32(n) <= wj.scratch_cap()
 }
 
 // One request of the browser: the reply in a copy made with the engine's allocator (js_free it); a failure throws.
@@ -52,7 +52,7 @@ idb_call_copy :: proc "contextless" (ctx: ^wj.Context, op: i32, args: []u8) -> (
 	if !grown { wj.JS_ThrowOutOfMemory(ctx); return }
 	if n < 0 { wj.wj_throw_status(ctx, n, "indexedDB"); return }
 	copy_p := ([^]u8)(wj.js_malloc(ctx, uint(max(n, 1))))
-	if copy_p == nil { return }
+	if copy_p == nil { wj.JS_ThrowOutOfMemory(ctx); return }
 	if n > 0 { wj.memcpy(copy_p, wj.scratch_data(), uint(n)) }
 	return copy_p[:n], true
 }
@@ -60,7 +60,7 @@ idb_call_copy :: proc "contextless" (ctx: ^wj.Context, op: i32, args: []u8) -> (
 // A Uint8Array holding a copy of `bytes` (the engine's allocator: the ArrayBuffer frees it with that).
 idb_u8 :: proc "contextless" (ctx: ^wj.Context, bytes: []u8) -> wj.JSValue {
 	p := ([^]u8)(wj.js_malloc(ctx, uint(max(len(bytes), 1))))
-	if p == nil { return wj.EXCEPTION }
+	if p == nil { return wj.JS_ThrowOutOfMemory(ctx) }
 	if len(bytes) > 0 { wj.memcpy(p, raw_data(bytes), uint(len(bytes))) }
 	return wj.wj_uint8array_take(ctx, p, uint(len(bytes)))
 }
@@ -86,6 +86,10 @@ host_call :: proc "c" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv: 
 	n, grown := idb_call_scratch(op, args)
 	if !grown { return wj.JS_ThrowOutOfMemory(ctx) }
 	if n < 0 { return wj.wj_throw_status(ctx, n, "indexedDB") }
+	if op == idb.OP_READ {
+		if n != 1 { return wj.JS_ThrowInternalError(ctx, "IndexedDB: invalid read acknowledgment") }
+		return wj.new_int32(i32(wj.scratch_bytes(n)[0]))
+	}
 	return idb_u8(ctx, wj.scratch_bytes(n))
 }
 
@@ -229,19 +233,23 @@ wj_idb_define_lazy :: proc "c" (ctx: ^wj.Context) {
 }
 
 @(private = "file")
-call_hook :: proc "contextless" (name: cstring) {
+call_hook :: proc "contextless" (name: cstring, args: []wj.JSValue = nil) {
 	ctx := wj.realm_ctx()
 	if ctx == nil || glue.state != .Loaded { return }
 	wj.wj_stack_enter(ctx)
 	f := wj.JS_GetPropertyStr(ctx, glue.hooks, name)
-	r := wj.JS_Call(ctx, f, wj.UNDEFINED, 0, nil)
+	r := wj.JS_Call(ctx, f, wj.UNDEFINED, i32(len(args)), raw_data(args))
 	wj.JS_FreeValue(ctx, f)
 	if wj.is_exception(r) { wj.wj_report_pending(ctx) } else { wj.JS_FreeValue(ctx, r) }
 }
 
 // The browser has an event for the realm (src/page/idb_host.odin): the model takes it with call(11).
 @(export, link_name = "wj_idb_event")
-wj_idb_event :: proc "c" () { call_hook("event") }
+wj_idb_event :: proc "c" (read_low, read_high: u32) {
+	// Pass both words without allocating a numeric value in the guest.
+	args := [2]wj.JSValue{wj.new_int32(i32(read_low)), wj.new_int32(i32(read_high))}
+	call_hook("event", args[:])
+}
 
 // A microtask checkpoint ended while transactions were active (the model asked with call(12)).
 @(export, link_name = "wj_idb_cleanup")

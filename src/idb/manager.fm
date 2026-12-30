@@ -27,7 +27,8 @@
 //     journal record is on disk: if the write fails it is rolled back (it was the only one that could see its changes).
 //   * Journal writes are queued per origin, one in flight, consecutive records written together.
 
-Submit_Proc :: proc(user: rawptr, work, done: proc(data: rawptr), data: rawptr)
+// Calls done after work, or discard if work cannot start. Discard can run during submission on any thread.
+Submit_Proc :: proc(user: rawptr, work, done, discard: proc(data: rawptr), data: rawptr)
 Post\ _Proc :: proc(user: rawptr, fn: proc(data: rawptr), data: rawptr)
 
 Tx_Mode :: enum u8 { Read_Only, Read_Write, Version_Change }
@@ -46,7 +47,9 @@ Event_Kind :: enum u8 {
 	Tx_Complete, // tx
 	Tx_Aborted, // tx, err
 	Conn_Closed, // conn: closed by the browser (site data cleared)
-	List, // req, data (count, then name and version of each)
+	List, // req, err or data (count, then name and version of each)
+	Bucket_Delete, // req, err
+	Read_Result, // tx, err or data (one EXEC reply chunk)
 }
 
 Event :: struct {
@@ -62,9 +65,10 @@ Client :: struct {
 	m:      ^Manager,
 	origin: string,
 	queue:  collections.Array(Event),
-	head:   int,
-	wake:   proc(c: ^Client),
-	user:   rawptr,
+	read_slots:   int, // Reserved for accepted reads that have not queued a result.
+	head:         int,
+	wake:         proc(c: ^Client),
+	user:         rawptr,
 	wake_pending: bool,
 	conns:        collections.Array(^Connection),
 	dead:         bool,
@@ -83,14 +87,16 @@ Connection :: struct {
 }
 
 Tx :: struct {
-	id:      u64,
-	conn:    ^Connection,
-	ds:      ^Db_State,
-	mode:    Tx_Mode,
-	scope:   collections.Array(u32),
-	state:   Tx_State,
-	undo:    Undo_Log,
-	redo:    Writer,
+	id:    u64,
+	conn:  ^Connection,
+	ds:    ^Db_State,
+	mode:  Tx_Mode,
+	scope: collections.Array(u32),
+	state: Tx_State,
+	read_pending: bool, // A reply is on the pool or waiting for the client to take it.
+	read_slot:    bool,
+	undo:         Undo_Log,
+	redo:         Writer,
 	x:       Exec,
 	strict:  bool,
 	upgrade: ^Request, // the open request this versionchange transaction belongs to
@@ -130,7 +136,7 @@ Db_State :: struct {
 	txs:    collections.Array(^Tx),
 }
 
-Origin_State :: enum u8 { Loading, Ready }
+Origin_State :: enum u8 { Loading, Ready, Load_Failed }
 
 Write_Item :: struct {
 	tx:     ^Tx, // nil: a snapshot replaces the file
@@ -150,27 +156,30 @@ Origin :: struct {
 	jfile:    File, // the journal of generation jgen (invalid until something is written)
 	jgen:     u32,
 	vsrc:     Value_Source, // where Data reads values: the journal files by generation parity
-	wq:       collections.Array(Write_Item),
-	writing:  bool, // a write is on the pool
-	flush_posted:  bool, // a task will write what is queued
-	hold_writes:   bool, // commits wait: a compaction is switching to its files
-	dirty_txs:     int, // transactions holding changes not yet on disk
-	unsynced:      i64, // bytes written that the system may still hold (relaxed durability)
-	sync_busy:     bool,
-	ck_len:        i64, // the journal length the checkpoint stands for (0: none)
-	ck_busy:       bool, // a checkpoint is being written
-	loads:         int, // reads of stores in flight
+	detached_journal: File, // a generation that no reader can use
+	wq:      collections.Array(Write_Item),
+	writing: bool, // a write is on the pool
+	flush_posted: bool, // a task will write what is queued
+	hold_writes:  bool, // commits wait: a compaction is switching to its files
+	dirty_txs:    int, // transactions holding changes not yet on disk
+	unsynced:     i64, // bytes written that the system may still hold (relaxed durability)
+	sync_busy:    bool,
+	ck_len:       i64, // the journal length the checkpoint stands for (0: none)
+	ck_busy:      bool, // a checkpoint is being written
+	loads:        int, // reads of stores and value replies in flight
+	starting_store\ _load: bool,
+	failing_store\  _load: bool,
 	epoch:         u32, // bumped when the data is cleared: results of jobs started before are dropped
 	compaction:    ^Compaction,
 	compact_retry: i64, // after a failed compaction: not again before the journal is this long
 	clear_pending: bool, // site data was cleared while a write was on the pool: the files go when it ends
 	idle_since:    f64, // ms; 0 while in use
-	pending_load:  ^Load_Job,
 	clients:       int,
-	list_waits:    collections.Array(List_Wait), // databases() asked before the load finished
-	clear_on_load: bool, // site data was cleared while the file was being read
+	list\  _waits: collections.Array(List_Wait), // databases() asked before the load finished
+	clear\ _waits: collections.Array(Clear_Wait),
 }
-List_Wait :: struct { client_id, req: u64 }
+List\  _Wait :: struct { client_id, req: u64 }
+Clear\ _Wait :: struct { done: proc(user: rawptr, ok: bool), user: rawptr }
 
 Life :: struct { refs: Atomic(int), alive: bool }
 
@@ -189,7 +198,9 @@ Manager :: struct {
 	now_ms:      proc() -> f64,
 	post:        Post_Proc, // runs a function later on the thread of the shell's loop (nil: at once)
 	post_user:   rawptr,
-	stats:       Stats,
+	stopping:    bool,
+	retain_values: bool,
+	stats:         Stats,
 	mu: Recursive_Mutex, // every entry point takes it: pages and workers (threads of their own) share the manager
 }
 
@@ -226,10 +237,10 @@ Stats :: struct {
 	rollbacks, commits: u64,
 }
 
-manager_init :: proc(m: ^Manager, settings: Settings, dir: string, submit: Submit_Proc, submit_user: rawptr, now_ms: proc() -> f64, allocator: Allocator = {}) {
+manager_init :: proc(m: ^Manager, settings: Settings, dir: string, submit: Submit_Proc, submit_user: rawptr, now_ms: proc() -> f64, allocator: Allocator = {}, retain_values := false) {
 	alloc := allocator
 	if alloc.procedure == nil { alloc = base.process_allocator() }
-	m^ = {.settings, .submit, .submit_user, allocator = alloc, .now_ms}
+	m^ = {.settings, .submit, .submit_user, allocator = alloc, .now_ms, .retain_values}
 	_ctx_0 := context; _ctx_0.allocator = alloc; context = _ctx_0
 	m.dir     = (strings.clone(dir, context.allocator) or_else "") if dir != "" else ""
 	m.origins = collections.map_make(string, ^Origin, 0, context.allocator)
@@ -239,11 +250,8 @@ manager_init :: proc(m: ^Manager, settings: Settings, dir: string, submit: Submi
 	m.life    = (memory.new(Life, base.process_allocator()) or_else nil)
 	m.life.refs.store(1, .Release)
 	m.life.alive = true
-	if m.dir != "" { _ = os.make_directory_all(join_path(m.dir, "idb")) }
+	if m.dir != "" && submit == nil { _ = os.make_directory_all(strings.concatenate([]string { m.dir, "/idb" }, context.temp_allocator) or_else "") }
 }
-
-@(private)
-join_path :: proc(a, b: string) -> string { return (strings.concatenate([]string { a, "/", b }, context.temp_allocator) or_else "") }
 
 // The client a connection / a transaction belongs to (nil: unknown).
 conn_client :: proc(m: ^Manager, id: u64) -> ^Client {
@@ -286,6 +294,15 @@ manager_loaded_keys :: proc(m: ^Manager, allocator: Allocator) -> []string {
 manager_set_settings :: proc(m: ^Manager, s: Settings) {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	m.settings = s
+
+	for entry in m.origins.entries {
+		if entry.state == .Occupied { entry.value.data.cache_limit = s.value_cache_bytes }
+	}
+}
+
+manager_idle_unload_ms :: proc(m: ^Manager) -> f64 {
+	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
+	return m.settings.idle_unload_ms
 }
 
 life_unref :: proc(l: ^Life) {
@@ -293,8 +310,10 @@ life_unref :: proc(l: ^Life) {
 }
 
 // Rolls back what is not committed, writes what is waiting (synchronously: the pool may be gone), writes the checkpoints, frees
-// everything. Clients must be destroyed first.
+// everything. Stop clients and drain submitted work and its callbacks first.
 manager_destroy :: proc(m: ^Manager) {
+	m.stopping       = true
+	m.submit, m.post = nil, nil
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 
 	for _me0 in m.origins.entries { if _me0.state != .Occupied do continue; o := _me0.value;
@@ -305,6 +324,7 @@ manager_destroy :: proc(m: ^Manager) {
 			for tx in txs { if tx.state == .Pending || tx.state == .Active { tx_rollback(m, tx) } }
 		}
 
+		assert(!origin_jobs_pending(o))
 		origin_shutdown(m, o)
 		origin_free(m, o)
 	}
@@ -316,6 +336,28 @@ manager_destroy :: proc(m: ^Manager) {
 	life_unref(m.life)
 	m^ = {}
 }
+
+// Call after closing the clients. The loop drains each completion before checking again.
+manager_shutdown_pending :: proc(m: ^Manager) -> bool {
+	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
+	m.stopping = true
+	pending   := false
+
+	for entry in m.origins.entries {
+		if entry.state != .Occupied do continue
+		o := entry.value
+		flush_now(m, o)
+		pending = pending || o.wq.count > 0 || origin_jobs_pending(o)
+	}
+
+	return pending
+}
+
+@(private)
+origin_jobs_pending :: proc(o: ^Origin) -> bool {
+	return o.state == .Loading || o.writing || o.loads > 0 || o.ck_busy || o.sync_busy || o.compaction != nil
+}
+
 ////////////////////////////////
 // Clients
 
@@ -411,11 +453,20 @@ client_has_events :: proc(c: ^Client) -> bool {
 // The next event; the caller releases it with event_free.
 client_pop :: proc(c: ^Client) -> (ev: Event, ok: bool) {
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
-	if c.head >= c.queue.count { c.wake_pending = false; return {}, false }
-	ev      = c.queue.data[c.head]
-	c.head += 1
-	if c.head == c.queue.count { collections.clear(&c.queue); c.head = 0; c.wake_pending = false }
-	return ev, true
+	defer if c.head == c.queue.count { collections.clear(&c.queue); c.head = 0; c.wake_pending = false }
+
+	for c.head < c.queue.count {
+		ev      = c.queue.data[c.head]
+		c.head += 1
+		if ev.kind != .Read_Result do return ev, true
+		if tx, found := collections.get(&c.m.txs, ev.tx); found && tx.client == c && tx.read_pending {
+			tx.read_pending = false
+			return ev, true
+		}
+		event_free(c, &ev)
+	}
+
+	return {}, false
 }
 
 event_free :: proc(c: ^Client, ev: ^Event) { memory.free(ev.data, c.m.allocator); ev.data = nil }
@@ -427,6 +478,10 @@ push_event :: proc(c: ^Client, ev: Event) {
 		return
 	}
 	_ctx_0 := context; _ctx_0.allocator = c.m.allocator; context = _ctx_0
+	if collections.array_reserve(&c.queue, c.queue.count + c.read_slots + 1) != .None {
+		memory.free(ev.data, context.allocator)
+		return
+	}
 	_ = collections.append(&c.queue, ev)
 	if !c.wake_pending {
 		c.wake_pending = true
@@ -456,14 +511,15 @@ Load_Job :: struct {
 	dir:    string,
 	name:   string, // the stem's last part
 	result: Origin_Load,
-	life:   ^Life,
-	o:      ^Origin,
-	m:      ^Manager,
+	read:   bool,
+	retain_values: bool,
+	life: ^Life,
+	o:    ^Origin,
+	m:    ^Manager,
 }
 
 @(private)
-origin_get :: proc(m: ^Manager, key: string) -> ^Origin {
-	if o, ok := collections.get(&m.origins, key); ok { return o }
+origin_new :: proc(m: ^Manager, key: string) -> ^Origin {
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	o    := (memory.new(Origin, context.allocator) or_else nil)
 	o.m   = m
@@ -472,27 +528,46 @@ origin_get :: proc(m: ^Manager, key: string) -> ^Origin {
 	o.wq  = collections.array_make(Write_Item, 0, context.allocator)
 	o.list_waits = collections.array_make(List_Wait, 0, context.allocator)
 	_ = collections.set(&m.origins, o.key, o)
-	if m.dir == "" {
-		data_init(&o.data, m.allocator)
-		o.data.cache_limit = m.settings.value_cache_bytes
-		o.state = .Ready
-		return o
+	data_init(&o.data, m.allocator)
+	o.data.cache_limit   = m.settings.value_cache_bytes
+	o.data.retain_values = m.retain_values
+	o.state = .Ready
+	if m.dir != "" { o.stem = strings.clone(origin_stem(m, key), m.allocator) or_else "" }
+	return o
+}
+
+@(private)
+origin_get :: proc(m: ^Manager, key: string) -> ^Origin {
+	o, found := collections.get(&m.origins, key)
+	if !found { o = origin_new(m, key) }
+	if m.dir != "" && !o.clear_pending && (!found || o.state == .Load_Failed) { origin_load_start(m, o) }
+	return o
+}
+
+@(private)
+origin_load_start :: proc(m: ^Manager, o: ^Origin) {
+	o.state = .Load_Failed
+	slash  := strings.last_index_byte(o.stem, '/')
+	if slash < 0 do return
+	allocator := base.process_allocator()
+	job       := memory.new(Load_Job, allocator) or { return }
+	job.dir    = strings.clone(o.stem[:slash], allocator) or { memory.free(job, allocator); return }
+	job.name = strings.clone(o.stem[slash + 1:], allocator) or {
+		memory.free(job.dir, allocator)
+		memory.free(job, allocator)
+		return
 	}
-	o.stem   = (strings.clone(origin_stem(m, key), context.allocator) or_else "")
 	o.state  = .Loading
-	job     := (memory.new(Load_Job, base.process_allocator()) or_else nil)
-	slash   := strings.last_index_byte(o.stem, '/')
-	job.dir  = (strings.clone(o.stem[:slash], base.process_allocator()) or_else "")
-	job.name = (strings.clone(o.stem[slash + 1:], base.process_allocator()) or_else "")
 	job.life = m.life
-	_        = m.life.refs.add(1, .Acq_Rel)
+	job.retain_values = m.retain_values
+	_ = m.life.refs.add(1, .Acq_Rel)
 	job.o, job.m   = o, m
-	o.pending_load = job
 	m.stats.loads += 1
 	run :: proc(data: rawptr) {
 		j := (^Load_Job)(data)
 		_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-		j.result = load_origin(j.dir, j.name, base.process_allocator())
+		j.result = load_origin(j.dir, j.name, base.process_allocator(), retain_values = j.retain_values)
+		j.read   = !j.result.failed
 	}
 
 	finish :: proc(data: rawptr) {
@@ -503,39 +578,44 @@ origin_get :: proc(m: ^Manager, key: string) -> ^Origin {
 			life_unref(j.life)
 			memory.free(j, base.process_allocator())
 		}
-		if !j.life.alive {
-			data_destroy(&j.result.data)
-			file_close(&j.result.jfile)
-			return
-		}
+		assert(j.life.alive) // An admitted load must hand off its result before destruction.
 		o := j.o
 		recursive_mutex_lock(&j.m.mu); defer recursive_mutex_unlock(&j.m.mu)
 		_ctx_0 := context; _ctx_0.allocator = j.m.allocator; context = _ctx_0
-		o.pending_load = nil
-		r      := &j.result
-		o.data  = r.data
-		o.alien = r.alien
-		o.jgen, o.file_len, o.ck_len = r.jgen, r.good_len, r.ck_len
-		o.jfile = r.jfile
-		o.vsrc.files[r.jgen & 1] = r.jfile
-		o.data.vsrc        = &o.vsrc
-		o.data.cache_limit = j.m.settings.value_cache_bytes
-		if o.clear_on_load {
-			origin_wipe(j.m, o)
-			o.clear_on_load = false
+		if j.read {
+			data_destroy(&o.data)
+			r := &j.result
+			o.data, o.alien = r.data, r.alien
+			o.jgen, o.file_len, o.ck_len = r.jgen, r.good_len, r.ck_len
+			o.jfile = r.jfile
+			o.vsrc.files[r.jgen & 1] = r.jfile
+			o.data.vsrc        = &o.vsrc
+			o.data.cache_limit = j.m.settings.value_cache_bytes
+			o.data.retain_values = j.retain_values
+			o.state = .Ready
+		} else {
+			data_destroy(&j.result.data)
+			o.state = .Load_Failed
 		}
-		o.state = .Ready
-		answer_lists(o)
-
-		for _me0 in o.dbs.entries { if _me0.state != .Occupied do continue; ds := _me0.value; db_pump(o, ds) }
+		origin_answer_load(o)
+		if o.clear_pending { origin_wipe(j.m, o) }
 	}
 	if m.submit != nil {
-		m.submit(m.submit_user, run, finish, job)
+		m.submit(m.submit_user, run, finish, finish, job)
 	} else {
 		run(job)
 		finish(job)
 	}
-	return o
+	return
+}
+
+@(private)
+origin_answer_load :: proc(o: ^Origin) {
+	answer_lists(o)
+
+	for entry in o.dbs.entries {
+		if entry.state == .Occupied { db_pump(o, entry.value) }
+	}
 }
 
 @(private)
@@ -551,10 +631,12 @@ origin_free :: proc(m: ^Manager, o: ^Origin) {
 
 	collections.destroy(&o.wq)
 	collections.destroy(&o.list_waits)
+	collections.destroy(&o.clear_waits)
 
-	for i in 0..<2 { file_close(&o.vsrc.files[i]) }
+	assert(!file_valid(o.jfile) && !file_valid(o.detached_journal))
 
-	o.jfile = {}
+	for journal in o.vsrc.files { assert(!file_valid(journal)) }
+
 	memory.free(o.compaction, context.allocator)
 	memory.free(o.key, context.allocator)
 	memory.free(o.stem, context.allocator)
@@ -592,13 +674,14 @@ db_state_free :: proc(ds: ^Db_State) {
 manager_tick :: proc(m: ^Manager) -> (loaded: int) {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	if m.now_ms == nil || m.dir == "" do return m.origins.count
+	if m.stopping || m.now_ms == nil || m.dir == "" do return m.origins.count
 	now    := m.now_ms()
 	doomed := collections.array_make(string, 0, context.temp_allocator)
 
 	for _me0 in m.origins.entries { if _me0.state != .Occupied do continue; k := _me0.key; o := _me0.value;
-		if o.state != .Ready do continue
-		origin_sync_maybe(m, o, now)
+		if o.clear_pending { request_clear(m, o); continue }
+		if o.state == .Loading do continue
+		origin_sync_maybe(m, o)
 		evict_stores(m, o, now)
 		if o.clients > 0 || o.writing || o.wq.count > 0 || o.dirty_txs > 0 || o.ck_busy || o.loads > 0 || o.compaction != nil || o.sync_busy { continue }
 		busy := false
@@ -612,15 +695,14 @@ manager_tick :: proc(m: ^Manager) -> (loaded: int) {
 				maybe_checkpoint(m, o, true) // (written in the background: the origin goes at a later tick)
 				continue
 			}
+			if o.unsynced > 0 { origin_sync_maybe(m, o, force = true); continue }
 			_ = collections.append(&doomed, k)
 		}
 	}
 
 	for k in collections.to_slice(&doomed) {
 		o := (collections.get(&m.origins, k) or_else {})
-		collections.remove(&m.origins, k)
-		if file_valid(o.jfile) && o.unsynced > 0 { file_sync(o.jfile) }
-		origin_free(m, o)
+		origin_unload(m, o)
 	}
 
 	return m.origins.count
@@ -675,9 +757,10 @@ list_databases :: proc(c: ^Client) -> u64 {
 	o         := origin_get(m, c.origin)
 	// a list waits for the load like everything else: it is answered from a task once the origin is ready
 	w: Writer
-	if o.state == .Ready {
-		encode_list(&w, o)
-		push_event(c, Event {kind = .List, req = id, data = collections.to_slice(&w.data)})
+	if o.state != .Loading {
+		err := Error.Io if o.state == .Load_Failed || o.clear_pending else Error.None
+		if err == .None { encode_list(&w, o) }
+		push_event(c, Event {kind = .List, req = id, .err, data = collections.to_slice(&w.data)})
 	} else {
 		_ = collections.append(&o.list_waits, List_Wait {c.id, id})
 	}
@@ -694,10 +777,11 @@ request_free :: proc(r: ^Request) {
 // Runs requests of the database while none is active.
 @(private)
 db_pump :: proc(o: ^Origin, ds: ^Db_State) {
-	if o.state != .Ready do return
+	if o.state == .Loading do return
 
 	for {
 		if ds.active != nil {
+			if o.clear_pending do return
 			check_active(o, ds)
 			if ds.active != nil do return
 		}
@@ -706,6 +790,7 @@ db_pump :: proc(o: ^Origin, ds: ^Db_State) {
 		collections.ordered_remove(&ds.queue, 0)
 		if req.client == nil || req.client.dead { request_free(req); continue }
 		ds.active = req
+		if o.clear_pending || o.state == .Load_Failed { fail_request(o, ds, req, .Io); continue }
 		switch req.kind {
 		case .Open: start_open(o, ds, req)
 		case .Delete: start_delete(o, ds, req)
