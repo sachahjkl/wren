@@ -38,8 +38,10 @@ or uploads the codec. The disk image has no test mode.
 Without the flag, the launcher skips the selections that require OpenH264 and never downloads it.
 Keep separate selections for Main AVC, HEVC, presentation order, support and installation with no
 codec in their homes. Run the synthetic OpenH264 and AVC tests, Settings > Media tests and the
-license test without the codec. The manual archive tests under `WREN_TEST_CISCO_OPENH264` still
-require both original files. The Apple job uses the production installer, which leaves no archive.
+license test without the codec. Compile the reference license into the test so it can check the complete
+HTML in an empty working directory. The test needs neither a checkout nor a copy of the codec.
+The manual archive tests under `WREN_TEST_CISCO_OPENH264` still require both original files.
+The Apple job uses the production installer, which leaves no archive.
 
 Wren's host watchdog uses exit status 124, the same status as the Trame shutdown deadline.
 The deadline can expire while profile writes are still pending. Reserve status zero for a normal exit.

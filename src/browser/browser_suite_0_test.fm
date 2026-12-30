@@ -243,11 +243,11 @@ licenses_page_has_every_text :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(html, `href="about:licenses#openh264"`), "the OpenH264 component links to its license")
 	start = strings.index_string(html, `id="openh264"`)
 	if testing.expect(t, start >= 0, "OpenH264 has its own license section") {
-		data, err := os.read_entire_file("native/media/OpenH264-BINARY_LICENSE.txt", context.temp_allocator)
-		testing.expect_value(t, err, .None)
-		text  := escape_html(strings.trim_space(string(data)))
+		// The Darwin runner gives each selection an empty working directory.
+		CISCO_LICENSE :: #load("../../native/media/OpenH264-BINARY_LICENSE.txt", string)
+		text  := escape_html(strings.trim_space(CISCO_LICENSE))
 		block := strings.concatenate([]string {"<pre>", text, "</pre>"}, context.temp_allocator) or_else ""
-		testing.expect(t, block != "" && strings.contains(html[start:], block), "the full Cisco binary license is shown")
+		testing.expect(t, text != "" && block != "" && strings.contains(html[start:], block), "the full Cisco binary license is shown")
 	}
 	testing.expect(t, strings.contains(html, "about:wren"), "a way back")
 }
