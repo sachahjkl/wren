@@ -68,8 +68,8 @@ bookmark_remove_asked :: proc(app: ^App, id: u64) {
 		bookmarks_changed(app)
 		return
 	}
-	c := confirm_ask(app, .Bookmark_Folder, fmt.temp(i18n.tr("Remove the folder {:q}?"), b.title),
-		fmt.temp(n == 1 ?i18n.tr("It holds {} item, which goes with it."): i18n.tr("It holds {} items, which go with it."), n), i18n.tr("Remove"))
+	c := confirm_ask(app, .Bookmark_Folder, fmt.temp(i18n.tr("Remove folder {:q}?"), b.title),
+		fmt.temp(i18n.tr(n, "This also removes {} item inside.", "This also removes {} items inside."), n), i18n.tr("Remove"))
 	c.id = id
 
 	for x in collections.to_slice(&app.bms.items) {
@@ -81,7 +81,7 @@ bookmark_remove_asked :: proc(app: ^App, id: u64) {
 download_delete_asked :: proc(app: ^App, d: ^Download) {
 	if d == nil || d.state != .Done || d.path == "" do return
 	c := confirm_ask(app, .Download_File, fmt.temp(i18n.tr("Delete {}?"), filepath.base_name(d.path)),
-		i18n.tr("The file is deleted from the disk, not put in the trash."), i18n.tr("Delete"))
+		i18n.tr("This permanently deletes the file."), i18n.tr("Delete"))
 	c.id = d.id
 	_    = collections.append(&c.lines, (strings.clone(d.path, context.allocator) or_else ""))
 }
@@ -94,7 +94,7 @@ history_delete_asked :: proc(app: ^App, from_ms, to_ms: i64, what: string) {
 
 	if n == 0 { announce(app, .Info, "No visit to delete"); return }
 	c := confirm_ask(app, .History_Range, fmt.temp(i18n.tr("Delete the history of {}?"), what),
-		fmt.temp(n == 1 ?i18n.tr("{} visit is deleted, and the closed tabs of that time."): i18n.tr("{} visits are deleted, and the closed tabs of that time."), n), i18n.tr("Delete"))
+		fmt.temp(i18n.tr(n, "This deletes {} visit and clears closed tabs from that time.", "This deletes {} visits and clears closed tabs from that time."), n), i18n.tr("Delete"))
 	c.from_ms, c.to_ms = from_ms, to_ms
 }
 

@@ -8,6 +8,7 @@
 
 fmt :: #import "std:format"
 #import "std:strings"
+i18n :: #import "trame:i18n"
 #import "wb:fetch"
 #import "wb:url"
 
@@ -70,11 +71,11 @@ classify_load_error :: proc(address: string, kind: fetch.Error_Kind, net_code: u
 	}
 	switch e.kind {
 	case .Dns:
-		e.headline, e.explain = reach, fmt.temp("The server address of {} could not be found.", host)
-		e.advice = "Check the spelling of the address, and that this computer is connected to the network."
+		e.headline, e.explain = reach, fmt.temp(i18n.tr("Wren couldn't find the server address for {}."), host)
+		e.advice = i18n.tr("Check the address and your network connection.")
 	case .Refused:
 		e.headline, e.explain = reach, fmt.temp("{} refused to connect.", host)
-		e.advice = "The server may be down, or nothing listens on this port. Try again later."
+		e.advice = i18n.tr("Try again later. If the address includes a port, check it.")
 	case .Timeout:
 		e.headline, e.explain = reach, fmt.temp("{} took too long to respond.", host)
 		e.advice = "Check the network connection, then try again (F5)."
@@ -85,11 +86,10 @@ classify_load_error :: proc(address: string, kind: fetch.Error_Kind, net_code: u
 		e.headline, e.explain = "Your connection is not private", fmt.temp("The secure connection to {} could not be established: Windows did not accept its certificate or its encryption.", host)
 		e.advice = "Someone may be trying to intercept the connection, or the site is misconfigured. Nothing was sent to it."
 	case .Blocked:
-		e.headline, e.explain = "This page has been blocked", fmt.temp("{} blocked this request to protect you.", APP_NAME)
-		e.advice = "The reason is below."
+		e.headline = fmt.temp(i18n.tr("{} blocked this request"), APP_NAME)
 	case .Redirects:
 		e.headline, e.explain = "This page isn't working", fmt.temp("{} redirected you too many times, or to an address that cannot be opened.", host)
-		e.advice = "Clearing the cookies of this site (page information, in the address bar) sometimes helps."
+		e.advice = i18n.tr("Try clearing this site's cookies from Page information in the address bar.")
 	case .File_Missing:
 		name := default_tab_title(address)
 		e.headline, e.explain = "Your file couldn't be accessed", fmt.temp("{} could not be read.", name)
@@ -104,8 +104,8 @@ classify_load_error :: proc(address: string, kind: fetch.Error_Kind, net_code: u
 		e.headline, e.explain = "This page can't be shown", "The server sent something the browser cannot display here."
 		e.advice = ""
 	case .Generic:
-		e.headline, e.explain = "This page could not be loaded", fmt.temp("Something went wrong while loading {}.", host)
-		e.advice = "Try again (F5)."
+		e.headline = i18n.tr("Couldn't load page")
+		e.advice   = "Try again (F5)."
 	}
 	return e
 }
@@ -134,7 +134,8 @@ p { font-size: 15px; line-height: 1.55; margin: 0 0 12px; }
 error_page_html :: proc(e: Error_Text, address, title: string) -> string {
 	sb  := strings.builder_make(0, context.temp_allocator)
 	_, _ = fmt.write(&sb, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title><style>{}</style></head>", escape_html(title), ERROR_PAGE_CSS)
-	_, _ = fmt.write(&sb, "<body class=\"{}\"><main><div class=\"icon\">{}</div><h1>{}</h1><p>{}</p>", e.kind == .Tls ?"tls": "", e.kind == .Tls ?"!": e.kind == .File_Missing ?"?": ":(", escape_html(e.headline), escape_html(e.explain))
+	_, _ = fmt.write(&sb, "<body class=\"{}\"><main><div class=\"icon\">{}</div><h1>{}</h1>", e.kind == .Tls ?"tls": "", e.kind == .Tls ?"!": e.kind == .File_Missing ?"?": ":(", escape_html(e.headline))
+	if e.explain != "" { _, _ = fmt.write(&sb, "<p>{}</p>", escape_html(e.explain)) }
 	if e.advice != "" { _, _ = fmt.write(&sb, "<p class=\"advice\">{}</p>", escape_html(e.advice)) }
 	_, _ = fmt.write(&sb, "<p class=\"where\">{}</p>", escape_html(address))
 	if e.detail != "" { _, _ = fmt.write(&sb, "<p class=\"detail\">{}</p>", escape_html(e.detail)) }

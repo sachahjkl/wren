@@ -124,7 +124,7 @@ engines_row :: proc(app: ^App, v: ^Config_View, index: int) {
 		}
 		if ui.tags("weak") {
 			ui.next({width = ui.fill(), text_pad = 0})
-			ui.paragraph(i18n.tr("Words typed in the address bar that are not an address go to the default engine; a keyword first (\"@g cats\") picks another, and so does Ctrl+Up / Down in the suggestions. The context menu searches selected text with the default.###engines_help"))
+			ui.paragraph(fmt.temp("{}###engines_help", i18n.tr("Address bar searches and the context menu use the default engine. To switch, start with a keyword like @g or use Ctrl+Up / Down in the suggestions.")))
 		}
 		ui.space(ui.LINE_GAP)
 		if ui.tab_stops(index == v.list.sel) {
@@ -181,7 +181,7 @@ engines_row :: proc(app: ^App, v: ^Config_View, index: int) {
 			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.2))})
 			if ui.row(.Center, {}, "###eng_actions") {
 				// (the words keep their ###: the translations' keys)
-				if ui.button("eng_add", i18n.tr("Add a search engine"), lucide.PLUS, { intent = .Primary }).clicked { engines_edit_start(app, ed, -1) }
+				if ui.button("eng_add", i18n.tr("Add search engine"), lucide.PLUS, { intent = .Primary }).clicked { engines_edit_start(app, ed, -1) }
 				ui.space(ui.CONTROL_GAP)
 				missing := engines_missing_builtins(&app.sengines)
 				label   := missing > 0 ?fmt.temp(i18n.tr("Restore the built-in engines ({})###eng_restore"), missing): i18n.tr("Restore the built-in engines###eng_restore")

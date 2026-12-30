@@ -281,7 +281,7 @@ sites_text :: proc() -> Sites_Text {
 	// Resolve Wren's literals at submission. Catalogue strings live for the process.
 	return {
 		title = i18n.tr("Site data"),
-		intro = i18n.tr("What the browser keeps for each site: local and session storage, IndexedDB, cookies and cached responses. A site is a host, with every port, scheme and partition of it."),
+		intro = i18n.tr("Each site includes all ports, schemes and storage partitions for its host."),
 		sites = i18n.tr("sites"), local = i18n.tr("local storage"), session = i18n.tr("session storage"), idb = i18n.tr("IndexedDB"),
 		cookies = i18n.tr("cookies"), cache = i18n.tr("HTTP cache"),
 		filter_by_site = i18n.tr("Filter by site"), filter = i18n.tr("Filter"), clear_everything = i18n.tr("Clear everything"),

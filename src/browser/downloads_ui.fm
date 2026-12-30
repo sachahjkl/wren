@@ -549,7 +549,7 @@ downloads_page :: proc(app: ^App, _: ^Tab) {
 				if res.box != nil { app.dview.search_key = res.box.key }
 				if app.dview.focus_search && res.box != nil { app.dview.focus_search = false; ui.set_focus(res.box.key); ui.line_edit_select_all(&app.dview.search) }
 				ui.space(ui.CONTROL_GAP)
-				if ui.button("###dl_clear", "Clear the list", lucide.TRASH_2, { intent = .Danger, tip = "Takes the finished downloads off the list; the files stay where they are", width = ui.px(em * 8.5) }).clicked {
+				if ui.button("###dl_clear", i18n.tr("Clear finished"), lucide.TRASH_2, { intent = .Danger, tip = i18n.tr("Remove finished downloads from the list. The files stay on disk."), width = ui.px(em * 8.5) }).clicked {
 					ui.frame_effect(window_own(app), app, proc(data: rawptr) {
 							app := (^App)(data)
 							download_clear_finished(app)
@@ -557,7 +557,7 @@ downloads_page :: proc(app: ^App, _: ^Tab) {
 						})
 				}
 				ui.space(ui.CONTROL_GAP)
-				if ui.button("###dl_folder", "Open the folder", lucide.FOLDER_OPEN, { intent = .Info, width = ui.px(em * 9.5) }).clicked { platform_open_dir(download_dir(app)) }
+				if ui.button("###dl_folder", i18n.tr("Open folder"), lucide.FOLDER_OPEN, { intent = .Info, width = ui.px(em * 9.5) }).clicked { platform_open_dir(download_dir(app)) }
 				ui.spacer(ui.fill())
 				active, _, _, speed := downloads_progress(app)
 				if ui.tags("weak") {
@@ -587,7 +587,7 @@ downloads_page :: proc(app: ^App, _: ^Tab) {
 				}
 				if app.dls.cfg.dir != "" {
 					ui.space(ui.CONTROL_GAP)
-					if ui.button("###dl_default", "Default", lucide.ROTATE_CCW, { tip = "Back to the Downloads folder of Windows", width = ui.px(em * 7.5) }).clicked { download_folder_default(app) }
+					if ui.button("###dl_default", i18n.tr("Use default"), lucide.ROTATE_CCW, { tip = i18n.tr("Use the system Downloads folder"), width = ui.px(em * 7.5) }).clicked { download_folder_default(app) }
 				}
 				ui.space(ui.PAGE_MARGIN)
 			}

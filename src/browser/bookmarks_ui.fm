@@ -418,7 +418,8 @@ bookmarks_list :: proc(app: ^App, t: ^Tab, menu_key: string) {
 			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 4))})
 			if ui.tags("weak") {
 				if ui.style({ text_align = .Center }) {
-					ui.label(query != "" ?i18n.tr("No bookmark matches.###bm_none"): i18n.tr("No bookmark yet. The star of the address bar (Ctrl+D) keeps a page here; Import reads those of another browser.###bm_none"))
+					text := query != "" ?i18n.tr("No matching bookmarks."): i18n.tr("No bookmarks yet. Use the star in the address bar to add one.")
+					ui.label(fmt.temp("{}###bm_none", text))
 				}
 			}
 		}
