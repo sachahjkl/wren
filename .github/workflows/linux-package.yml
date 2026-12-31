@@ -65,12 +65,26 @@ jobs:
           archive=${archives[0]}
           [[ $archive =~ ^build/dist/wren-([0-9]+\.[0-9]+\.[0-9]+)-linux-x64\.tar\.gz$ ]]
           version=${BASH_REMATCH[1]}
+          actual_checksum=$(cd build/dist && sha256sum -- "${archive##*/}")
+          expected_checksum=$(cat build/dist/SHA256SUMS-linux.txt)
+          test "$actual_checksum" = "$expected_checksum"
           tar -xzf "$archive" -C "$work/unpacked"
           packages=("$work"/unpacked/wren-*-linux-x64)
           test "${#packages[@]}" -eq 1
           package=${packages[0]}
           test "$package" = "$work/unpacked/wren-$version-linux-x64"
+          test -s "$package/LICENSE"
+          cmp -- LICENSE "$package/LICENSE"
+          readme="$package/README.txt"
+          test -s "$readme"
+          IFS= read -r readme_identity < "$readme"
+          if [[ $readme_identity != "Wren $version for Linux x86-64" ]] ||
+             grep -Eiq '\b(preview|experimental|stable|nightly)\b' "$readme"; then
+            echo "Unexpected release wording or version in $readme" >&2
+            exit 1
+          fi
           for executable in "$package/wren" "$package/wren-vault"; do
+            test -x "$executable"
             readelf --program-headers --wide "$executable" \
               | grep -F '[Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]'
             dynamic=$(readelf --dynamic --wide "$executable")

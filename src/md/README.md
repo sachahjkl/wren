@@ -332,7 +332,10 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   their collections. Wren's own packages use the `wb:` collection.
 - **Publish both platforms together.** The Windows updater follows GitHub's latest release. Keep the previous release
   current until both packages pass their checks. Linux archive names omit build labels, so check the extracted
-  browser's version and build type. Verify the archive again after transfer and publish all six files together.
+  browser's version and build type. Require both executables, the original Wren licence, the versioned README,
+  the Vault notices and the checksum before Linux packaging succeeds. Check the README and Wren licence in the
+  extracted archive. Use the README to identify the build and explain how to start it. Verify the archive again
+  after transfer and publish all six files together.
   The manual Windows check uses the release name. A preview label skips the changelog and Vault pin checks.
 - **Keep both downloads available.** The site can be ready before its release tag exists. Keep the current site
   until Trame verifies the Linux archive checksum and the signed Windows update. After publication, rebuild

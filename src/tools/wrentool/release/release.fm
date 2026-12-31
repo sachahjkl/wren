@@ -44,11 +44,13 @@ does (images, media, form submission, slow stylesheets, CSP, script loading, web
 points about:demos to another folder.
 `
 EXTRAS_DEMO_BAT :: "@echo off\r\n:: Serves the demo pages (demos\\) on http://127.0.0.1:8765 and opens about:demos in Wren. Close the server window to stop it.\r\ncd /D \"%~dp0\"\r\nstart \"Wren demo server\" /min testserver.exe\r\nstart \"\" wren.exe about:demos\r\n"
-LINUX_README :: `Wren {} for Linux x86-64, an early preview. Start it with ./wren
+LINUX_README :: `Wren {} for Linux x86-64
+
+From the extracted folder, run ./wren.
 
 It needs, from your distribution:
-  to start      glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40), libopus, libasound, libfontconfig
-                  Debian, Ubuntu: apt install libopus0 libasound2 libfontconfig1
+  to start      glibc 2.39 or later, libopus, libasound, libfontconfig
+                  Ubuntu 24.04: sudo apt install libopus0 libasound2t64 libfontconfig1
                   Fedora: dnf install opus alsa-lib fontconfig
                   Arch: pacman -S opus alsa-lib fontconfig
   for a window  libwayland-client and libxkbcommon, or libxcb and libxkbcommon-x11; for the theme's cursors, libwayland-cursor or libxcb-cursor (optional)
@@ -60,7 +62,7 @@ wren-vault beside it is the helper of the Vault (Bitwarden® accounts): a separa
 its licence (wren-vault-LICENSE.txt) and the address of its source (wren-vault-SOURCE.txt). It needs libdbus.
 
 NixOS: start it once with steam-run (or nix-ld with the libraries above) and choose Install in Setup. The installed
-copy gets its libraries from Nix and then starts by itself. Or install the Nix package: nix profile add git+https://github.com/sachahjkl/wren
+copy gets its libraries from Nix and then starts by itself. Or install the Nix package: nix profile add github:sachahjkl/wren
 
 https://github.com/sachahjkl/wren
 `
@@ -99,14 +101,15 @@ package_linux :: proc(version: string) -> int {
 	if !os.exists("build/wren") { return fail("build/wren is missing: run ./build.sh release first") }
 	name  := fmt.temp("wren-{}-linux-x64", version)
 	stage := fmt.temp("{}/{}", DIST, name)
-	base.remove_tree(stage)
-	_ = os.make_directory_all(stage)
+	if !base.remove_tree(stage) { return fail("Cannot clear Linux package staging directory:", stage) }
+	if os.make_directory_all(stage) != .None { return fail("Cannot create Linux package staging directory:", stage) }
 	defer base.remove_tree(stage)
-	if os.copy_file("build/wren", fmt.temp("{}/wren", stage)) != .None { return fail("build/wren cannot be copied") }
-	_ = tooling.run({command = {"chmod", "+x", fmt.temp("{}/wren", stage)}})
-	_ = tooling.run({command = {"strip", "--strip-debug", fmt.temp("{}/wren", stage)}})
-	_ = os.copy_file("LICENSE", fmt.temp("{}/LICENSE", stage))
-	_ = os.write_entire_file(fmt.temp("{}/README.txt", stage), transmute([]u8)(fmt.temp(LINUX_README, version)))
+	browser := fmt.temp("{}/wren", stage)
+	if os.copy_file("build/wren", browser) != .None { return fail("build/wren cannot be copied") }
+	if tooling.run({ command = { "strip", "--strip-debug", browser } }) != 0 { return fail("Cannot strip debug symbols from", browser) }
+	if os.copy_file("LICENSE", fmt.temp("{}/LICENSE", stage)) != .None { return fail("LICENSE cannot be copied") }
+	readme := fmt.temp("{}/README.txt", stage)
+	if os.write_entire_file(readme, transmute([]u8)(fmt.temp(LINUX_README, version))) != .None { return fail("Cannot write", readme) }
 	// the Vault's helper beside the browser: a separate GPL program, with its licence and its source note (src/md/features/vault-helper-delivery.md)
 	helper, problem := vaulttool.fetch_pinned(update.PLATFORM_LINUX_X64)
 	if problem != "" { return fail("the Vault's helper:", problem) }
@@ -115,12 +118,17 @@ package_linux :: proc(version: string) -> int {
 		if os.copy_file(b.from, fmt.temp("{}/{}", stage, b.name)) != .None { return fail(b.from, "cannot be copied") }
 	}
 
-	_         = tooling.run({command = {"chmod", "+x", fmt.temp("{}/wren-vault", stage)}})
+	if tooling.run({ command = { "chmod", "a+x", browser, fmt.temp("{}/wren-vault", stage) } }) != 0 {
+		return fail("Cannot set executable permissions on the packaged wren and wren-vault")
+	}
 	tar_name := fmt.temp("{}.tar.gz", name)
-	if tooling.run({ command = { "tar", "-C", DIST, "-czf", fmt.temp("{}/{}", DIST, tar_name), name } }) != 0 { return fail("tar failed") }
-	sha, _ := toolbox.sha256_file(fmt.temp("{}/{}", DIST, tar_name))
-	_       = os.write_entire_file(fmt.temp("{}/SHA256SUMS-linux.txt", DIST), transmute([]u8)(fmt.temp("{}  {}\n", sha, tar_name)))
-	_       = os.write_standard_output(fmt.to_string("{}/{}\n", DIST, tar_name))
+	archive  := fmt.temp("{}/{}", DIST, tar_name)
+	if tooling.run({ command = { "tar", "-C", DIST, "-czf", archive, name } }) != 0 { return fail("tar failed") }
+	sha, ok := toolbox.sha256_file(archive)
+	if !ok || sha == "" { return fail("Cannot compute the SHA-256 checksum of", archive) }
+	checksums := fmt.temp("{}/SHA256SUMS-linux.txt", DIST)
+	if os.write_entire_file(checksums, transmute([]u8)(fmt.temp("{}  {}\n", sha, tar_name))) != .None { return fail("Cannot write", checksums) }
+	_ = os.write_standard_output(fmt.to_string("{}\n", archive))
 	return 0
 }
 
