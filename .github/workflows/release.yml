@@ -1,6 +1,6 @@
 name: Release
 
-# A signed version tag publishes both packages after the tagged commit passes CI.
+# A signed version tag publishes all three packages after the tagged commit passes CI.
 # The tag must match APP_VERSION of src/browser/about.fm, and CHANGELOG.md must have its section, assembled from changelog.d
 # (wrentool changelog -Assemble -Version X.Y.Z, which writes APP_VERSION too; CONTRIBUTING.md).
 on:
@@ -32,6 +32,8 @@ jobs:
       tag: ${{ steps.source.outputs.tag }}
       object: ${{ steps.source.outputs.object }}
       revision: ${{ steps.source.outputs.revision }}
+      macos-artifact-id: ${{ steps.macos-upload.outputs.artifact-id }}
+      macos-digest: ${{ steps.source.outputs.macos-digest }}
     steps:
       - uses: sachahjkl/trame/.github/actions/require-branch-ci@0b4312c064701a8ea7960d41c2d8f6e58551e73e
       - name: Resolve the signed tag for both builds
@@ -44,9 +46,23 @@ jobs:
         run: |
           [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           object=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')
-          signed=$(gh api "repos/$GH_REPO/git/tags/$object" --jq '[.tag,.verification.verified,.object.type,.object.sha] | @tsv')
+          tag_json=$(gh api "repos/$GH_REPO/git/tags/$object")
+          signed=$(jq -er '[.tag,.verification.verified,.object.type,.object.sha] | @tsv' <<< "$tag_json")
           revision=$(gh api "repos/$GH_REPO/commits?sha=master&path=CHANGELOG.md&per_page=1" --jq '.[0].sha')
           test "$signed" = "$TAG"$'\ttrue\tcommit\t'"$revision"
+          macos_digest=$(jq -er '
+            .message
+            | if test("[\r\u000b\u000c\u0085\u2028\u2029]") then error("Tag message requires LF line endings") else . end
+            | split("\n-----BEGIN SSH SIGNATURE-----\n")
+            | if length != 2 then error("Expected one SSH signature block") else .[0] end
+            | (split("\n") | map(select(test("^[[:blank:]]*macOS-SHA256\\b"; "i")))) as $fields
+            | if ($fields | length) != 1 or $fields[0] != (split("\n\n")[1]) then
+                error("Expected one macOS-SHA256 field in the second tag message paragraph")
+              else
+                $fields[0] | (capture("\\AmacOS-SHA256: (?<digest>[0-9a-f]{64})\\z").digest
+                  // error("Invalid macOS-SHA256 field"))
+              end
+          ' <<< "$tag_json")
           if [[ $GITHUB_EVENT_NAME == push ]]; then
             test "$revision" = "$GITHUB_SHA"
           else
@@ -55,7 +71,44 @@ jobs:
               --limit 1 --json conclusion --jq '.[0].conclusion')
             test "$result" = success
           fi
-          printf 'tag=%s\nobject=%s\nrevision=%s\n' "$TAG" "$object" "$revision" >> "$GITHUB_OUTPUT"
+          [[ $macos_digest =~ ^[0-9a-f]{64}$ ]]
+          printf 'tag=%s\nobject=%s\nrevision=%s\nversion=%s\nmacos-digest=%s\n' \
+            "$TAG" "$object" "$revision" "${TAG#v}" "$macos_digest" >> "$GITHUB_OUTPUT"
+
+      - uses: sachahjkl/trame/.github/actions/prepare-macos-download@0689473af03313c6cb8d90dfef3d6f3df7399746
+        id: macos
+        with:
+          name: Wren
+          version: ${{ steps.source.outputs.version }}
+          commit: ${{ steps.source.outputs.revision }}
+
+      - name: Check the selected disk image against the signed digest
+        shell: bash
+        env:
+          DIRECTORY: ${{ steps.macos.outputs.directory }}
+          VERSION: ${{ steps.source.outputs.version }}
+          SIGNED_DIGEST: ${{ steps.source.outputs.macos-digest }}
+        run: |
+          checksum=$(sha256sum < "$DIRECTORY/wren-$VERSION-macos-arm64.dmg")
+          if [[ ${checksum%% *} != "$SIGNED_DIGEST" ]]; then
+            echo 'The selected disk image does not match the SHA-256 digest in the signed tag.' >&2
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        id: macos-upload
+        with:
+          name: wren-macos-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.macos.outputs.directory }}
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Require an ID for the uploaded disk image
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ steps.macos-upload.outputs.artifact-id }}
+        run: '[[ $ARTIFACT_ID =~ ^[1-9][0-9]*$ ]]'
 
   linux:
     needs: source
@@ -129,6 +182,30 @@ jobs:
           if (![Linq.Enumerable]::SequenceEqual($record, $expected)) { throw "Invalid checksum record for $archive" }
           "Verified $archive with SHA-256 $digest"
 
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.source.outputs.macos-artifact-id }}
+          path: build/macos
+          merge-multiple: true
+
+      - name: Check the disk image against the tag and checksum
+        working-directory: build/macos
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          VERIFIED_DIGEST: ${{ needs.source.outputs.macos-digest }}
+        run: |
+          $image = "wren-$env:VERSION-macos-arm64.dmg"
+          $files = @(Get-ChildItem -Force)
+          if ($files.Count -ne 2 -or $image -cnotin $files.Name -or "$image.sha256" -cnotin $files.Name) {
+            throw "Expected exactly $image and $image.sha256"
+          }
+          $digest = (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -cne $env:VERIFIED_DIGEST) { throw "Invalid transferred digest for $image" }
+          $record = [IO.File]::ReadAllBytes("$PWD/$image.sha256")
+          $expected = [Text.Encoding]::ASCII.GetBytes("$digest  $image`n")
+          if (![Linq.Enumerable]::SequenceEqual($record, $expected)) { throw "Invalid checksum record for $image" }
+          "Verified $image with SHA-256 $digest"
+
       # Exercise the executable that the Windows updater will install.
       - name: Build (release)
         shell: cmd
@@ -167,10 +244,15 @@ jobs:
           TAG_OBJECT: ${{ needs.source.outputs.object }}
         run: |
           $v = '${{ steps.version.outputs.version }}'
+          # An authenticated list also includes drafts. A failed lookup must stop creation.
+          $existing = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot check for an existing release.' }
+          if ($env:RELEASE_TAG -cin $existing) { throw 'A release or draft already exists for the verified tag.' }
           $object = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:RELEASE_TAG" --jq '.object.sha'
           if ($LASTEXITCODE -or $object -cne $env:TAG_OBJECT) { throw 'The verified release tag changed.' }
           gh release create $env:RELEASE_TAG --verify-tag --title "Wren $v" --notes-file build/dist/NOTES.md `
             "build/dist/wren-$v-windows-x64.exe" build/dist/SHA256SUMS.txt `
             build/dist/update-windows-x64.json build/dist/update-windows-x64.json.sig `
-            "build/linux/wren-$v-linux-x64.tar.gz" build/linux/SHA256SUMS-linux.txt
+            "build/linux/wren-$v-linux-x64.tar.gz" build/linux/SHA256SUMS-linux.txt `
+            "build/macos/wren-$v-macos-arm64.dmg" "build/macos/wren-$v-macos-arm64.dmg.sha256"
           if ($LASTEXITCODE -ne 0) { exit 1 }

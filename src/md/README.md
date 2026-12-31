@@ -353,18 +353,8 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   A new design goes in this folder.
 - **Keep Trame imports independent of the checkout path.** Formula resolves `trame:` and `vendor:` through
   their collections. Wren's own packages use the `wb:` collection.
-- **Publish both platforms together.** The Windows updater follows GitHub's latest release. Keep the previous release
-  current until both packages pass their checks. Linux archive names omit build labels, so check the extracted
-  browser's version and build type. Require both executables, the original Wren licence, the versioned README,
-  the Vault notices and the checksum before Linux packaging succeeds. Check the README and Wren licence in the
-  extracted archive. Use the README to identify the build and explain how to start it. Verify the archive again
-  after transfer and publish all six files together. Compare the digest of the downloaded bytes with the
-  Linux checksum record. Git Bash marks binary input with an asterisk. Linux writes two spaces before the name.
-  A comparison of the two commands' output can reject identical archives.
-  A workflow repair can land after the release tag. Keep the signed tag fixed. A retry from master uses the
-  repaired workflow but checks out the same tagged commit on both systems. Require successful master CI on
-  the workflow revision and the tagged commit. Only the latest change to the changelog can supply the release.
-  The manual Windows check uses the release name. A preview label skips the changelog and Vault pin checks.
+- **Publish all three platforms together.** The Windows updater follows GitHub's latest release. Keep the previous
+  release current until all eight assets are ready. See [release publication](infrastructure/release-publication.md).
 - **Keep all three downloads available.** Both home pages use the same release for the DMG, its checksum and the other downloads.
   Keep the current site until Trame verifies the Mac and Linux checksums and the signed Windows update.
   A Mac user agent does not identify the processor. Show the Apple Silicon requirement inside the download button.
@@ -431,5 +421,6 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - [infrastructure/frame-causes.md](infrastructure/frame-causes.md): typed `Frame_Cause` invalidation, unified errands, automatic `.Layout` follow-up on UI layout/scroll changes, and `window_at_rest`.
 - [infrastructure/media-player-lifetime.md](infrastructure/media-player-lifetime.md): why closing a page never waits for a media player's threads: the player and its track stores by reference count, the callbacks cut under a lock, `players_settle` at the process's end, and what was refused.
 - [infrastructure/native-cache.md](infrastructure/native-cache.md): sharing release libraries across tags.
+- [infrastructure/release-publication.md](infrastructure/release-publication.md): signed source and reviewed image digest, package transfer and public release boundaries.
 - [infrastructure/profile-stores.md](infrastructure/profile-stores.md): the leaf profile stores package (`src/profile`: `Store_Host`, bookmarks, closed tabs, search engines, global history) with zero `browser` or `toolkit:ui` dependency.
 - [infrastructure/remote-child-processes.md](infrastructure/remote-child-processes.md): Darwin child ownership, identity, exit watches and redirection.

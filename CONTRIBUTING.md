@@ -65,7 +65,7 @@ This test opens and activates browser and console windows.
 
 The workflow stages local demos with `wrentool build demos`. It checks cold and warm Finder opens in a private debug bundle.
 The package action then runs `wrentool build release` to replace the executable.
-The ad hoc signed disk image uses the development channel without a debugging server or an embedded licence.
+The ad hoc signed disk image uses the release channel without a debugging server or an embedded licence.
 `finder.png` shows the second test document. `window.png` shows the installed application.
 If the suite passes, download `wren-darwin-arm64`. If a test fails on `master`, check the failed step first.
 The workflow keeps `wren-darwin-arm64-failed-checks` for one day if the installed app passes all installation checks.
@@ -168,12 +168,18 @@ and the reference tests of the folders that have them, counted apart ([docs/conf
    The highlights precede the changelog section and the first-parent history since the previous version tag.
 5. Push the commit to `master`. Wait for [CI](.github/workflows/ci.yml) to pass on that commit.
    Verify the packages with the [Windows](.github/workflows/windows-package.yml) and [Linux](.github/workflows/linux-package.yml) workflows.
-   Check the [Apple Silicon workflow](.github/workflows/darwin.yml) on the same commit.
    On Windows, check both SVG shutdown results and the diagram in the package artifacts.
-   From that same commit, create and push the signed tag:
+6. Wait for the latest [Apple Silicon workflow](.github/workflows/darwin.yml) master push run for that commit to succeed.
+   Review `finder.png`, `window.png` and `document.png` in its `wren-window` artifact. Check font rendering in the installed windows.
+   Download `wren-darwin-arm64` from the same run and check the artifact digest. The archive must contain only `Wren.dmg`.
+   Check the image and the installed app's version, architecture, licence files and signatures.
+   If any check fails, stop before tagging.
+7. Run `shasum -a 256 Wren.dmg` on the local image that passed review.
+   Replace `...` with the 64 lowercase hexadecimal characters from that command.
+   Create and push the signed tag from the reviewed commit:
 
    ```bat
-   git tag -s vX.Y.Z -m "Wren X.Y.Z"
+   git tag -s vX.Y.Z -m "Wren X.Y.Z" -m "macOS-SHA256: ..."
    git push origin vX.Y.Z
    ```
 
@@ -182,29 +188,34 @@ It checks the tag against `APP_VERSION` and verifies the assembled changelog.
 
 - **Linux x64:** The [Linux workflow](.github/workflows/linux-package.yml) unpacks the archive on Ubuntu 24.04.
   It checks the release version, both executables and the Vault notices. It runs `wrentool smoke` on the extracted browser.
+- **Apple Silicon:** Trame verifies the image from the latest Darwin master push run for the tagged commit.
+  The workflow compares the image bytes with the digest in the signed tag before it transfers the image and checksum.
 - **Windows x64:** The workflow checks the Linux archive against the tag and checksum.
+  It checks the disk image name, digest and checksum record after transfer. It uses the digest from the signed tag.
   It builds the Windows executable and runs `remote_channel` and `remote_state` against it.
   It signs the Windows update manifest and verifies it with Wren's public key.
   It keeps the [crash report map](docs/crash-reports.md) in the `wren-X.Y.Z-symbols` artifact for 90 days.
 
-After both packages pass, the workflow creates one public release with six files:
+After all three packages pass, the workflow creates one public release with eight files:
 
 - `wren-X.Y.Z-linux-x64.tar.gz` and `SHA256SUMS-linux.txt`
 - `wren-X.Y.Z-windows-x64.exe` and `SHA256SUMS.txt`
 - `update-windows-x64.json` and `update-windows-x64.json.sig`
+- `wren-X.Y.Z-macos-arm64.dmg` and `wren-X.Y.Z-macos-arm64.dmg.sha256`
 
-After publication, verify all six files. Get the `wren-darwin-arm64` artifact from the successful Apple Silicon
-push on the tagged commit. Check the artifact digest. It must contain only `Wren.dmg`.
-Check the app version, architecture, licence files and signatures. Review both installed-window captures.
-Rename the image to `wren-X.Y.Z-macos-arm64.dmg`. Run `shasum -a 256 wren-X.Y.Z-macos-arm64.dmg`
-and save its output as `wren-X.Y.Z-macos-arm64.dmg.sha256`. Attach both files to the same release.
-Check both public files before running Pages from `master`. Pages keeps the previous site until all three downloads pass.
+After publication, compare the object from `git rev-parse refs/tags/vX.Y.Z` with the object from
+`git ls-remote --tags --refs origin refs/tags/vX.Y.Z`. This repository has no active tag protection rules.
+If the objects differ, stop before running Pages.
+Before running Pages from `master`, verify all eight published files through their public URLs without authentication.
+Pages keeps the previous site until its anonymous download checks pass.
 
 If publication fails after tagging, leave the signed tag in place.
 If the workflow needs a fix, push the fix to `master`. Wait for CI to pass.
 To retry an unpublished release, run `gh workflow run release.yml --ref master -f tag=vX.Y.Z`.
 The tag must point to the last commit that changed `CHANGELOG.md` on `master`.
-Both jobs build the tagged commit. The retry cannot replace a published release.
+The retry uses the tagged commit for all packages. If the Darwin run changed, repeat the image and capture checks before retrying.
+If the image digest changed, prepare a new version and sign a new tag after review. Keep the old tag in place.
+The workflow stops if a draft or release already exists for the tag.
 
 To try the package locally: `build.bat release` then `build\wrentool package -AllowUnreleased` (output in
 `build\dist`; without it, a release package needs the CHANGELOG assembled for its version); a development build (plain
