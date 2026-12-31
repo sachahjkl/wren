@@ -31,9 +31,8 @@ Media Foundation, WASAPI, UI Automation and BCrypt.
 
 ![Wren rendering the CSS effects demo: filters, backdrop-filter, mix-blend-mode](docs/screenshots/css-effects.png)
 
-> **Status: beta.** Wren is a research project, not a daily browser. It runs the JavaScript of real sites, but
-> through an interpreter, with part of the web platform still missing, and its releases are Windows-only. See
-> [Status and limits](#status-and-limits).
+> **Status: beta.** Wren is a research browser. Public releases target Windows x64 and Linux x64.
+> Apple Silicon has a development build for macOS 13 or later. See [Status and limits](#status-and-limits).
 
 ## Contents
 
@@ -65,28 +64,29 @@ Media Foundation, WASAPI, UI Automation and BCrypt.
 | ![webassembly.org in Wren](docs/screenshots/webassembly-org.png) | ![sacha.house in Wren](docs/screenshots/sacha-house.png) |
 | **webassembly.org**, in its dark color scheme | **sacha.house**: a Tailwind stylesheet, `background-clip: text`, a fieldset legend, COLRv1 emoji from a web font |
 | ![Frame statistics panel](docs/screenshots/frame-statistics.png) | ![about:config](docs/screenshots/about-config.png) |
-| **Frame statistics** (Ctrl+Shift+B): phases per frame, display pacing, compositor, Wasm and memory counters | **about:config**: every setting of the browser, documented, searchable and editable |
+| **Frame statistics** (Ctrl+Shift+F): phases per frame, display pacing, compositor, Wasm and memory counters | **about:config**: every setting of the browser, documented, searchable and editable |
 | ![Tabs in the title bar](docs/screenshots/tabs.png) | ![Text: fallback, emoji, OpenType, scripts](docs/screenshots/text.png) |
-| **Tabs in the title bar** with favicons and loading indicators, next to the window buttons (Snap Layouts kept) | **Text** on DirectWrite: per-character fallback, color emoji, ligatures and OpenType features, bidi |
+| **Tabs in the title bar** with favicons and loading indicators next to the window buttons | **Text**: font fallback, colour emoji, ligatures, OpenType features and bidirectional text |
 | ![Find in page](docs/screenshots/find.png) | ![Selection and its context menu](docs/screenshots/context-menu.png) |
 | **Find in page** (Ctrl+F) with a match count | **Text selection** and context menus |
 | ![The Daylight palette](docs/screenshots/daylight.png) | ![The developer tools](docs/screenshots/devtools.png) |
 | The **Daylight** palette of the interface (`appearance.theme`) | **Developer tools** (F12): document tree and styles, console, requests, storage |
 | ![The command palette](docs/screenshots/command-palette.png) | ![about:wren](docs/screenshots/about-wren.png) |
-| The **command palette** (Ctrl+Shift+P) | **about:wren**: version, licence, signed updates |
+| The **command palette** (Ctrl+Shift+P) | **about:wren**: version, licence and build details |
 | ![The content blocker panel](docs/screenshots/content-blocker.png) | |
 | The **content blocker**'s panel: switches and per-site matrix | |
 
 The demo pages are in [`examples/site`](examples/site); `about:demos` lists them all (see [Try it](#try-it)).
-Screenshots show the whole window and are all taken in one pass by `wrentool shots` (README and site), each the browser's
-own render of its window. These are of Wren 0.6.25.
+`wrentool shots` captures the whole Wren window for this README and the site in one run.
 
 ## Features
 
 Everything below exists in the code today and is covered by the tests of [`src/tools/test_all`](src/tools/test_all).
 
 **WebAssembly, the only execution engine**
-- **A content blocker, built in** ([docs/blocker.md](docs/blocker.md)): advertising, tracking and malware are stopped before the request leaves the machine, in a few microseconds each (a filter engine in Formula for the Adblock Plus / uBlock Origin / AdGuard syntax, compiled to a compact index that loads in milliseconds), the elements ads leave behind are hidden before the first paint, scriptlets defuse anti-blocker scripts, and the interface is native: a shield at the end of the address bar with its panel and bout:blocker. Lists are downloaded, never shipped; nothing is reported anywhere.
+- **Content blocking** ([guide](docs/blocker.md)): Wren blocks requests for ads, trackers and malware before it sends them.
+  It hides page elements that match filter rules. Use the shield in the address bar or open `about:blocker` to manage the lists.
+  Wren downloads the lists separately.
 - [Wasmtime](https://wasmtime.dev) 49 (official C API, statically linked; Cranelift, or Winch via
   `wasm.wasmtime.compiler`). Any number of modules per document, fetched concurrently, run in document order, each in
   its own instance sharing the DOM; memory64 modules supported.
@@ -211,17 +211,16 @@ Download `wren-<version>-windows-x64.exe` from the [latest release](https://gith
 the program is that one file (its licenses are in it, `about:licenses`; `wren.exe --setup` installs it). It needs Windows 10 or 11 (x64)
 with a Direct3D 11 GPU; nothing else to install.
 
-On Linux, download `wren-<version>-linux-x64.tar.gz`, unpack it and run `./wren`; its `README.txt` lists what it needs from the
-distribution (glibc 2.39 or later, libopus, libasound, libfontconfig; for a window, libwayland-client and libxkbcommon or libxcb, and a
-Vulkan or OpenGL driver).
+On Linux x64, download `wren-<version>-linux-x64.tar.gz` and unpack it. Run `./wren` from the extracted directory.
+The archive includes the Vault helper `wren-vault`. On Windows, Wren downloads the helper when you first use the Vault.
+The Linux archive's `README.txt` lists the required libraries, including glibc 2.39 or later, and the Wayland and X11 requirements.
 
-With Nix: `nix run git+https://github.com/sachahjkl/wren` builds Wren from the sources and runs it, and `nix profile add git+https://github.com/sachahjkl/wren`
-installs it with its menu entry (the address is `git+https://`, not `github:`: the build needs the submodules, and GitHub's
-archives, which `github:` fetches, never hold them). `nix develop` gives what `build.sh` needs, and `nix flake check` builds the package and runs the
-pre-commit hooks. On NixOS, the downloaded release starts with
-`steam-run`, and its Setup makes the installed copy start without it ([docs/desktop-integration.md](docs/desktop-integration.md#nixos)).
+With Nix, run `nix run github:sachahjkl/wren`. To install Wren with its menu entry, run `nix profile add github:sachahjkl/wren`.
+The flake fetches the pinned revisions of Trame and Lexbor. In a checkout, use `nix develop` for the build tools.
+Run `nix flake check` to build the package and run the pre-commit hooks.
+On NixOS, you can also start the downloaded archive with `steam-run` and install Wren through [Setup](docs/desktop-integration.md#nixos).
 
-The download is the program and nothing else. The demo and test pages (`examples\site`), the examples and the small test server
+The demo and test pages (`examples\site`), the examples and the small test server
 (`tools\testserver`, Go) belong to the repository: clone it to get them (`wrentool package -Extras` also packs them as a zip to
 extract beside `wren.exe`).
 
@@ -244,7 +243,7 @@ Useful command-line options: `--profile DIR` (another profile directory; the def
 `--policy FILE` (without it, `policies.txt` beside `wren.exe` is read, never one in the working directory).
 
 Keys: Ctrl+T / Ctrl+W tabs, Ctrl+L address bar, Ctrl+F find, Ctrl+Plus / Minus / 0 zoom, Ctrl+U view source,
-Ctrl+B status bar, Ctrl+Shift+B frame statistics, F11 full screen. The tabs sit in the title bar
+Ctrl+B status bar, Ctrl+Shift+B bookmarks bar, Ctrl+Shift+F frame statistics, F11 full screen. The tabs sit in the title bar
 (`window.system_title = true` brings back the Windows one).
 
 ### Edit the status bar
@@ -258,7 +257,9 @@ To reorder the full list, select the row and press Right. Edit the comma-separat
 
 For an Apple Silicon development build, follow [Build on Apple Silicon](CONTRIBUTING.md#build-on-apple-silicon).
 The macOS build targets macOS 13 or later. It uses AppKit menus, Finder document opening and a separate Metal process for WebGL.
-It decodes AV1 and VP9 video. H.264 and HEVC are unavailable on macOS.
+For HTML video, Wren uses VideoToolbox for H.264 and HEVC and built-in decoders for AV1 and VP9.
+Wren does not include OpenH264. To download it directly from Cisco, select **Settings > Media > Download OpenH264**.
+See [H.264 playback on Apple Silicon](docs/portability.md#h264-playback).
 
 ### Windows and Linux
 
@@ -496,8 +497,7 @@ replace one. Known limits:
   ([`docs/js/coverage.md`](docs/js/coverage.md)). Among what pages notice: no WebGPU or WebRTC, no
   video or audio encoder in WebCodecs; Canvas 2D is software-drawn; `Intl` follows English conventions whatever the
   locale. Applications that rely on these show little or nothing.
-- **Linux is newer than Windows**: releases for Linux x86-64 need glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40); what is checked and what is not is in
-  [`docs/portability.md`](docs/portability.md).
+- **Linux x64** requires glibc 2.39 or later. See [portability notes](docs/portability.md).
 - No HTTP authentication; CSP violations are reported to the console only.
 - No IME composition; no `captureStream`, Encrypted Media Extensions (DRM), Ogg, MP3 or WAV files in
   `<audio>`.
@@ -506,19 +506,11 @@ replace one. Known limits:
 
 ## Releases
 
-Binaries are built by [GitHub Actions](.github/workflows/release.yml) from a version tag and attached to the
-[releases](https://github.com/sachahjkl/wren/releases) with their SHA-256 sums; [CHANGELOG.md](CHANGELOG.md) sums up
-each version. To make one (see [CONTRIBUTING.md](CONTRIBUTING.md)):
-
-```bat
-build\wrentool changelog -Assemble -Version X.Y.Z
-git commit -am "Wren X.Y.Z" && git push
-git tag -a vX.Y.Z -m "Wren X.Y.Z"
-git push origin vX.Y.Z
-```
-
-(`wrentool changelog -Assemble` turns the fragments of [changelog.d/](changelog.d/README.md) into the version's section and
-writes `APP_VERSION`.)
+After both packages pass their checks, the [release workflow](.github/workflows/release.yml) publishes the Windows executable
+and Linux archive in one [release](https://github.com/sachahjkl/wren/releases).
+Use `SHA256SUMS.txt` for Windows and `SHA256SUMS-linux.txt` for Linux.
+Wren verifies the signature of the [Windows update manifest](docs/updates.md) before it installs an update.
+See the [changelog](CHANGELOG.md) and [release instructions](CONTRIBUTING.md#making-a-release).
 
 ## License and credits
 

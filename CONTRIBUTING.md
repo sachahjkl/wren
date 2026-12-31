@@ -2,7 +2,9 @@
 
 ## Build on Apple Silicon
 
-The deployment target is macOS 13. The [Apple Silicon workflow](.github/workflows/darwin.yml) uses macOS 26.
+The development build targets macOS 13 or later. The [Apple Silicon workflow](.github/workflows/darwin.yml) uses macOS 26.
+The disk image is a development artifact. It does not include OpenH264.
+Wren [downloads OpenH264 from Cisco](docs/portability.md#h264-playback) only on request.
 Use Xcode and the Formula compiler from the pinned Trame revision. Initialise the Git submodules.
 Run these commands from the checkout:
 

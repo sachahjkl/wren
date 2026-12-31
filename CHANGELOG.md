@@ -10,6 +10,147 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-31
+
+### Added
+- **Capture checks.** `wrentool capture` can verify a laid-out page element and save the browser's standard error.
+- **macOS test images.** If the test suite fails on master, you can download a separate image for one day.
+The installed app must pass the Finder, window and exit checks before the workflow saves the image.
+- **HTML video on Apple Silicon.** Wren displays VP9 and AV1 video with Metal. The player also decodes H.264 and HEVC with VideoToolbox.
+- **GPU idle shutdown statistics.** The JSON statistics include the GPU process ID, start number and collected status when idle shutdown completes.
+- **Open HTML files from Finder.** Wren opens the first file in a new window.
+If the profile is already open, Wren sends each new file to that browser.
+- **Native menus on macOS.** Use the system menu bar for browser commands, with the current tab's command states and your assigned shortcuts.
+- **Apple Silicon browser and test builds.** Use `wrentool build browser`, `wrentool build e2e` and `wrentool build tests` after preparing the macOS dependencies.
+- **Media playback on Apple Silicon.** Wren uses its built-in AV1, VP9 and audio decoders with CoreAudio output.
+If the device is unavailable or silence is selected, playback keeps time without sound.
+The built-in decoder reports AAC support only for AAC-LC when a source names the AAC profile.
+- **Local time on macOS**: JavaScript dates, history and the developer console use the system time zone and its daylight saving rules.
+- **Apple Silicon build dependencies**: `wrentool build native` builds the Rust archive with Wasmtime and Metal.
+`wrentool build js` builds the JavaScript engine image and its macOS ARM64 machine code.
+- **WebGL in macOS page workers.** WebGL commands and frames cross a local channel to a separate GPU process.
+- **WebGL on Apple Silicon**: Draw WebGL canvases with Metal in Wren's separate GPU process.
+- **Child processes on macOS:** Wren can launch children with a working folder, environment overrides and
+redirected output. It can collect their exit status and track a detached process without treating its PID as an identity.
+- **Local remote control on macOS.** Wren and its command client can exchange requests over a Unix socket restricted to the current user.
+- **Apple Silicon build inputs.** `wrentool build lexbor` builds the ARM64 Lexbor archive and Wren's C shims on macOS.
+- **Shutdown timeout on macOS.** If shutdown stalls, Wren reports the wait and exits with status 124.
+Some profile changes can remain unsaved.
+- **macOS host threads**: Wren can start named workers with an explicit stack size and read cached stack bounds.
+If macOS rejects a stack size, the worker does not start.
+- **Developer tool on Apple Silicon.** Build and check `wrentool` on macOS 13 or later. Read the Wren version from the checkout.
+
+### Changed
+- **Choose how Wren plays H.264 in Settings > Media.** On macOS, you can download OpenH264 from Cisco.
+Automatic keeps hardware decoding and can use OpenH264 for High profile video that needs software decoding.
+On Linux, Wren checks for OpenH264 at startup. The unavailable VA-API option is gone.
+Changing the decoder affects new players. Videos already playing keep their decoder.
+- **Clearer browser text.** Shorter instructions and errors in bookmarks, downloads, search engine settings, site data and page errors. Removal dialogs state what will be deleted.
+- **Drawing on Apple Silicon.** Wren now uses Metal to draw text, shapes and images in the browser window.
+- **Local storage writes**: Wren prepares and saves local storage files in the background so a site can update its data without waiting for a full file rewrite.
+- **Prepare page storage off the interface thread.** Wren reads saved service workers and their scripts during profile preparation, before opening the first window.
+- **Native macOS window buttons.** The Close, Minimize and Zoom buttons share the tab row with horizontal tabs and the navigation row with a tab sidebar.
+- **Rysana Mono**: Wren uses the embedded font for monospace text in its interface by default, including the status bar and developer tools.
+
+### Fixed
+- **View latest release**: Builds without the updater open the release page in a tab without reporting that an update is
+available. Windows development and labelled builds no longer show the **Update by itself** option.
+- **Linux download instructions.** The archive identifies its Wren version, lists the ALSA package for Ubuntu 24.04, and includes the original Wren licence.
+- **Chrome frame counts.** The control API now includes the current chrome frame in `chromeFrames` before it polls for input.
+Diagnostics still count only successful submissions.
+- **Window input on Mac.** Wren keeps processing input and updating other windows while Metal prepares a drawing surface.
+- **Duplicate tab on macOS**: The installed app opens a document passed at launch in a single tab.
+- **Clipboard order across windows.** Copies, cuts and pastes in browser fields and web pages follow the order of the commands.
+The browser menu, QR dialog and site panel also follow this order when copying an address. Wren reports success after the clipboard confirms the copy.
+- **Clear site data**: clearing one storage key leaves other sites' live storage untouched.
+Session data becomes empty immediately, and open documents keep the service worker that already controls them.
+- **Native menu input and detached console copying.** Wren preserves pending web clipboard replies when minimizing a window and rejects queued menu commands when their window closes. A detached console can copy text while its browser window is hidden.
+- **Browser clipboard requests**: On Linux, Windows and macOS, selection and image copies prepare their data in the background. Trame confirms each write in request order. HTML keeps its source address, and image-only copies offer no text. An explicit empty text format stays available. A form cut keeps the selection when publication fails. Moving a tab to another window no longer leaves its clipboard promise pending.
+- **Extension popup dismissal**: clicking outside the popup closes it even while a script keeps the browser busy.
+- **Portable Linux archive starts on Ubuntu 24.04**: Wren uses the system loader and supports glibc 2.39.
+- **Temporary clipboard copies on macOS**: The Vault confirms copies after publication and clears them only if the clipboard is unchanged.
+The timer stays active if the original window closes and another browser window remains open.
+- **Clipboard access on macOS**: pasting and copying from a page no longer wait for the system clipboard. Cut removes text only after the system confirms the copy.
+- **Clear site data without freezing the interface.** Cookie filtering and HTTP cache cleanup run in the background. New HTTP responses can still enter the cache during a clear.
+- **Resuming a media stream.** If a page adds more audio or video after it signals the end, Wren can play the new segment.
+Playback continues from the current position. A paused player waits for you to start it again.
+- **Local storage is ready for the first document script.** Read and index persisted values off the interface thread, including the values in a third-party frame's partition.
+An external evaluation during the read waits for the target document before it runs.
+- **Starting MP4 playback.** Wren keeps the first keyframe when it arrives after the decoder starts.
+This fixes playback of videos whose first frame must be decoded before time zero.
+- **End of playback.** Wren keeps the final video frame on screen for its full duration and waits for the audio to finish.
+The playback controls and JavaScript now report the same final position.
+- **Seeking in Opus audio.** Wren waits for the packets needed to reconstruct the sound at the requested position.
+Seeking during a download now uses the same starting packet as seeking after the download.
+- **JavaScript in embedded pages on macOS.** Wren checks the native stack of the thread that enables pages.
+This also applies when another event loop has already started the JavaScript engine.
+- **Menus in detached windows on macOS.** Commands such as Settings now work the first time you use the menu.
+Wren processes earlier keyboard input before it runs a menu command.
+- **Clearing data for many sites**: Wren processes groups of sites between input events. Remote reset and restore wait for the clear to succeed.
+- **Detached console input and title bar**: Copy and paste work in detached views, and their title bars follow the window setting.
+On macOS, the detached console offers Settings and New window in the native menu and handles them in input order.
+- **End-to-end process cleanup.** Test programs clean up descendants on completion, timeout, or fatal test failure.
+An invalid output path cannot block cleanup of other test programs. A refused stop keeps the tree available for
+a retry. Normal exit codes stay distinct from termination by a signal.
+- **Tab dragging on macOS.** Drop tabs where you release them, across displays with different scales.
+Keep the developer tools with a detached tab if its source window closes during the drag.
+- **Local developer connections on Windows.** A new connection can replace a disconnected client even while Wren finishes closing the old connection.
+- **Recovery after a forced exit on Windows.** If shutdown exceeds its deadline, Wren keeps the session marker for recovery at the next start.
+- **Detached panels.** Opening a menu or sending input to a detached panel no longer starts the same frame twice.
+- **Extension clipboard requests.** An offscreen extension document can use the clipboard with permission. Switching windows keeps a pending request with its original window.
+- **Closing Wren after browsing.** Pending HTTP cache writes can finish when the last window closes without triggering a crash.
+- **Video track changes.** The player shows the last pictures of the previous track and keeps the first sample of the new track.
+- **IndexedDB value reads**: Reading a value outside the cache no longer waits for the journal on the web loop.
+Deleting a storage bucket aborts pending reads and notifies open connections in the same page.
+IndexedDB rejects truncated or replaced journals and invalid value ranges during these reads.
+- **Cut in web form fields on Linux and Windows.** Wren removes the selection after the clipboard confirms publication.
+If the field or its selection changes while publication is pending, Wren leaves the text in place.
+- **Build the browser title row without waiting for the environment.** The address field, suggestions and navigation to local files use the home path captured at startup. This includes `view-source:` addresses.
+- **Copy and paste on macOS**: Pasting into a page or reading from JavaScript waits for earlier clipboard writes.
+- **New tab painting cache.** Clearing cached responses leaves the window responsive and discards unfinished paintings before refilling the cache.
+Downloaded paintings are validated in the background.
+- **JavaScript code override.** The development browser releases the code it loads from `WREN_JS_CODE` at shutdown and reads it again on restart.
+- **CDP connection closure.** Wren closes rejected or invalid connections and ignores their remaining requests and replies.
+- **Checkpoint saves and restores.** Wren prepares local storage snapshots and restore indexes on a worker. It applies large restores in batches so the browser can keep handling input.
+- **Evaluate scripts through CDP.** `Wren.eval` now accepts the same parameters as `Runtime.evaluate` on the WebSocket.
+- **Site data inventory**: Wren prepares the site list and counts in the background. The list also shows sites that only have service worker registrations.
+- **Copying large selections on macOS** leaves the window responsive while Wren prepares text and HTML.
+If the page or selection changes before publication, Wren discards the copy.
+- **Cookie snapshots:** autosave, checkpoint save and restore, and clearing all cookies no longer copy or free the profile's cookie data on the interface thread.
+- **macOS menu input.** Copy uses the source tab when it precedes New Tab. The menu bar also offers Save Page As, View Page Source and QR Code when available.
+The QR dialog opens in the source window. A minimized window discards pending menu activations.
+- **Keep media playing after audio output loss.** Wren can replace a device that has played audio. If no device takes over, video and audio-only playback continue on clocked silence. Windows keeps counting played frames if the device clock stops reporting.
+- **IndexedDB journal recovery:** Wren skips directories, links and foreign files when it opens a journal.
+Wren keeps the previous journal if the first batch of its replacement is damaged or compaction cannot finish.
+If a store loses its checkpoint section, Wren loads it only after replay of the required journal range succeeds.
+Wren preserves unrelated files during compaction, checkpoint publication and site-data removal.
+If another file takes the first journal's name before the first commit, the commit fails.
+- **Keyboard modifiers on web pages.** Keyboard events report the system modifier as Meta. On macOS, Command no longer appears as Control.
+- **Keep Web Audio running when an output fails.** On macOS, the audio graph recovers if the default device stops consuming audio. Clocked silence keeps the graph running if no device takes over. Silence does not light the tab's speaker. On Linux, a failed audio write no longer traps the output worker during close. Playback can recover from a temporary underrun on Linux and an audio overload on macOS.
+- **Profile-specific status and quit.** Setup queries the Wren instance for the selected profile on each request.
+- **IndexedDB saves and clears site data in order.** A storage worker writes the journal, even without a shared worker pool.
+Wren finishes queued commits before closing the journal and reports a clear only after it removes the journal.
+If an upgrade transaction aborts, its open request reports `AbortError`.
+- **Audio output follows its profile.** A new media player keeps its own output choice. An AudioContext uses its profile's current choice when it opens an output.
+- **Darwin stack tests**: Page tests sample the test thread's stack before running JavaScript. Worker tests account for Darwin's stack alignment.
+- **Native JavaScript C API check**: The check builds on Windows and Linux and releases its low-address heap after the tests.
+- **Tab drops between windows.** Keep refused or cancelled tab drops from moving the tab. Preserve other drops queued during the drag.
+- **Ownership checks.** Global names keep their identity after formatting. The direct write check reads each file open and its own flags.
+- **Opus channel layout.** The built-in decoder preserves the family 1 speaker layout for the stereo mix and rejects invalid channel metadata.
+- **Video frame callbacks**: Cancelling a callback affects only its video, including callbacks already queued for the current frame.
+- **Audio from media elements:** Web Audio stays silent while the element is paused and discards buffered audio on seek.
+A channel splitter receives each decoded channel before the device's stereo mix.
+- **External file drops**: A worker prepares the files you drop and filters file input selections. Moving a file offer over a page does not read file metadata.
+- **Windows media playback:** Wren builds again with the pinned compiler and uses the correct Media Foundation interface for inherited decoder calls.
+- **File drops on macOS use copy**: Wren no longer advertises a move or a link for dragged files.
+- **IndexedDB storage on Apple Silicon.** Read and write journal and checkpoint data at explicit file offsets on macOS.
+- **Local folder listings on macOS**: `file:` folders show names, sizes and modification dates, including entries that are symbolic links.
+- **Vault helper disconnects.** Wren handles a closed helper input pipe on Linux and macOS without terminating the browser.
+- **Local text decoration test on macOS**: The scenario runner prepares the main stack on Apple Silicon and uses private fixture directories for its local page and profile.
+- **Wasm stack on macOS**: Wren checks the native stack before running a WebAssembly module and reports an error if the stack is too small or unknown.
+- **Network availability and web storage on macOS.** Web pages can read the system's network availability and resize files in web storage.
+- **Shared browser code builds with the pinned Formula compiler.** Computed styles return CSS alignment keywords on Linux and Apple Silicon.
+
 ## [0.18.0] - 2026-12-18
 
 ### Changed
@@ -1869,7 +2010,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/sachahjkl/wren/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/sachahjkl/wren/compare/v0.17.4...v0.18.0
 [0.17.4]: https://github.com/sachahjkl/wren/compare/v0.17.3...v0.17.4
 [0.17.3]: https://github.com/sachahjkl/wren/compare/v0.17.2...v0.17.3

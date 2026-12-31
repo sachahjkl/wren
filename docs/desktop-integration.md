@@ -63,11 +63,11 @@ The release is linked for a usual Linux: the loader `/lib64/ld-linux-x86-64.so.2
 folders. NixOS has neither, so the downloaded program starts only in an FHS sandbox (`steam-run`) or with nix-ld. Two ways
 to install it:
 
-- **The Nix package** (`nix profile add git+https://github.com/sachahjkl/wren`, or `packages.default` of `flake.nix` in a system
+- **The Nix package** (`nix profile add github:sachahjkl/wren`, or `packages.default` of `flake.nix` in a system
   configuration). Nix builds it from the sources, as `wrentool build release` does, with the menu entry and the icons, and
   `nix profile upgrade` updates it. A copy that runs from the Nix store does not offer Setup by itself.
 - **Setup from the downloaded program.** On NixOS (`ID=nixos` in `/etc/os-release`), the install also does this
-  (the toolkit's `nixos_linux.odin`):
+  (`ext/trame/src/desktop/nixos_linux.fm`):
   1. `nix-build --out-link <install>/nix-runtime` builds a profile of the loader and the libraries the program links
      and opens (`NIXOS_LIBRARIES`, the same list as `runtimeLibs` in `flake.nix`), from the system's nixpkgs
      (`NIX_PATH`, else the flake registry). The link is a root of the garbage collector.
@@ -152,9 +152,10 @@ license) is `<folder>\data`, it never offers Setup by itself, and `--profile DIR
 
 ### Updates
 
-The toolkit's updater ([updates.md](updates.md)): with `update.auto` on, the installed copy checks once a day and installs
-a signed release; any other copy checks only when asked (about:settings, System; the command **Check for updates**).
-Windows release builds only.
+Only Windows releases without a build label have an [updater](updates.md).
+If **Update by itself** is on, the installed copy checks daily and installs verified updates.
+For a standalone or portable copy, select **Check for updates**.
+On Linux, macOS and builds without an updater, **View latest release** opens the release page in a tab.
 
 ### Following the disk
 

@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Updates · Wren docs</title>
-<meta name="description" content="Updates Wren on Windows installs a new release itself, and only a program that Froment Software signed.">
+<meta name="description" content="Updates Unlabelled Windows release builds can install an update signed by Froment Software.">
 <link rel="icon" type="image/png" sizes="32x32" href="../../img/logo-32.png">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../../docs/docs.css">
@@ -247,6 +247,7 @@
 <li><a href="../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../docs/releases/v0.17.4/">V0.17.4</a></li>
 <li><a href="../../docs/releases/v0.18.0/">V0.18.0</a></li>
+<li><a href="../../docs/releases/v0.19.0/">V0.19.0</a></li>
 <li><a href="../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -330,9 +331,10 @@
 <li aria-current="page">Updates</li>
 </ol></nav>
 <h1 id="updates"><a class="anchor" href="#updates" aria-hidden="true">#</a>Updates</h1>
-<p>Wren on Windows installs a new release itself, and only a program that Froment Software signed. The update state is in
-about:settings, on the System page, under <strong>Update by itself</strong>: what the updater knows, <strong>Check now</strong>, <strong>Install</strong> when a
-version is on offer, <strong>Restart now</strong> once it is in place. The status bar shows the same offer.</p>
+<p>Unlabelled Windows release builds can install an update signed by Froment Software. Select <strong>Check for updates</strong> to check
+for a newer version. See the update state under <strong>Update by itself</strong> on the System page in about:settings. Select <strong>Check now</strong>
+to check again, <strong>Install</strong> when an update is available, or <strong>Restart now</strong> after installation.
+The status bar shows the same offer.</p>
 <h2 id="how-it-works"><a class="anchor" href="#how-it-works" aria-hidden="true">#</a>How it works</h2>
 <ol>
 <li><strong>Check.</strong> The updater reads <code>update-windows-x64.json</code> and <code>update-windows-x64.json.sig</code> of the latest release
@@ -348,9 +350,9 @@ file is deleted then.</li>
 once a day, and installs what it finds. Any other copy (a standalone or portable one) checks only when you ask.</p>
 <h2 id="limits"><a class="anchor" href="#limits" aria-hidden="true">#</a>Limits</h2>
 <ul>
-<li>Windows only. The Linux release is a tar.gz, and the Nix package is updated by Nix: "Check for updates" opens the
-release page.</li>
-<li>Development and labelled builds are not releases: they have no updater and are updated by hand.</li>
+<li>On Linux, macOS, and in development or labelled builds, <strong>View latest release</strong> opens the GitHub release page in a
+tab. Wren does not check for a newer version or start a download. These builds do not offer <strong>Update by itself</strong>.</li>
+<li>Update the Nix package through Nix. The Linux release is a tar.gz. The Apple Silicon build is a development build.</li>
 <li>The update key is not the license key. A leaked license key cannot sign an update.</li>
 </ul>
 <h2 id="another-folder-of-releases"><a class="anchor" href="#another-folder-of-releases" aria-hidden="true">#</a>Another folder of releases</h2>
@@ -358,11 +360,11 @@ release page.</li>
 the program, as a release publishes them. Its manifests are signed with Wren's key all the same.</p>
 <h2 id="for-maintainers"><a class="anchor" href="#for-maintainers" aria-hidden="true">#</a>For maintainers</h2>
 <ul>
-<li>The check, the download and the placement are the toolkit's (<code>prefs_page.Updates</code> over <code>update.Updater</code>:
-<code>ext/trame/src/update</code>, its <code>docs/update.md</code>); <code>src/browser/updates.odin</code> gives them Wren's product
-(<code>src/update/product.odin</code>: name, signing context, key) and its repository. Intent: <code>src/md/features/settings-pages.md</code>.</li>
+<li>Trame checks and installs updates through <code>prefs_page.Updates</code> and <code>update.Updater</code>. See <code>ext/trame/docs/update.md</code>.
+Wren sets the repository in <code>src/browser/updates.fm</code> and the product identity in <code>src/update/product.fm</code>.
+See <code>src/md/features/settings-pages.md</code> for the choice of builds that use the updater.</li>
 <li>The private key is <code>UPDATE_SIGNING_KEY</code> in <code>secrets/production.yaml</code> and the GitHub secret <code>WREN_UPDATE_SIGNING_KEY</code>.
-The public key is <code>PRODUCT.public_key</code> in <code>src/update/product.odin</code>.</li>
+The public key is <code>PRODUCT.public_key</code> in <code>src/update/product.fm</code>.</li>
 <li><code>wrentool update keygen</code>, <code>pubkey</code>, <code>manifest</code>, <code>sign</code>, <code>verify</code>. The release workflow runs
 <code>wrentool package -RequireUpdateManifest</code> and publishes both files with the program.</li>
 </ul>

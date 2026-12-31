@@ -119,11 +119,11 @@ repair".
 folders. NixOS has neither, so the downloaded program starts only in an FHS sandbox (<code>steam-run</code>) or with nix-ld. Two ways
 to install it:</p>
 <ul>
-<li><strong>The Nix package</strong> (<code>nix profile add git+https://github.com/sachahjkl/wren</code>, or <code>packages.default</code> of <code>flake.nix</code> in a system
+<li><strong>The Nix package</strong> (<code>nix profile add github:sachahjkl/wren</code>, or <code>packages.default</code> of <code>flake.nix</code> in a system
 configuration). Nix builds it from the sources, as <code>wrentool build release</code> does, with the menu entry and the icons, and
 <code>nix profile upgrade</code> updates it. A copy that runs from the Nix store does not offer Setup by itself.</li>
 <li><p><strong>Setup from the downloaded program.</strong> On NixOS (<code>ID=nixos</code> in <code>/etc/os-release</code>), the install also does this
-(the toolkit's <code>nixos_linux.odin</code>):</p>
+(<code>ext/trame/src/desktop/nixos_linux.fm</code>):</p>
 <ol>
 <li><code>nix-build --out-link &lt;install&gt;/nix-runtime</code> builds a profile of the loader and the libraries the program links
 and opens (<code>NIXOS_LIBRARIES</code>, the same list as <code>runtimeLibs</code> in <code>flake.nix</code>), from the system's nixpkgs
@@ -200,9 +200,10 @@ closing the dialog without an answer (X, Escape, a click outside) is <code>dismi
 folder with a file <code>wren.portable</code> next to <code>wren.exe</code>: its profile (preferences, cookies, history, session, crash reports,
 license) is <code>&lt;folder&gt;\data</code>, it never offers Setup by itself, and <code>--profile DIR</code> still wins.</p>
 <h3 id="updates"><a class="anchor" href="#updates" aria-hidden="true">#</a>Updates</h3>
-<p>The toolkit's updater (<a href="../../docs/updates/">updates.md</a>): with <code>update.auto</code> on, the installed copy checks once a day and installs
-a signed release; any other copy checks only when asked (about:settings, System; the command <strong>Check for updates</strong>).
-Windows release builds only.</p>
+<p>Only Windows releases without a build label have an <a href="../../docs/updates/">updater</a>.
+If <strong>Update by itself</strong> is on, the installed copy checks daily and installs verified updates.
+For a standalone or portable copy, select <strong>Check for updates</strong>.
+On Linux, macOS and builds without an updater, <strong>View latest release</strong> opens the release page in a tab.</p>
 <h3 id="following-the-disk"><a class="anchor" href="#following-the-disk" aria-hidden="true">#</a>Following the disk</h3>
 <p>The state is read from the disk, never from a preference. On Windows one named thread (<code>wren-desktop-watch</code>) waits for the
 system to say that a place of the integration changed: the registry subtree <code>HKCU\Software</code> (registration, Uninstall entry),
@@ -473,6 +474,7 @@ to the user's Wren and end. <code>src\tools\e2e\instance.odin</code> checks the 
 <li><a href="../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../docs/releases/v0.17.4/">V0.17.4</a></li>
 <li><a href="../../docs/releases/v0.18.0/">V0.18.0</a></li>
+<li><a href="../../docs/releases/v0.19.0/">V0.19.0</a></li>
 <li><a href="../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

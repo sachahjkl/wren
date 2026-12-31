@@ -33,10 +33,10 @@ the program, as a release publishes them. Its manifests are signed with Wren's k
 
 ## For maintainers
 
-- The check, the download and the placement are the toolkit's (`prefs_page.Updates` over `update.Updater`:
-  `ext/trame/src/update`, its `docs/update.md`); `src/browser/updates.odin` gives them Wren's product
-  (`src/update/product.odin`: name, signing context, key) and its repository. Intent: `src/md/features/settings-pages.md`.
+- Trame checks and installs updates through `prefs_page.Updates` and `update.Updater`. See `ext/trame/docs/update.md`.
+  Wren sets the repository in `src/browser/updates.fm` and the product identity in `src/update/product.fm`.
+  See `src/md/features/settings-pages.md` for the choice of builds that use the updater.
 - The private key is `UPDATE_SIGNING_KEY` in `secrets/production.yaml` and the GitHub secret `WREN_UPDATE_SIGNING_KEY`.
-  The public key is `PRODUCT.public_key` in `src/update/product.odin`.
+  The public key is `PRODUCT.public_key` in `src/update/product.fm`.
 - `wrentool update keygen`, `pubkey`, `manifest`, `sign`, `verify`. The release workflow runs
   `wrentool package -RequireUpdateManifest` and publishes both files with the program.
