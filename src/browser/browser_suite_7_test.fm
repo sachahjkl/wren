@@ -1,5 +1,6 @@
 #module browser
 
+#import "base:target"
 #import "std:collections"
 #import "std:encoding/json"
 #import "std:memory"
@@ -69,13 +70,15 @@ user_stylesheet_cached_off_thread :: proc(t: ^testing.T) {
 
 @(test)
 vault_shortcut_texts :: proc(t: ^testing.T) {
+	default\ _label :: "⇧⌘L" #if target.OS == .Darwin else "Ctrl+Shift+L"
+	custom\  _label :: "⌥7" #if target.OS == .Darwin else "Alt+7"
 	s, ok := vault_shortcut_parse("Ctrl+Shift+L")
 	testing.expect(t, ok)
 	testing.expect_value(t, s, VAULT_FILL_DEFAULT)
-	testing.expect_value(t, ui.chord_text(s), "Ctrl+Shift+L")
+	testing.expect_value(t, ui.chord_text(s), default_label)
 	a, a_ok := vault_shortcut_parse(" alt + 7 ")
 	testing.expect(t, a_ok)
-	testing.expect_value(t, ui.chord_text(a), "Alt+7")
+	testing.expect_value(t, ui.chord_text(a), custom_label)
 	f, f_ok := vault_shortcut_parse("F9")
 	testing.expect(t, f_ok)
 	testing.expect_value(t, ui.chord_text(f), "F9")
@@ -89,13 +92,15 @@ vault_shortcut_texts :: proc(t: ^testing.T) {
 // The default shortcut is the registry's (commands_build); the preference moves it and an invalid text removes it.
 @(test)
 vault_fill_command_follows_its_preference :: proc(t: ^testing.T) {
+	default\ _label :: "⇧⌘L" #if target.OS == .Darwin else "Ctrl+Shift+L"
+	custom\  _label :: "⌥K" #if target.OS == .Darwin else "Alt+K"
 	app := test_app(t)
 	c   := command(app, "vault.fill")
 	testing.expect(t, c != nil)
-	testing.expect_value(t, ui.command_shortcut(c.spec), "Ctrl+Shift+L")
+	testing.expect_value(t, ui.command_shortcut(c.spec), default_label)
 	app.vault.v.settings.shortcut = "Alt+K"
 	vault_shortcut_apply(app)
-	testing.expect_value(t, ui.command_shortcut(c.spec), "Alt+K")
+	testing.expect_value(t, ui.command_shortcut(c.spec), custom_label)
 	app.vault.v.settings.shortcut = "K"
 	vault_shortcut_apply(app)
 	testing.expect_value(t, len(c.keys), 0)

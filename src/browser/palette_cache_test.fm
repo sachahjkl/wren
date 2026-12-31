@@ -1,5 +1,6 @@
 #module browser
 
+#import "base:target"
 #import "std:memory"
 #import "std:testing"
 #import "trame:ui"
@@ -40,5 +41,6 @@ palette_table_keeps_rows_after_shortcut_changes :: proc(t: ^testing.T) {
 	table = palette_table(app)
 	testing.expect(t, raw_data(table.rows) == rows && raw_data(table.table) == commands && raw_data(table.page_urls) == pages)
 	testing.expect(t, table.version != version)
-	testing.expect_value(t, ui.command_shortcut(table.table[table.shortcut_row]), "Alt+K")
+	fill_label :: "⌥K" #if target.OS == .Darwin else "Alt+K"
+	testing.expect_value(t, ui.command_shortcut(table.table[table.shortcut_row]), fill_label)
 }

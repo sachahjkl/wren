@@ -299,11 +299,6 @@ portless proxy start --no-tls          &amp; plain http on port 80 (without --no
 portless alias wren 18765              &amp; http://wren.localhost/site/grid.html
 build\wrentool shots -Site http://wren.localhost/site/ -Only css-grid</code></pre></div>
 <p><code>-Site</code> makes the <code>site:</code> pages of <code>wrentool shots</code> and <code>wrentool capture</code> come from that address, so the address bar of a screenshot says <code>wren.localhost/site/grid.html</code> and not the path of a checkout. The names of <code>.localhost</code> only reach this computer. The default stays the files of <code>examples\site</code>.</p>
-<p>Use <code>wrentool capture -Url about:home -Out home.png -RequireReleaseHome</code> to check a full-window capture of
-the release home. This checks the search form, orange bird icon and four bold strokes of the W.
-Linux and Windows package checks use this option. The installed macOS check uses the same home page probe
-and also requires the address text and active AppKit buttons at the same scale.
-If the pixel check fails, the command keeps the PNG and exits with an error.</p>
 <h2 id="freed-memory-made-loud"><a class="anchor" href="#freed-memory-made-loud" aria-hidden="true">#</a>Freed memory made loud</h2>
 <p>A read of freed memory is silent on Windows: the heap and the arenas hand the same addresses out again, the bytes stay readable. <code>-define:WREN_POISON_MEMORY=true</code> makes it loud (<code>src/base/poison.odin</code>). <code>build.bat check</code> (<code>build\wren_check.exe</code>), <code>./build.sh wren-check</code> and <code>build\e2e_test.exe</code> have it; a normal build has nothing of it: <code>base.Arena</code> and its calls are then <code>core:mem/virtual</code>'s own names.</p>
 <ul>
@@ -555,7 +550,6 @@ build\wrentool desktop build\wrentool.exe replay run -Sites https://www.cnn.com/
 <li><a href="../../docs/releases/v0.18.0/">V0.18.0</a></li>
 <li><a href="../../docs/releases/v0.19.0/">V0.19.0</a></li>
 <li><a href="../../docs/releases/v0.19.1/">V0.19.1</a></li>
-<li><a href="../../docs/releases/v0.19.2/">V0.19.2</a></li>
 <li><a href="../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -633,9 +627,7 @@ build\wrentool desktop build\wrentool.exe replay run -Sites https://www.cnn.com/
 </aside>
 </div>
 <footer class="foot">
-Wren is made by <a href="https://froment.software">Froment Software</a>.
-<span class="foot-origin">Developed in France&nbsp;<img src="../../../img/france.svg" alt="" width="18" height="12"></span>
-Wren User License: one payment of 29&nbsp;&euro;, personal and perpetual, two years of updates from 1.0.
+Wren is made by <a href="https://froment.software">Froment Software</a>. Wren User License: one payment of 29&nbsp;&euro;, personal and perpetual, two years of updates from 1.0.
 - <a href="../../archive/">archive</a>
 - <a href="../../privacy/">privacy</a>
 - <a href="../../terms/">terms</a>

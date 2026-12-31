@@ -1,5 +1,6 @@
 #module browser
 
+#import "base:target"
 #import "std:collections"
 #import "std:memory"
 #import "std:os"
@@ -1298,7 +1299,8 @@ a_key_from_the_settings_acts_in_wren :: proc(t: ^testing.T) {
 	testing.expect_value(t, pressed(app, s, ui_font, .F4, {.Ctrl}), "tab.close")
 	testing.expect_value(t, pressed(app, s, ui_font, .T, {.Ctrl}), "") // (New tab's own key gave way to the person's)
 	ui.use(s)
-	testing.expect_value(t, ui.command_shortcut(command(app, "tab.close").spec), "Ctrl+F4")
+	close_label :: "⌘F4" #if target.OS == .Darwin else "Ctrl+F4"
+	testing.expect_value(t, ui.command_shortcut(command(app, "tab.close").spec), close_label)
 
 	ui.keymap_bind(command_keymap(app), "tab.close", {{{.F8, {}}, {}}})
 	testing.expect_value(t, config.string_of(&app.prefs, prefs_page.KEYS_CUSTOM_PREF), "tab.close=F8;tab.new=Ctrl+W")

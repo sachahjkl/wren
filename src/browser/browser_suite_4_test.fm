@@ -753,9 +753,12 @@ registry_well_formed :: proc(t: ^testing.T) {
 		testing.expectf(t, collections.has(&r.index, name), "no command {:q}", name)
 	}
 
-	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "tab.reopen_closed") or_else {})].spec), "Ctrl+Shift+T")
-	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "page.zoom_in") or_else {})].spec), "Ctrl+=")
-	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "nav.back") or_else {})].spec), "Alt+Left")
+	reopen_label :: "⇧⌘T" #if target.OS == .Darwin else "Ctrl+Shift+T"
+	zoom\ _label :: "⌘=" #if target.OS == .Darwin else "Ctrl+="
+	back\ _label :: "⌥Left" #if target.OS == .Darwin else "Alt+Left"
+	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "tab.reopen_closed") or_else {})].spec), reopen_label)
+	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "page.zoom_in") or_else {})].spec), zoom_label)
+	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "nav.back") or_else {})].spec), back_label)
 	// Zoom in has three keys: the + of a US keyboard is Shift+=
 	testing.expect_value(t, len(r.list.data[(collections.get(&r.index, "page.zoom_in") or_else {})].keys), 3)
 }
@@ -823,7 +826,8 @@ palette_table_follows_the_registry :: proc(t: ^testing.T) {
 	vault_shortcut_apply(app)
 	pt = palette_table(app)
 	testing.expect(t, pt.version != made)
-	testing.expect_value(t, ui.command_shortcut(pt.table[fill]), "Alt+K")
+	fill_label :: "⌥K" #if target.OS == .Darwin else "Alt+K"
+	testing.expect_value(t, ui.command_shortcut(pt.table[fill]), fill_label)
 	app.vault.v.settings.shortcut = "Ctrl+Shift+L" // (as it was)
 	vault_shortcut_apply(app)
 	app.vault.v.settings.shortcut = ""
