@@ -5,8 +5,43 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  checksum:
+    if: github.ref == 'refs/heads/ci-linux-checksum-6789090f2'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52923130333
+          name: wren-linux-x64
+          path: build/linux
+      - name: Compare Git Bash and Linux checksum records
+        shell: bash
+        working-directory: build/linux
+        run: |
+          archive='wren-0.19.0-linux-x64.tar.gz'
+          sha256sum --version | head -1
+          actual=$(sha256sum "$archive")
+          binary=$(sha256sum --binary "$archive")
+          expected=$(cat SHA256SUMS-linux.txt)
+          printf 'default:  <%s>\nbinary:   <%s>\nrecorded: <%s>\n' "$actual" "$binary" "$expected"
+          test "${binary%% *}" = '52a69ca0cb0cb2c66ce8b3970c24df29b7424a98b445ecb54eb3cb266750698c'
+          test "$expected" = "52a69ca0cb0cb2c66ce8b3970c24df29b7424a98b445ecb54eb3cb266750698c  $archive"
+      - name: Verify the exact Linux checksum record on Windows
+        shell: pwsh
+        working-directory: build/linux
+        run: |
+          $archive = 'wren-0.19.0-linux-x64.tar.gz'
+          $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          $record = [IO.File]::ReadAllBytes("$PWD/SHA256SUMS-linux.txt")
+          $expected = [Text.Encoding]::ASCII.GetBytes("$digest  $archive`n")
+          if (![Linq.Enumerable]::SequenceEqual($record, $expected)) { throw "Invalid checksum record for $archive" }
+          "Verified $archive with SHA-256 $digest"
+
   package:
     if: github.ref == 'refs/heads/master'
     runs-on: windows-2025
