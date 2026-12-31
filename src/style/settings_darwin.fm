@@ -1,0 +1,11 @@
+#module style
+
+// Keep the default serif for unstyled pages; the other named families ship with macOS.
+FONT\    _SERIF :: "Times New Roman"
+FONT_SANS_SERIF :: "Helvetica"
+FONT_MONOSPACE :: "Menlo"
+FONT_CURSIVE :: "Apple Chancery"
+FONT_FANTASY :: "Papyrus"
+FONT_EMOJI :: "Apple Color Emoji"
+FONT_MATH :: "STIX Two Math"
+FONT_FANGSONG :: "STFangsong"

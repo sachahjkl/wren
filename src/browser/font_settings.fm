@@ -19,7 +19,7 @@ config :: #import "trame:config"
 FONT_PREFS := [3]config.Def {
 	{name = "font.family.emoji", kind = .String, default = {s = style.FONT_EMOJI}, description = "Font used for the generic family `emoji`."},
 	{name = "font.family.math", kind = .String, default = {s = style.FONT_MATH}, description = "Font used for the generic family `math`."},
-	{name = "font.family.fangsong", kind = .String, default = {s = "FangSong"}, description = "Font used for the generic family `fangsong`."},
+	{name = "font.family.fangsong", kind = .String, default = {s = style.FONT_FANGSONG}, description = "Font used for the generic family `fangsong`."},
 }
 
 register_font_prefs :: proc(p: ^config.Prefs) { config.register(p, FONT_PREFS) }

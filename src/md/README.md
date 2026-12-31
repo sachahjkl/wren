@@ -18,6 +18,16 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Group tab settings by placement, closing and recovery. Preview a fixed sample of related tabs
   with the same typed settings as the tab bar. This keeps the preview in sync without reading real titles or walking the tab list.
 
+- **Keep the page UI family separate from the chrome.** The home page requests CSS `system-ui` at
+  regular and bold weights. The default preference passes the same `system-ui` role to Trame on
+  all systems, including Windows. Keep web fonts and explicit families in cascade order.
+  Keep the serif default for unstyled pages.
+  Let Trame cache each system family request, including misses. Try a family alias only after a miss.
+  Warm the configured UI family with the other generic families on the font worker at both weights.
+  The chrome requests the system role on Windows and Segoe UI by name on Linux.
+  On macOS, or if the system lookup fails, the chrome uses the embedded UI face.
+  If the font worker cannot start, load only embedded chrome fonts.
+
 - **Measure emphasis placement with a known glyph.** Roboto lacks U+25E6. A system font can render the open dot
   too lightly for the pixel test. Load the embedded monospace font as a web font for the left column only.
 

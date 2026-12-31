@@ -12,10 +12,10 @@ lay :: #import "wb:layout"
 #import "std:collections"
 #import "std:memory"
 
-// Page fonts: CSS font-family lists to font cascades of the toolkit (DirectWrite). For each family of the list, in
+// Page fonts: CSS font-family lists to font cascades of the toolkit. For each family of the list, in
 // order: the page's web fonts of that name (@font-face, CSS Fonts 4 §5.2 matching: stretch, then style, then weight;
 // every face of the chosen descriptors joins with its unicode-range, so each one only covers its range), else the
-// system family of that name (DirectWrite's matching; aliases for names pages use for fonts Windows lacks), generic
+// system family of that name (with aliases for missing families), generic
 // families through their preferences. Then the default generic family, the interface font, and the system fallback of
 // the toolkit for characters none of them has (U+2190 in a Latin web font comes from a system font). Bold and italic a
 // web family lacks are synthesized (CSS font-synthesis); variable web fonts get their weight / width axes from
@@ -75,14 +75,14 @@ Page_Fonts :: struct {
 }
 
 // Names pages use for fonts this system may not have, and what stands for them: the font of a generic family
-// (style.FONT_*: Windows's fonts, or fontconfig's generic names on Linux, where fontconfig's own aliases come first).
+// (style.FONT_*). The system's own families and aliases come first.
 @(private = "file")
-ALIASES := [23][2]string {
+ALIASES := [22][2]string {
 	{"helvetica", style.FONT_SANS_SERIF}, {"helvetica neue", style.FONT_SANS_SERIF}, {"liberation sans", style.FONT_SANS_SERIF}, {"nimbus sans", style.FONT_SANS_SERIF},
 	{"times", style.FONT_SERIF}, {"liberation serif", style.FONT_SERIF},
 	{"courier", "courier new"}, {"liberation mono", "courier new"},
 	{"menlo", style.FONT_MONOSPACE}, {"monaco", style.FONT_MONOSPACE}, {"sf mono", style.FONT_MONOSPACE}, {"dejavu sans mono", style.FONT_MONOSPACE},
-	{"-apple-system", style.FONT_SYSTEM_UI}, {"blinkmacsystemfont", style.FONT_SYSTEM_UI}, {"system-ui", style.FONT_SYSTEM_UI}, {"sf pro text", style.FONT_SYSTEM_UI},
+	{"-apple-system", style.FONT_SYSTEM_UI}, {"blinkmacsystemfont", style.FONT_SYSTEM_UI}, {"sf pro text", style.FONT_SYSTEM_UI},
 	{"roboto", style.FONT_SYSTEM_UI}, {"ubuntu", style.FONT_SYSTEM_UI}, {"open sans", style.FONT_SYSTEM_UI}, {"noto sans", style.FONT_SYSTEM_UI},
 	{"apple color emoji", style.FONT_EMOJI}, {"noto color emoji", style.FONT_EMOJI}, {"android emoji", style.FONT_EMOJI},
 }
@@ -93,7 +93,7 @@ page_fonts_init :: proc(pf: ^Page_Fonts, state: ^font.State, ui_font: font.Font_
 	pf.resolved_max = FONT_RESOLVED_MAX
 	pf.owned        = collections.map_make(rawptr, collections.Array(font.Font_Id), 0, context.allocator)
 	pf.shared_cascades = collections.map_make(font.Font_Id, struct {}, 0, context.allocator)
-	pf.emoji, pf.math, pf.fangsong = (strings.clone(style.FONT_EMOJI, context.allocator) or_else ""), (strings.clone(style.FONT_MATH, context.allocator) or_else ""), (strings.clone("FangSong", context.allocator) or_else "")
+	pf.emoji, pf.math, pf.fangsong = (strings.clone(style.FONT_EMOJI, context.allocator) or_else ""), (strings.clone(style.FONT_MATH, context.allocator) or_else ""), (strings.clone(style.FONT_FANGSONG, context.allocator) or_else "")
 }
 
 page_fonts_destroy :: proc(pf: ^Page_Fonts) {
@@ -266,16 +266,21 @@ toolkit_style :: proc(s: style.Font_Style) -> font.Font_Style {
 // The system face of family `name` (lower case), aliases included. 0: no such family.
 @(private = "file")
 system_face :: proc(pf: ^Page_Fonts, name: string, req: ^lay.Font_Request) -> font.Font_Id {
-	target := name
-	if !font.has_system_family(pf.state, target) {
-		found := false
+	weight  := int(req.weight)
+	slant   := toolkit_style(req.style)
+	stretch := stretch_class(req.stretch)
+	// A separate availability check bypasses Trame's request cache.
+	if id, ok := font.load_system(pf.state, name, weight, slant, stretch); ok do return id
 
-		for a in ALIASES { if a[0] == name { target = a[1]; found = true; break } }
-
-		if !found do return 0
+	for alias in ALIASES {
+		if alias[0] != name do continue
+		family := base.ascii_lower(alias[1])
+		if family == name do return 0
+		id, _ := font.load_system(pf.state, family, weight, slant, stretch)
+		return id
 	}
-	id, _ := font.load_system(pf.state, target, int(req.weight), toolkit_style(req.style), stretch_class(req.stretch))
-	return id
+
+	return 0
 }
 
 // CSS Fonts 4 §5.2: the distance of a face's descriptors from the request, compared stretch first, then style, then
@@ -552,9 +557,13 @@ resolve_font :: proc(pf: ^Page_Fonts, families: []string, weight: u16, italic: b
 ////////////////////////////////
 // Start-up: fonts loaded while the renderer starts
 
+// CSS maps normal to weight 400 and bold to weight 700.
+@(private) FONT_WEIGHT_NORMAL :: 400
+@(private) FONT_WEIGHT_BOLD :: 700
+
 // The renderer's start-up (device, shaders) is the longest step before the first frame and touches no font. Meanwhile a
 // thread loads the interface fonts and the faces the first page most likely asks for (the generic families, regular
-// and bold) through DirectWrite. The font state belongs to that thread until fonts_preload_finish.
+// and bold). The font state belongs to that thread until fonts_preload_finish.
 Font_Preload :: struct {
 	th:       ^host.Thread,
 	fonts:    ^font.State,
@@ -565,8 +574,7 @@ Font_Preload :: struct {
 }
 
 @(private = "file")
-load_ui_fonts :: proc(fp: ^Font_Preload) {
-	fp.ui_font, fp.ui_ok = font.load_system(fp.fonts, "Segoe UI")
+load_embedded_ui_fonts :: proc(fp: ^Font_Preload) {
 	if !fp.ui_ok { fp.ui_font, fp.ui_ok = font.load_embedded(fp.fonts, font.FALLBACK_UI_DATA) }
 	fp.icons, fp.icons_ok = font.load_embedded(fp.fonts, lucide.DATA) // (Wren's one icon set: the chrome's, the menus', the pages')
 	fp.mono, _ = font.load_embedded(fp.fonts, font.FALLBACK_MONO_DATA)
@@ -578,7 +586,9 @@ fonts_preload_start :: proc(app: ^App) -> ^Font_Preload {
 	ss      := style.settings_from_prefs(&app.prefs)
 	defer style.settings_destroy(&ss)
 
-	for g in ([]string { ss.default_generic, "sans-serif", "serif", "monospace" }) {
+	generics := []string {ss.default_generic, "sans-serif", "serif", "monospace", style.FONT_SYSTEM_UI}
+
+	for g in generics {
 		name := style.generic_family(&ss, g)
 		if name == "" do continue
 		lower := base.ascii_lower_clone(name)
@@ -591,18 +601,21 @@ fonts_preload_start :: proc(app: ^App) -> ^Font_Preload {
 
 	fp.th = host.thread_start(proc(data: rawptr) {
 			fp := (^Font_Preload)(data)
-			load_ui_fonts(fp)
+			if CHROME_SYSTEM_FAMILY != "" {
+				fp.ui_font, fp.ui_ok = font.load_system(fp.fonts, CHROME_SYSTEM_FAMILY, FONT_WEIGHT_NORMAL)
+			}
+			load_embedded_ui_fonts(fp)
 
 			for name in collections.to_slice(&fp.generics) {
-				for weight in ([]int { 400, 700 }) { _, _ = font.load_system(fp.fonts, name, weight) }
+				for weight in ([]int { FONT_WEIGHT_NORMAL, FONT_WEIGHT_BOLD }) { _, _ = font.load_system(fp.fonts, name, weight) }
 			}
-		}, fp, name = "wren-font-preload") // nil (no thread): fonts_preload_finish does the work
+		}, fp, name = "wren-font-preload")
 	return fp
 }
 
-// Joins the thread (or does its work here if it could not start). The interface fonts go to `app`.
+// Join the worker before handing the font state back to the interface. An unavailable worker leaves only embedded fonts.
 fonts_preload_finish :: proc(app: ^App, fp: ^Font_Preload) -> (ok: bool) {
-	if fp.th != nil { host.thread_join(fp.th) } else { load_ui_fonts(fp) }
+	if fp.th != nil { host.thread_join(fp.th) } else { load_embedded_ui_fonts(fp) }
 	app.ui_font, app.lucide = fp.ui_font, fp.icons
 	app.mono_font = fp.mono
 	return fp.ui_ok && fp.icons_ok

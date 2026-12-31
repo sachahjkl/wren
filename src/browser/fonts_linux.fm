@@ -1,0 +1,3 @@
+#module browser
+
+@(private) CHROME_SYSTEM_FAMILY :: "Segoe UI"

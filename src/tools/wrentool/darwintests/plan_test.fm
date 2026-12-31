@@ -40,6 +40,22 @@ darwin_contract_links_the_test_environments :: proc(test: ^testing.T) {
 }
 
 @(test)
+darwin_contract_runs_the_home_font_test_headless :: proc(test: ^testing.T) {
+	for package in PACKAGES {
+		if package.source != "src/browser" do continue
+
+		for selection in package.selections {
+			if selection.filter != "home_uses_the_system_ui_faces" do continue
+			testing.expect_value(test, selection.count, 1)
+			testing.expect(test, !selection.desktop)
+			return
+		}
+	}
+
+	testing.fail_now(test, "the browser plan must select the home font regression")
+}
+
+@(test)
 darwin_contract_lists_unique_packages_and_filters :: proc(test: ^testing.T) {
 	testing.expect(test, len(PACKAGES) > 0)
 

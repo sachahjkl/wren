@@ -1,0 +1,5 @@
+#module browser
+
+#import "wb:style"
+
+@(private) CHROME_SYSTEM_FAMILY :: style.FONT_SYSTEM_UI

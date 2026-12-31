@@ -166,7 +166,7 @@ PACKAGES :: []Package {
 	{source = "src/tools/wrentool/builder", executable = "builder", selections = {{"darwin_package_", 4}}},
 	{source = "src/tools/wrentool/demos", executable = "demos", selections = {{"demos_stage_", 3}}},
 	{source = "src/tools/wrentool/darwintests", executable = "darwintests", selections = {
-			{"darwin_contract_", 3},
+			{"darwin_contract_", 4},
 			{"darwin_window_pixels_", 5},
 			{"darwin_installed_launch_requires_one_startup_tab", 1},
 			{"darwin_installed_release_", 1},
@@ -213,6 +213,7 @@ PACKAGES :: []Package {
 	{source = "src/browser", executable = "browser", link_native = true, link_lexbor = true,
 		defines = {"TRAME_DARWIN_DESKTOP_TEST=true"}, selections = {
 			{"live_instance_is_not_a_crash", 1},
+			{"home_uses_the_system_ui_faces", 1},
 			{"darwin_crash_marker_uses_filetime", 1},
 			{"darwin_installed_demos_", 1},
 			{"darwin_openh264_settings_", 3},

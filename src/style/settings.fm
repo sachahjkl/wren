@@ -4,11 +4,12 @@
 config :: #import "trame:config"
 #import "wb:css"
 #import "std:memory"
-#import "base:target"
 
 // Everything about styling that a user, a developer or an administrator may want to change (about:config, `style.*`,
 // `font.*`, `ui.*`). The built-in stylesheet is generated from these values, so a different default color or font size is a
 // preference, not a patch.
+
+FONT_SYSTEM_UI :: "system-ui"
 
 Color_Scheme :: enum u8 { Auto, Light, Dark }
 
@@ -102,49 +103,6 @@ Anim_Color_Space :: enum u8 { Srgb, Oklab }
 anim_mode_effective :: proc(s: ^Settings) -> Anim_Mode {
 	if s.anim_mode == .Auto { return s.reduced_motion ? .Reduce: .Normal }
 	return s.anim_mode
-}
-
-// The fonts of the generic families. On Linux, fontconfig's own generic names: the system's configuration picks the font
-// (fc-match monospace), as it does for every other program. Elsewhere, the fonts Windows has.
-#if target.OS == .Linux {
-	FONT_SERIF :: "serif"
-} else {
-	FONT_SERIF :: "Times New Roman"
-}
-#if target.OS == .Linux {
-	FONT_SANS_SERIF :: "sans-serif"
-} else {
-	FONT_SANS_SERIF :: "Arial"
-}
-#if target.OS == .Linux {
-	FONT_MONOSPACE :: "monospace"
-} else {
-	FONT_MONOSPACE :: "Consolas"
-}
-#if target.OS == .Linux {
-	FONT_CURSIVE :: "cursive"
-} else {
-	FONT_CURSIVE :: "Comic Sans MS"
-}
-#if target.OS == .Linux {
-	FONT_FANTASY :: "fantasy"
-} else {
-	FONT_FANTASY :: "Impact"
-}
-#if target.OS == .Linux {
-	FONT_SYSTEM_UI :: "system-ui"
-} else {
-	FONT_SYSTEM_UI :: "Segoe UI"
-}
-#if target.OS == .Linux {
-	FONT_EMOJI :: "emoji"
-} else {
-	FONT_EMOJI :: "Segoe UI Emoji"
-}
-#if target.OS == .Linux {
-	FONT_MATH :: "math"
-} else {
-	FONT_MATH :: "Cambria Math"
 }
 
 PREFS := [73]config.Def {
@@ -398,7 +356,7 @@ generic_family :: proc(s: ^Settings, generic: string) -> string {
 	case "monospace", "ui-monospace": return s.family_monospace
 	case "cursive": return s.family_cursive
 	case "fantasy": return s.family_fantasy
-	case "system-ui", "ui-sans-serif", "-apple-system", "ui-rounded": return s.family_system_ui
+	case FONT_SYSTEM_UI, "ui-sans-serif", "-apple-system", "ui-rounded": return s.family_system_ui
 	}
 	return ""
 }

@@ -1,0 +1,11 @@
+#module style
+
+// Fontconfig resolves generic names with the system's configuration.
+FONT\    _SERIF :: "serif"
+FONT_SANS_SERIF :: "sans-serif"
+FONT_MONOSPACE :: "monospace"
+FONT_CURSIVE :: "cursive"
+FONT_FANTASY :: "fantasy"
+FONT_EMOJI :: "emoji"
+FONT_MATH :: "math"
+FONT_FANGSONG :: "FangSong"

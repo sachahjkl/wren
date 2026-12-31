@@ -1,0 +1,144 @@
+#module browser
+
+#import "base:target"
+#import "std:testing"
+#import "trame:config"
+#import "trame:font"
+#import "wb:dom"
+#import "wb:html"
+#import "wb:style"
+
+@(test)
+home_uses_the_system_ui_faces :: proc(t: ^testing.T) {
+	UI\  _PREF :: "font.family.system_ui"
+	SERIF_PREF :: "font.family.serif"
+	app      := test_app(t)
+	app.prefs = config.prefs_make()
+	defer config.prefs_destroy(&app.prefs)
+	style.register_prefs(&app.prefs)
+	settings := style.settings_from_prefs(&app.prefs)
+	defer style.settings_destroy(&settings)
+	default_serif := target.OS == .Linux ?"serif": "Times New Roman"
+	testing.expect_value(t, settings.family_system_ui, "system-ui")
+	testing.expect_value(t, settings.default_generic, "serif")
+	testing.expect_value(t, settings.family_serif, default_serif)
+
+	doc := dom.document_create(nil)
+	defer dom.document_destroy(doc)
+	// Use the home stylesheet as shipped; home_html only substitutes content and colours.
+	html.parse_into(doc, doc.root, transmute([]byte) HOME_TEMPLATE, len(HOME_TEMPLATE))
+	engine := style.engine_make(settings)
+	defer style.engine_destroy(engine)
+	style.sync_document_sheets(engine, doc, HOME_URL)
+	styled := style.compute_styles(engine, doc, {})
+	defer style.styled_destroy(styled)
+	body    := style.style_of(styled, dom.find_first_by_tag(doc, "body"))
+	heading := dom.find_first_by_tag(doc, "h1")
+	title   := style.style_of(styled, heading)
+	text    := dom.text_content(doc, heading)
+	if !testing.expect(t, body != nil && title != nil, "compute the home page's body and title styles") do return
+	testing.expect_value(t, text, "Wren")
+
+	regular := body.inherited_group
+	bold    := title.inherited_group
+	testing.expect_value(t, regular.font_weight, u16(FONT_WEIGHT_NORMAL))
+	testing.expect_value(t, bold.font_weight, u16(FONT_WEIGHT_BOLD))
+
+	for inherited in ([]^style.Inherited_Group { regular, bold }) {
+		if testing.expect_value(t, len(inherited.font_family), 1) {
+			testing.expect_value(t, inherited.font_family[0], "system-ui")
+		}
+	}
+
+	state := &app.fonts
+	font.init(state)
+	defer font.destroy(state)
+	preload  := fonts_preload_start(app)
+	started  := preload.th != nil
+	finished := fonts_preload_finish(app, preload)
+	page_fonts: Page_Fonts
+	page_fonts_init(&page_fonts, state, app.ui_font)
+	defer page_fonts_destroy(&page_fonts)
+	fonts_preload_adopt(&page_fonts, preload)
+	if !testing.expect(t, started && finished, "the font worker loads the startup fonts") do return
+
+	// A direct request for each expected face must hit the worker's cache before page resolution.
+	cached := state.keys.count
+	normal_face, normal_ok := font.load_system(state, "system-ui", FONT_WEIGHT_NORMAL)
+	bold_face, bold_ok     := font.load_system(state, "system-ui", FONT_WEIGHT_BOLD)
+	serif, serif_ok        := font.load_system(state, default_serif, FONT_WEIGHT_NORMAL)
+	serif_bold, serif_bold_ok := font.load_system(state, default_serif, FONT_WEIGHT_BOLD)
+	testing.expect_value(t, state.keys.count, cached)
+	if !testing.expect(t, normal_ok && bold_ok && serif_ok && serif_bold_ok, "load both UI and serif weights") do return
+	#if target.OS == .Windows {
+		segoe_normal, _ := font.load_system(state, "Segoe UI", FONT_WEIGHT_NORMAL)
+		segoe_bold, _   := font.load_system(state, "Segoe UI", FONT_WEIGHT_BOLD)
+		testing.expect_value(t, segoe_normal, normal_face)
+		testing.expect_value(t, segoe_bold, bold_face)
+		testing.expect_value(t, app.ui_font, normal_face)
+		testing.expect_value(t, state.keys.count, cached)
+	}
+	// A limited Fontconfig setup can map both requests to the same face. Still require the exact result for each.
+	if target.OS != .Linux {
+		testing.expect(t, normal_face != bold_face, "regular and bold UI faces are distinct")
+		testing.expect(t, normal_face != serif && bold_face != serif_bold, "UI and serif faces are distinct")
+	}
+
+	expect_face :: proc(t: ^testing.T, state: ^font.State, actual, expected: font.Font_Id, size: f32, text: string) {
+		shaped := font.shape(state, actual, size, text, {one_run = true}, context.temp_allocator)
+		if !testing.expect(t, len(shaped.glyphs) > 0 && shaped.width > 0, "shape visible text") do return
+
+		for glyph in shaped.glyphs {
+			testing.expect(t, glyph.id != 0, "the requested face covers the glyph")
+			testing.expect_value(t, glyph.face, expected)
+		}
+	}
+
+	expect_face(t, state, resolve_font(&page_fonts, regular.font_family, regular.font_weight, false, &settings),
+		normal_face, regular.font_size, text)
+	expect_face(t, state, resolve_font(&page_fonts, bold.font_family, bold.font_weight, false, &settings),
+		bold_face, bold.font_size, text)
+	expect_face(t, state, resolve_font(&page_fonts, nil, regular.font_weight, false, &settings),
+		serif, regular.font_size, text)
+	expect_face(t, state, resolve_font(&page_fonts, nil, bold.font_weight, false, &settings),
+		serif_bold, bold.font_size, text)
+
+	// The legacy name falls back to the UI family only when the system has no face of that name.
+	legacy, legacy_ok := font.load_system(state, "BlinkMacSystemFont", FONT_WEIGHT_NORMAL)
+	expect_face(t, state, resolve_font(&page_fonts, {"BlinkMacSystemFont"}, FONT_WEIGHT_NORMAL, false, &settings),
+		legacy_ok ?legacy: normal_face, regular.font_size, text)
+
+	if !testing.expect_value(t, config.set_string(&app.prefs, UI_PREF, style.FONT_MONOSPACE), config.Set_Error.None) do return
+	ui_settings := style.settings_from_prefs(&app.prefs)
+	defer style.settings_destroy(&ui_settings)
+	page_fonts_forget(&page_fonts) // A preference change invalidates cached cascades in the browser.
+	mono, mono_ok := font.load_system(state, style.FONT_MONOSPACE, FONT_WEIGHT_NORMAL)
+	sans, sans_ok := font.load_system(state, style.FONT_SANS_SERIF, FONT_WEIGHT_NORMAL)
+	if !testing.expect(t, mono_ok && sans_ok, "load the preference override and the explicit family") do return
+	if target.OS != .Linux {
+		testing.expect(t, mono != normal_face && mono != serif && mono != sans, "the override is distinct")
+	}
+
+	for families in ([][]string { regular.font_family, { "-apple-system" }, { "ui-sans-serif" }, { "ui-rounded" } }) {
+		expect_face(t, state, resolve_font(&page_fonts, families, FONT_WEIGHT_NORMAL, false, &ui_settings),
+			mono, regular.font_size, text)
+	}
+
+	MISSING_FAMILY :: "Wren Test Missing Family"
+	expect_face(t, state, resolve_font(&page_fonts, {MISSING_FAMILY, style.FONT_SANS_SERIF, "system-ui"}, FONT_WEIGHT_NORMAL, false, &ui_settings),
+		sans, regular.font_size, text)
+	cached    = state.keys.count
+	_, found := font.load_system(state, MISSING_FAMILY, FONT_WEIGHT_NORMAL)
+	testing.expect(t, !found, "the system rejects an absent explicit family")
+	testing.expect_value(t, state.keys.count, cached)
+
+	if !testing.expect_value(t, config.set_string(&app.prefs, SERIF_PREF, style.FONT_MONOSPACE), config.Set_Error.None) do return
+	serif_settings := style.settings_from_prefs(&app.prefs)
+	defer style.settings_destroy(&serif_settings)
+	page_fonts_forget(&page_fonts)
+
+	for families in ([][]string { nil, { "ui-serif", style.FONT_SANS_SERIF } }) {
+		expect_face(t, state, resolve_font(&page_fonts, families, FONT_WEIGHT_NORMAL, false, &serif_settings),
+			mono, regular.font_size, text)
+	}
+}
