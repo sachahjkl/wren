@@ -9,6 +9,7 @@
 #import "std:testing"
 #import "trame:draw"
 #import "trame:font"
+#import "trame:lucide"
 #import "trame:platform"
 #import "trame:render"
 #import "trame:ui"
@@ -783,12 +784,28 @@ palette_table_follows_the_registry :: proc(t: ^testing.T) {
 	list := commands(app)
 	testing.expect_value(t, len(pt.table), len(pt.rows))
 
+	// The registry and palette can be built before the updater starts.
+	can_update :: target.OS == .Windows && APP_CHANNEL == .Release && APP_VERSION_LABEL == ""
+	#assert(UPDATES_SELF == can_update, "Only unlabelled Windows releases have an updater")
+	update_label :: "Check for updates" #if can_update else "View latest release"
+	update_icon :: lucide.REFRESH_CW #if can_update else lucide.EXTERNAL_LINK
+	update_row_found := false
+
 	for c, k in pt.table {
 		cmd := &list[pt.rows[k]]
 		testing.expectf(t, !cmd.hidden, "{} is hidden, and listed", cmd.id)
 		testing.expect_value(t, c.id, cmd.id)
 		testing.expectf(t, c.toggle == (cmd.checked != nil), "{}: a switch is a command with a state", cmd.id)
+		if c.id == "browser.check_updates" {
+			update_row_found = true
+			testing.expect_value(t, c.label, update_label)
+			testing.expect_value(t, c.icon, update_icon)
+			testing.expect_value(t, cmd.label, update_label)
+			testing.expect_value(t, cmd.icon, update_icon)
+		}
 	}
+
+	testing.expect(t, update_row_found, "The palette lists the update command")
 
 	main_menu := command(app, "browser.main_menu")
 	testing.expect(t, main_menu != nil && main_menu.hidden)

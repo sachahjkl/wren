@@ -451,11 +451,12 @@ standard_settings_have_wren_defaults :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.string_of(&p, "browser.ui.chrome_style"), "modern")
 	testing.expect_value(t, config.float_of(&p, "appearance.font_size"), 15)
 	testing.expect_value(t, config.bool_of(&p, "window.system_title"), false)
-	#if UPDATES_SELF {
+	can_update :: target.OS == .Windows && APP_CHANNEL == .Release && APP_VERSION_LABEL == ""
+	testing.expect_value(t, collections.has(&p.index, "update.auto"), can_update)
+	testing.expect_value(t, collections.has(&p.index, "update.base_url"), can_update)
+	#if can_update {
 		testing.expect_value(t, config.bool_of(&p, "update.auto"), false)
 		testing.expect_value(t, config.string_of(&p, "update.base_url"), "") // (the updater's own folder: the latest release)
-	} else {
-		testing.expect(t, !collections.has(&p.index, "update.auto"), "no Updates set where Wren does not update itself")
 	}
 	testing.expect_value(t, config.float_of(&p, "scrolling.autoscroll.max_speed"), AUTOSCROLL_TOP_SPEED)
 	testing.expect_value(t, config.float_of(&p, "scrolling.autoscroll.full_dist"), AUTOSCROLL_FULL_DISTANCE)

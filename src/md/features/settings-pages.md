@@ -28,10 +28,12 @@ is gone.
   it. Wren's old Setup never started the installed copy.
 - **Wren's own choices stay Wren's**: Add to PATH, Register as a browser, and Update by itself (where Wren updates
   itself). An install writes what was ticked into the preferences, as before.
-- **Updates only on Windows, only in a release build.** The Linux release is a `tar.gz` and Nix updates its package: no
-  release publishes `update-linux-x64.json`, and the updater would read the 404 as "up to date". There the Updates set
-  is not registered, and the command "Check for updates" opens the release page. A development or labelled build is
-  updated by hand: no updater runs.
+- **Updates only in unlabelled Windows releases.** The platform adapter sets `UPDATES_SELF` for the command registry,
+  Setup, About, System preferences, and updater startup. The registry can be built before the updater starts, so its
+  label cannot depend on the updater pointer. Linux releases have no `update-linux-x64.json` manifest. The updater
+  treats a missing manifest as "up to date".
+  Builds with the updater offer "Check for updates". Other builds offer "View latest release" and open the release page
+  in a tab. Opening the page does not determine whether an update is available, so it needs no toast.
 - **The manifest is the one the release already signs** (`wrentool package`: `update.manifest_of`, `update.sign` with
   `PRODUCT`). The updater reads `releases/latest/download/update-windows-x64.json`, where the old check read
   `releases/download/v<version>/`: GitHub serves the latest release's assets there.

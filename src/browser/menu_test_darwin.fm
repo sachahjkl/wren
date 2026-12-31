@@ -56,6 +56,10 @@ wren_native_menu_model_uses_registry_state :: proc(t: ^testing.T) {
 	testing.expect(t, empty[save].disabled && empty[source].disabled && empty[qr].disabled)
 	testing.expect(t, empty[close_tab].key == "" && empty[settings].key == ",")
 	testing.expect_value(t, empty[reload].title, i18n.tr(command(app, "nav.reload").label))
+	updates := command(app, "browser.check_updates")
+	if testing.expect(t, updates != nil) {
+		testing.expect_value(t, updates.label, "View latest release")
+	}
 
 	// A tab at its second history entry can go back.
 	document: page.Page

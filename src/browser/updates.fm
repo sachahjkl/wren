@@ -7,10 +7,8 @@
 // now (the settings' System page, the command "Check for updates"). What stays Wren's: its words (update.notice in a
 // message), the badge in its status bar, and its restart (App.relaunch, once this Wren let go of its profile).
 //
-// Only where Wren's release is a program to replace (UPDATES_SELF: Windows; Linux ships a tar.gz, or Nix updates it), and
-// never in a development or labelled build: those are updated by hand.
+// Only unlabelled Windows releases have an updater.
 
-fmt :: #import "std:format"
 #import "std:strings"
 #import "trame:platform"
 prefs_page :: #import "trame:prefs_page"
@@ -20,8 +18,6 @@ update :: #import "trame:update"
 
 // The repository whose latest release is read (update.base_url, when set, names another folder: a mirror, a test).
 UPDATE_REPOSITORY :: "sachahjkl/wren"
-
-// (updates_start and UPDATES_SELF: updates_windows.odin, updates_other.odin)
 
 // On the updater's thread: the loop wakes, and its next frame reads the state (updates_frame).
 // Each frame: update.auto applied as the preference and the install say now, and each change of the updater said once.
@@ -33,11 +29,9 @@ updates_frame :: proc(app: ^App) {
 	if words, bad := update.notice(st); words != "" { announce(app, bad ?ui.Toast_Kind.Warn: ui.Toast_Kind.Info, words) }
 }
 
-// The command "Check for updates": the answer comes as a message (update.notice). Where Wren does not update itself, the
-// way a person gets a new version.
+// The release page opens in a tab. An updater reports its result through update.notice.
 updates_check_now :: proc(app: ^App) {
 	if app.updates.updater == nil {
-		announce(app, .Info, fmt.temp("{} does not update itself here: a new version is on its release page.", APP_NAME))
 		tab_open(app, "https://github.com/" + UPDATE_REPOSITORY + "/releases/latest", origin = .User)
 		return
 	}

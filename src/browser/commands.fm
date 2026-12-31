@@ -657,7 +657,8 @@ commands_build :: proc(r: ^Command_Registry) {
 				config.set_from_string(&app.prefs, "blocker.enabled", app.bl.b.cfg.enabled ?"false": "true", .User)
 				if t != nil && t.kind == .Web { reload(app, t) }
 			}})
-	add(r, {id = "browser.check_updates", label = "Check for updates", group = "Browser", tags = command_words(r, "update upgrade new version release github latest"),
+	add(r, { id = "browser.check_updates", label = i18n.later("Check for updates") #if UPDATES_SELF else i18n.later("View latest release"),
+			group = "Browser", tags = command_words(r, "update upgrade new version release github latest"),
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { updates_check_now(app) } })
 	add(r, {id = "browser.install_update", label = "Install the update", group = "Browser", tags = command_words(r, "update upgrade install new version signed release"),
 			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return updates_on_offer(app) },

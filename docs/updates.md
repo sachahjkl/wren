@@ -1,8 +1,9 @@
 # Updates
 
-Wren on Windows installs a new release itself, and only a program that Froment Software signed. The update state is in
-about:settings, on the System page, under **Update by itself**: what the updater knows, **Check now**, **Install** when a
-version is on offer, **Restart now** once it is in place. The status bar shows the same offer.
+Unlabelled Windows release builds can install an update signed by Froment Software. Select **Check for updates** to check
+for a newer version. See the update state under **Update by itself** on the System page in about:settings. Select **Check now**
+to check again, **Install** when an update is available, or **Restart now** after installation.
+The status bar shows the same offer.
 
 ## How it works
 
@@ -20,9 +21,9 @@ once a day, and installs what it finds. Any other copy (a standalone or portable
 
 ## Limits
 
-- Windows only. The Linux release is a tar.gz, and the Nix package is updated by Nix: "Check for updates" opens the
-  release page.
-- Development and labelled builds are not releases: they have no updater and are updated by hand.
+- On Linux, macOS, and in development or labelled builds, **View latest release** opens the GitHub release page in a
+  tab. Wren does not check for a newer version or start a download. These builds do not offer **Update by itself**.
+- Update the Nix package through Nix. The Linux release is a tar.gz. The Apple Silicon build is a development build.
 - The update key is not the license key. A leaked license key cannot sign an update.
 
 ## Another folder of releases
