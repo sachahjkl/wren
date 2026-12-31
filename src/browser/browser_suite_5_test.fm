@@ -408,34 +408,47 @@ session_damaged_files :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(urls), 0)
 }
 
-// settings page test
-// Every preference about:settings lists is registered and on one page only; the pages are each other's. The categories of
-// the registry stay about:config's: a page lists its preferences by name.
+// The page lists include preferences for optional capabilities. Trame shows only registered preferences.
 @(test)
-settings_pages_name_registered_preferences :: proc(t: ^testing.T) {
-	test_app(t)
-	p := config.prefs_make()
-	defer config.prefs_destroy(&p)
-	register_all_prefs(&p)
+settings_pages_name_registered_preferences :: proc(test: ^testing.T) {
+	test_app(test)
+	preferences := config.prefs_make()
+	defer config.prefs_destroy(&preferences)
+	register_all_prefs(&preferences)
 	pages := collections.map_make(string, bool, 0, context.temp_allocator)
 	named := collections.map_make(string, string, 0, context.temp_allocator)
 
-	for pg in SETTINGS_PAGES {
-		testing.expect(t, !(collections.get(&pages, pg.category) or_else {}), pg.category)
-		_ = collections.set(&pages, pg.category, true)
+	update\    _preference :: "update.auto"
+	renderer\  _preference :: "appearance.text.renderer"
+	rendering\ _preference :: "appearance.text.rendering"
 
-		for name in pg.names {
-			// (registered on Windows alone: elsewhere Slug is the only text renderer, and Wren does not update itself
-			// (updates.odin); the page skips them)
-			#if target.OS != .Windows {
-				if name == "appearance.text.renderer" || name == "appearance.text.rendering" || name == "update.auto" { continue }
+	for page_definition in SETTINGS_PAGES {
+		category := page_definition.category
+		testing.expectf(test, !collections.has(&pages, category), "about:settings repeats page {:q}", category)
+		_ = collections.set(&pages, category, true)
+
+		for name in page_definition.names {
+			expected := true
+			switch name {
+			case update_preference:
+				expected = UPDATES_SELF
+			case renderer_preference, rendering_preference:
+				expected = target.OS == .Windows
 			}
-			_, ok := collections.get(&p.index, name)
-			testing.expectf(t, ok, "about:settings lists {}, which is not registered", name)
-			if other, twice := collections.get(&named, name); twice { testing.expectf(t, false, "{} is on {:q} and {:q}", name, other, pg.category) }
-			_ = collections.set(&named, name, pg.category)
+			registered := collections.has(&preferences.index, name)
+			testing.expectf(test, registered == expected, "about:settings preference {}: registered {}, expected {}", name, registered, expected)
+
+			if other_category, duplicate := collections.get(&named, name); duplicate {
+				testing.expectf(test, false, "{} is on {:q} and {:q}", name, other_category, category)
+			}
+			_ = collections.set(&named, name, category)
 		}
 	}
+
+	// Removing a conditional preference from the page list must fail even on a build that hides it.
+	testing.expect_value(test, collections.get(&named, update_preference) or_else "", "system")
+	testing.expect_value(test, collections.get(&named, renderer_preference) or_else "", "text")
+	testing.expect_value(test, collections.get(&named, rendering_preference) or_else "", "text")
 }
 
 // Wren's look and its old habits are the standard settings' defaults (settings.odin STANDARD_DEFAULTS and its values), and the

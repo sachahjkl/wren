@@ -28,6 +28,7 @@ src/tools/e2e/remote_channel.odin 3  # a Wren with no channel can only be watche
 src/tools/e2e/scroll_driven.odin 1  # wait_at_rest: the animations a scroll started have ended (1.1)
 src/tools/e2e/two_apps.odin 1  # a futex with a timeout: the two browsers meet at a barrier on their own threads; the timeout only ends a failing run
 src/tools/e2e/web_workers.odin 1  # the loop's own wait while a timer is armed: a worker's message ends it sooner
+src/tools/e2e/whole_frames.fm 1  # Zoom layout waits for a submitted chrome frame. The futex timeout fails the test if that signal never arrives.
 src/tools/test_all/cache_test.odin 3  # a file's stamp must change: the file system's clock is what is tested against
 src/tools/test_all/scheduler_test.odin 2  # tasks that stay until told: the scheduler under test has no signal for them
 src/wasm/shared_memory_test.odin 1  # base.await: the other side runs on its own thread; its result is the state (1.9)

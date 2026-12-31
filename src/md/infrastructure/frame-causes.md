@@ -14,6 +14,14 @@ Diagnostics and video statistics count successful chrome submissions. A wait for
 several entries. Only the entry that submits the picture advances that count. Never undo an entry:
 a nested poll can already have observed it.
 
+The whole-frame zoom scenarios hold the page worker in the article's intrinsic sizing callback.
+While that callback is installed, an outer build or a nested style build can drain the post before layout.
+Requeue it for the next build. Only nested layout builds can record or confirm a submission while the worker waits.
+The installed callback identifies the borrowed gate, so a post drained after restoration cannot access it.
+Check the pixels of the confirmed submission in the timeline. For the trim scenario,
+trim after the initial scroll and recording setup so no full paint can replace the retained target
+before the zoom.
+
 Prepare the Windows title icon before either chrome build. Browser windows share the renderer's
 textures, with one icon per pixel size. A new graphics device keeps the handles but loses the
 pixels, so upload them again before the build can use them. The build only reads the prepared icon.

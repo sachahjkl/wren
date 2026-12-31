@@ -4,12 +4,16 @@
 // interface: a tab closed in the back, a Ctrl+wheel over a long page. A settled capture sees none of this: what the eye sees is one frame of 16 ms.
 
 fmt :: #import "std:format"
+#import "std:sync"
+#import "std:temporal"
 #import "std:testing"
 #import "trame:draw"
 #import "trame:render"
 #import "trame:ui"
+#import "wb:base"
 #import "wb:browser"
 #import "wb:e2e"
+#import "wb:layout"
 #import "std:collections"
 
 @(private = "file") WINDOW_SIZE :: [1000, 700]
@@ -20,17 +24,13 @@ fmt :: #import "std:format"
 // A pixel of the toolbar above the page, of the status bar from the window's corner.
 @(private = "file") TOOLBAR_ABOVE_PAGE :: 10
 @(private = "file") STATUS_MARGIN :: [5, 3]
-// The long page: a Ctrl+wheel lays it out on the page thread (browser.shell.page_thread), with chrome frames meanwhile. Its background is PAGE_COLOR, the article's column
-// fills the middle of the window at every zoom.
+// The article's SVG diagrams give the zoom layout an intrinsic sizing callback.
 @(private = "file") ARTICLE :: "examples/site/zoom_article.html"
-@(private = "file") SCROLLED_NOTCHES :: 12
-@(private = "file") SCROLL_SETTLE_FRAMES :: 30
 @(private = "file") ZOOM_NOTCHES := [4]f64 {-1, -1, 1, 1}
-@(private = "file") ZOOM_ROUNDS_MOST :: 8
-@(private = "file") PAPER_COLOR := e2e.Color {250, 248, 240, 255}
-// How far in from the page area's top and bottom its column is looked at, and how much of it: half its width, its height.
-@(private = "file") EDGE_PX :: 20
-@(private = "file") BAND :: [100, 8]
+// A zero threshold sends even a short measured layout to the page worker.
+@(private = "file") PAGE_WORKER_THRESHOLD :: "browser.shell.page_thread_min_ms=0"
+// The timeline starts at frame zero.
+@(private = "file") NO_TIMELINE_FRAME :: -1
 
 @(private = "file")
 pixel_of :: proc(f: browser.Tl_Frame, x, y: int) -> e2e.Color {
@@ -129,47 +129,164 @@ a_tab_closed_by_a_middle_click_leaves_every_frame_whole :: proc(t: ^testing.T) {
 @(test)
 a_tab_closed_in_the_sidebar_leaves_every_frame_whole :: proc(t: ^testing.T) { close_in_the_back(t, .Middle_Click, -1, { "browser.tabs.position=left" }) }
 
-// The article's column at both ends of the page area, in each frame of four Ctrl+wheels: never only the page's background, which a chrome frame used to show where the last
-// pixels, moved by the zoom's new offsets, had left.
 @(private = "file")
-zoom_frames :: proc(t: ^testing.T, s: ^e2e.Session) {
-	e2e.scroll(s, SCROLLED_NOTCHES)
-	e2e.wait_frames(s, SCROLL_SETTLE_FRAMES)
-	chrome_frames := 0
+Zoom_Layout_Gate :: struct {
+	original:         layout.Replaced_Api,
+	interface_thread: int,
+	waiting:       Atomic(bool),
+	submission:    sync.Futex,
+	entered:       bool, // Owned by the page worker.
+	released:      bool, // Read by the test after the page worker completes.
+	repost_failed: bool,
+	previous_submissions: u64,
+	previous\  _frame:    int,
+	submitted\ _frame:    int,
+	snapshots_at_submit:  u64,
+}
 
-	// (a chrome frame comes when a layout outlasts a frame, which a fast layout may not: the zooms again until one has, they end where they began)
-	for _ in 0..<ZOOM_ROUNDS_MOST {
-		record(s)
+@(private = "file")
+gated_intrinsic_size :: proc(user: rawptr, node: base.Handle) -> (f32, f32, bool) {
+	LAYOUT_DEADLINE :: 10 * temporal.Second // Below the scenario's barrier deadline.
+	gate := (^Zoom_Layout_Gate)(user)
+	if sync.current_thread_id() != gate.interface_thread && !gate.entered {
+		gate.entered = true
+		start       := temporal.monotonic_now()
+		gate.waiting.store(true, .Release)
+		defer gate.waiting.store(false, .Release)
 
-		for notches in ZOOM_NOTCHES {
-			e2e.scroll(s, notches, ctrl = true)
-			e2e.wait_frames(s, FRAMES_AFTER)
+		for gate.submission.load(.Acquire) == 0 {
+			remaining := LAYOUT_DEADLINE - temporal.monotonic_since(start)
+			if remaining <= 0 do break
+			_ = sync.futex_wait_with_timeout(&gate.submission, 0, remaining)
 		}
 
-		frames := recorded(t, s)
-		page   := s.app.active.page_rect
+		gate.released = gate.submission.load(.Acquire) != 0
+	}
+	return gate.original.intrinsic(gate.original.user, node)
+}
 
-		for f in frames {
-			if f.nested { chrome_frames += 1 }
-
-			for y in ([2]int { int(page.min.y) + EDGE_PX, int(page.max.y) - EDGE_PX }) {
-				testing.expectf(t, paper_at(f, y), "the article at y {} in frame {} (a chrome frame: {})", y, f.n, f.nested)
-			}
+@(private = "file")
+observe_zoom_submission :: proc(data: rawptr, _: u64) {
+	application := (^browser.App)(data)
+	replaced    := application.page_render.replaced
+	chrome      := &application.chrome_frames
+	// A queued post can outlive the gate. The installed sizing callback owns the borrow.
+	if replaced.intrinsic != gated_intrinsic_size do return
+	gate := (^Zoom_Layout_Gate)(replaced.user)
+	if chrome.nested && chrome.page_work == .Layout && gate.waiting.load(.Acquire) {
+		// A build post runs after entry but before submission. Observe the previous build's submission.
+		if gate.previous_frame != NO_TIMELINE_FRAME && chrome.submissions > gate.previous_submissions {
+			gate.submitted_frame     = gate.previous_frame
+			gate.snapshots_at_submit = chrome.captured
+			gate.submission.store(1, .Release)
+			sync.futex_signal(&gate.submission)
+			return
 		}
+		gate.previous_submissions = chrome.submissions
+		gate.previous_frame       = application.remote.tl.seen
+	} else {
+		gate.previous_frame = NO_TIMELINE_FRAME
+	}
+	if !ui.post_state(application.active.ui, observe_zoom_submission, application) {
+		gate.repost_failed = true
+	}
+}
 
-		forget(s)
-		if chrome_frames > 0 do break
+@(private = "file")
+first_zoom :: proc(test: ^testing.T, session: ^e2e.Session, trim: bool) -> int {
+	context      = session.ctx
+	application := session.app
+	state       := application.active.ui
+	gate := Zoom_Layout_Gate {
+		original = application.page_render.replaced, interface_thread = sync.current_thread_id(),
+		previous_frame = NO_TIMELINE_FRAME, submitted_frame = NO_TIMELINE_FRAME,
+	}
+	browser.set_replaced_sizes({
+			user      = &gate,
+			intrinsic = gated_intrinsic_size,
+			ratio = proc(user: rawptr, node: base.Handle) -> f32 {
+				gate := (^Zoom_Layout_Gate)(user)
+				return gate.original.ratio(gate.original.user, node)
+			},
+		})
+	defer browser.set_replaced_sizes(gate.original)
+
+	snapshots := application.chrome_frames.captured
+	if trim {
+		tab    := browser.current_tab(application)
+		before := browser.shell_picture(application, tab)
+		if !testing.expect(test, before != nil, "The page has a retained picture before trim.") do return NO_TIMELINE_FRAME
+		texture    := before.image.image.tex
+		generation := render.targets_generation(&application.r)
+		browser.memory_trim(application)
+		after := browser.shell_picture(application, tab)
+		if !testing.expect(test, after != nil, "Trim preserves the page picture.") do return NO_TIMELINE_FRAME
+		testing.expect_value(test, after.image.image.tex, texture)
+		testing.expect_value(test, after.gen, render.targets_generation(&application.r))
+		testing.expect(test, after.gen != generation, "Trim releases the other renderer targets.")
 	}
 
-	testing.expect(t, chrome_frames > 0, "the layouts of the zoom ran on the page thread, with chrome frames")
+	// A repost must stay queued for the next build so a submission can occur in between.
+	POSTS_PER_BUILD :: 1
+	previous_budget  := state.post_budget
+	state.post_budget = POSTS_PER_BUILD
+	defer state.post_budget = previous_budget
+	if !testing.expect(test, ui.post_state(state, observe_zoom_submission, application), "Queue the chrome build post.") do return NO_TIMELINE_FRAME
+	// Mark the queue as pending without running the observer before the first build.
+	_ = ui.drain_posts(state, 0)
+
+	e2e.scroll(session, ZOOM_NOTCHES[0], ctrl = true)
+	testing.expect(test, !gate.repost_failed, "Requeue the chrome build post until a layout submission.")
+	testing.expect(test, gate.released, "The page worker received a chrome submission during zoom layout.")
+	if trim { testing.expect_value(test, gate.snapshots_at_submit, snapshots) }
+	return gate.submitted_frame
+}
+
+// Each frame of four Ctrl+wheels must show the article at both ends of the page area.
+@(private = "file")
+zoom_frames :: proc(test: ^testing.T, session: ^e2e.Session, trim := false) {
+	// Move down the article so the zoom must preserve its scrolled picture.
+	SCROLLED_NOTCHES :: 12
+	SCROLL_SETTLE_FRAMES :: 30
+	// Sample inside the page without touching its boundary with the chrome.
+	PAGE_EDGE_INSET :: 20
+	e2e.scroll(session, SCROLLED_NOTCHES)
+	e2e.wait_frames(session, SCROLL_SETTLE_FRAMES)
+	record(session)
+	defer forget(session)
+	submitted_frame := first_zoom(test, session, trim)
+	e2e.wait_frames(session, FRAMES_AFTER)
+
+	for notches in ZOOM_NOTCHES[1:] {
+		e2e.scroll(session, notches, ctrl = true)
+		e2e.wait_frames(session, FRAMES_AFTER)
+	}
+
+	frames         := recorded(test, session)
+	page_rectangle := session.app.active.page_rect
+	recorded_submission := false
+
+	for frame in frames {
+		if frame.n == submitted_frame && frame.nested { recorded_submission = true }
+
+		for y in ([2]int { int(page_rectangle.min.y) + PAGE_EDGE_INSET, int(page_rectangle.max.y) - PAGE_EDGE_INSET }) {
+			testing.expectf(test, paper_at(frame, y), "the article at y {} in frame {} (a chrome frame: {})", y, frame.n, frame.nested)
+		}
+	}
+
+	testing.expect(test, recorded_submission, "The timeline contains the chrome submission made during zoom layout.")
 }
 
 // The article's paper in a band around the middle of the window at `y` (its text and its tables leave some of it in any band).
 @(private = "file")
-paper_at :: proc(f: browser.Tl_Frame, y: int) -> bool {
-	for row in y..<y + BAND.y {
-		for x in f.w / 2 - BAND.x..<f.w / 2 + BAND.x {
-			if near(pixel_of(f, x, row), PAPER_COLOR) do return true
+paper_at :: proc(frame: browser.Tl_Frame, y: int) -> bool {
+	PAPER_COLOR :: e2e.Color {250, 248, 240, 255} // The article's background.
+	BAND_HALF_WIDTH :: 100
+	BAND_HEIGHT :: 8
+
+	for row in y..<y + BAND_HEIGHT {
+		for x in frame.w / 2 - BAND_HALF_WIDTH..<frame.w / 2 + BAND_HALF_WIDTH {
+			if near(pixel_of(frame, x, row), PAPER_COLOR) do return true
 		}
 	}
 
@@ -177,37 +294,30 @@ paper_at :: proc(f: browser.Tl_Frame, y: int) -> bool {
 }
 
 @(test)
-ctrl_wheel_over_a_long_page_keeps_it_in_every_frame :: proc(t: ^testing.T) {
-	s := e2e.start(t, {pixels = true, size = WINDOW_SIZE, url = e2e.file_url(fmt.temp("{}/{}", e2e.repo_root(), ARTICLE))})
-	zoom_frames(t, s)
+ctrl_wheel_over_a_long_page_keeps_it_in_every_frame :: proc(test: ^testing.T) {
+	session := e2e.start(test, {pixels = true, size = WINDOW_SIZE, prefs = {PAGE_WORKER_THRESHOLD}, url = e2e.file_url(fmt.temp("{}/{}", e2e.repo_root(), ARTICLE))})
+	zoom_frames(test, session)
 }
 
 // An idle browser gives its layer targets back (memory_trim.odin), but the picture of the page on screen: it went with them, and the first chrome frame after an
 // idle moment showed the page's background alone (seen with two tests in a process, whose wait reached the idle time).
 @(test)
-a_trim_leaves_the_chrome_frames_the_page_on_screen :: proc(t: ^testing.T) {
-	s := e2e.start(t, {pixels = true, size = WINDOW_SIZE, url = e2e.file_url(fmt.temp("{}/{}", e2e.repo_root(), ARTICLE))})
-	e2e.wait_frames(s, SCROLL_SETTLE_FRAMES)
-	context = s.ctx
-	tab    := browser.current_tab(s.app)
-	testing.expect(t, browser.shell_snapshot_of(tab.id) != nil, "a picture of the page is kept")
-	browser.memory_trim(s.app)
-	kept := browser.shell_snapshot_of(tab.id)
-	testing.expect_value(t, kept.gen, render.targets_generation(&s.app.r))
-	zoom_frames(t, s)
+a_trim_leaves_the_chrome_frames_the_page_on_screen :: proc(test: ^testing.T) {
+	session := e2e.start(test, {pixels = true, size = WINDOW_SIZE, prefs = {PAGE_WORKER_THRESHOLD}, url = e2e.file_url(fmt.temp("{}/{}", e2e.repo_root(), ARTICLE))})
+	zoom_frames(test, session, trim = true)
 }
 
 // (shown after it loaded in the back: no frame of it has been kept yet)
 @(test)
-ctrl_wheel_over_a_page_just_shown_keeps_it_in_every_frame :: proc(t: ^testing.T) {
-	s    := e2e.start(t, {pixels = true, size = WINDOW_SIZE, url = "about:blank"})
-	id   := e2e.new_tab(s, e2e.file_url(fmt.temp("{}/{}", e2e.repo_root(), ARTICLE)), background = true)
-	s.tab = id
-	e2e.wait_load(s)
-	e2e.wait_frames(s, FRAMES_AFTER)
-	e2e.activate_tab(s, id)
-	e2e.wait_frames(s, FRAMES_AFTER)
-	zoom_frames(t, s)
+ctrl_wheel_over_a_page_just_shown_keeps_it_in_every_frame :: proc(test: ^testing.T) {
+	session        := e2e.start(test, {pixels = true, size = WINDOW_SIZE, prefs = {PAGE_WORKER_THRESHOLD}, url = "about:blank"})
+	tab_identifier := e2e.new_tab(session, e2e.file_url(fmt.temp("{}/{}", e2e.repo_root(), ARTICLE)), background = true)
+	session.tab     = tab_identifier
+	e2e.wait_load(session)
+	e2e.wait_frames(session, FRAMES_AFTER)
+	e2e.activate_tab(session, tab_identifier)
+	e2e.wait_frames(session, FRAMES_AFTER)
+	zoom_frames(test, session)
 }
 
 // The tab's close button, under the pointer's hover if it needs it.

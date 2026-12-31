@@ -53,8 +53,9 @@ Changing the decoder affects new players. Videos already playing keep their deco
 - **Rysana Mono**: Wren uses the embedded font for monospace text in its interface by default, including the status bar and developer tools.
 
 ### Fixed
-- **View latest release**: Builds without the updater open the release page in a tab without reporting that an update is
-available. Windows development and labelled builds no longer show the **Update by itself** option.
+- **View latest release**: On Linux and macOS, this command opens the release page without announcing an available update.
+Windows development builds and builds with a version label use the same command.
+Only Windows releases without a version label show **Update by itself**.
 - **Linux download instructions.** The archive identifies its Wren version, lists the ALSA package for Ubuntu 24.04, and includes the original Wren licence.
 - **Chrome frame counts.** The control API now includes the current chrome frame in `chromeFrames` before it polls for input.
 Diagnostics still count only successful submissions.
