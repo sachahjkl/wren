@@ -1,0 +1,78 @@
+#module browser
+
+#import "std:memory"
+#import "std:sync"
+#import "std:testing"
+#import "trame:font"
+#import "trame:ui"
+
+@(test)
+window_layout_check_schedules_followup_on_bounds_change_and_rests :: proc(t: ^testing.T) {
+	// On a fresh thread, Trame loads the embedded icons before the first build.
+	title_test_on_thread(t, proc(t: ^testing.T, app: ^App) {
+			state := memory.new(ui.State, context.allocator) or { testing.expect(t, false, "allocate UI state"); return }
+			defer memory.free(state, context.allocator)
+			theme: ui.Theme
+			defer ui.theme_destroy(&theme)
+			ui.init(state, &app.fonts, &theme)
+			defer ui.destroy(state)
+			// These boxes have no text. A worker publishing a missing variant would request an unrelated frame.
+			face := app.ui_font
+			ui.set_family(state, face, face, face, face)
+
+			// Both panel widths fit. Both content heights overflow the same viewport.
+			PANEL_WIDTH :: 120
+			WIDER_PANEL :: 2 * PANEL_WIDTH
+			CONTENT_HEIGHT :: 400
+			TALLER_CONTENT :: 900
+			step :: proc(w: ^Browser_Window, face: font.Font_Id, panel_width, content_height: f32) -> bool {
+				// Leave room for the panel and list. Keep the content narrower than the list to isolate vertical scrolling.
+				WINDOW_WIDTH :: 800
+				WINDOW\ _HEIGHT :: 600
+				PANEL\  _HEIGHT :: 40
+				LIST_WIDTH :: 200
+				LIST_HEIGHT :: 120
+				CONTENT_WIDTH :: 180
+				// Use a normal desktop style and a constant frame interval for all six builds.
+				DEFAULT_WIDTH :: 100
+				DEFAULT_HEIGHT :: 32
+				FRAME_SECONDS :: 1.0 / 60
+				window_frame_begin(w, {.Asked})
+				base := ui.Style {pref = {.X = ui.px(DEFAULT_WIDTH), .Y = ui.px(DEFAULT_HEIGHT)}, font = face, font_size = TITLE_TEST_FONT_SIZE}
+				Sizes :: struct { panel_width, content_height: f32 }
+				ui.build_frame(w.ui, {
+						window_size = {WINDOW_WIDTH, WINDOW_HEIGHT}, dt = FRAME_SECONDS, animations = false, dpi_scale = 1, .base,
+					}, Sizes { panel_width, content_height }, proc(sizes: Sizes) {
+						ui.next({width = ui.px(sizes.panel_width), height = ui.px(PANEL_HEIGHT)})
+						_ = ui.build_box({}, "###panel")
+						ui.next({width = ui.px(LIST_WIDTH), height = ui.px(LIST_HEIGHT), axis = .Y})
+						if ui.scroll_y("###list") {
+							ui.next({width = ui.px(CONTENT_WIDTH), height = ui.px(sizes.content_height)})
+							_ = ui.build_box({}, "###content")
+						}
+					})
+				return window_layout_check(w)
+			}
+
+			w := Browser_Window {ui = state}
+			window_invalidate(&w, .Chrome)
+			testing.expect(t, step(&w, face, PANEL_WIDTH, CONTENT_HEIGHT), "first build schedules .Layout settle")
+			testing.expect(t, .Layout in w.causes, ".Layout cause recorded")
+			testing.expect(t, !window_at_rest(&w), "not at rest while .Layout follow-up pending")
+			testing.expect_value(t, sync.wait_group_count(&state.font_jobs), 0)
+			testing.expect(t, !step(&w, face, PANEL_WIDTH, CONTENT_HEIGHT), "unchanged layout schedules no follow-up")
+			testing.expect(t, window_at_rest(&w), "window rests after layout settles")
+
+			window_invalidate(&w, .Chrome)
+			testing.expect(t, step(&w, face, WIDER_PANEL, CONTENT_HEIGHT), "box resize schedules .Layout follow-up")
+			testing.expect(t, .Layout in w.causes, ".Layout cause recorded on box resize")
+			testing.expect(t, !step(&w, face, WIDER_PANEL, CONTENT_HEIGHT), "settled resize schedules no follow-up")
+			testing.expect(t, window_at_rest(&w), "window rests after resize settles")
+
+			window_invalidate(&w, .Page)
+			testing.expect(t, step(&w, face, WIDER_PANEL, TALLER_CONTENT), "scroll bounds change schedules .Layout follow-up")
+			testing.expect(t, .Layout in w.causes, ".Layout cause recorded on scroll bounds change")
+			testing.expect(t, !step(&w, face, WIDER_PANEL, TALLER_CONTENT), "settled scroll bounds schedules no follow-up")
+			testing.expect(t, window_at_rest(&w), "window rests after scroll bounds settle")
+		})
+}
