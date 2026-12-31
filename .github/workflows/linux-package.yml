@@ -5,6 +5,11 @@ name: Linux package
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      revision:
+        description: Commit from the verified release tag
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -20,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.revision || github.sha }}
           submodules: recursive
           persist-credentials: false
       - uses: ./.github/actions/setup-linux

@@ -335,7 +335,12 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   browser's version and build type. Require both executables, the original Wren licence, the versioned README,
   the Vault notices and the checksum before Linux packaging succeeds. Check the README and Wren licence in the
   extracted archive. Use the README to identify the build and explain how to start it. Verify the archive again
-  after transfer and publish all six files together.
+  after transfer and publish all six files together. Compare the digest of the downloaded bytes with the
+  Linux checksum record. Git Bash marks binary input with an asterisk. Linux writes two spaces before the name.
+  A comparison of the two commands' output can reject identical archives.
+  A workflow repair can land after the release tag. Keep the signed tag fixed. A retry from master uses the
+  repaired workflow but checks out the same tagged commit on both systems. Require successful master CI on
+  the workflow revision and the tagged commit. Only the latest change to the changelog can supply the release.
   The manual Windows check uses the release name. A preview label skips the changelog and Vault pin checks.
 - **Keep both downloads available.** The site can be ready before its release tag exists. Keep the current site
   until Trame verifies the Linux archive checksum and the signed Windows update. After publication, rebuild

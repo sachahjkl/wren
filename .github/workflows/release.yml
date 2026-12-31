@@ -6,19 +6,70 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Retry an unpublished signed tag (vX.Y.Z) from master
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
+  source:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      checks: read
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+      object: ${{ steps.source.outputs.object }}
+      revision: ${{ steps.source.outputs.revision }}
+    steps:
+      - uses: sachahjkl/trame/.github/actions/require-branch-ci@0b4312c064701a8ea7960d41c2d8f6e58551e73e
+      - name: Resolve the signed tag for both builds
+        id: source
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          object=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')
+          signed=$(gh api "repos/$GH_REPO/git/tags/$object" --jq '[.tag,.verification.verified,.object.type,.object.sha] | @tsv')
+          revision=$(gh api "repos/$GH_REPO/commits?sha=master&path=CHANGELOG.md&per_page=1" --jq '.[0].sha')
+          test "$signed" = "$TAG"$'\ttrue\tcommit\t'"$revision"
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            test "$revision" = "$GITHUB_SHA"
+          else
+            # The action above checked the repaired workflow. A retry also needs CI for the tagged source.
+            result=$(gh run list --workflow ci.yml --branch master --commit "$revision" --event push \
+              --limit 1 --json conclusion --jq '.[0].conclusion')
+            test "$result" = success
+          fi
+          printf 'tag=%s\nobject=%s\nrevision=%s\n' "$TAG" "$object" "$revision" >> "$GITHUB_OUTPUT"
+
   linux:
+    needs: source
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/linux-package.yml
+    with:
+      revision: ${{ needs.source.outputs.revision }}
 
   release:
-    needs: linux
+    needs: [source, linux]
+    env:
+      RELEASE_TAG: ${{ needs.source.outputs.tag }}
     permissions:
       contents: write
       actions: read
@@ -29,9 +80,9 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: sachahjkl/trame/.github/actions/require-branch-ci@0b4312c064701a8ea7960d41c2d8f6e58551e73e
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.source.outputs.revision }}
           submodules: recursive
           persist-credentials: false
           fetch-depth: 0   # the release notes are made from the history since the previous tag
@@ -44,7 +95,7 @@ jobs:
       - name: Check the version
         id: version
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:RELEASE_TAG
           if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid release tag: $tag" }
           $m = Select-String -Path src\browser\about.fm -Pattern 'APP_VERSION\s*::\s*"([^"]+)"'
           $v = $m.Matches[0].Groups[1].Value
@@ -68,16 +119,15 @@ jobs:
           path: build/linux
 
       - name: Check the Linux archive against the tag and checksum
-        shell: bash
         working-directory: build/linux
         run: |
-          archive="wren-${GITHUB_REF_NAME#v}-linux-x64.tar.gz"
-          actual=$(sha256sum "$archive")
-          expected=$(cat SHA256SUMS-linux.txt)
-          if [[ $actual != "$expected" ]]; then
-            echo "SHA256SUMS-linux.txt does not match $archive" >&2
-            exit 1
-          fi
+          # Git Bash prints a binary marker where the Linux checksum record has a space.
+          $archive = 'wren-${{ steps.version.outputs.version }}-linux-x64.tar.gz'
+          $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          $record = [IO.File]::ReadAllBytes("$PWD/SHA256SUMS-linux.txt")
+          $expected = [Text.Encoding]::ASCII.GetBytes("$digest  $archive`n")
+          if (![Linq.Enumerable]::SequenceEqual($record, $expected)) { throw "Invalid checksum record for $archive" }
+          "Verified $archive with SHA-256 $digest"
 
       # Exercise the executable that the Windows updater will install.
       - name: Build (release)
@@ -100,7 +150,7 @@ jobs:
           UPDATE_SIGNING_KEY: ${{ secrets.WREN_UPDATE_SIGNING_KEY }}
         run: |
           build\wrentool.exe package -Version ${{ steps.version.outputs.version }} -RequireUpdateManifest || exit /b 1
-          build\wrentool.exe notes -Tag %GITHUB_REF_NAME% -Out build\dist\NOTES.md || exit /b 1
+          build\wrentool.exe notes -Tag %RELEASE_TAG% -Out build\dist\NOTES.md || exit /b 1
 
       # the release's map (wrentool symbols): not published with it; wrentool crash-symbolize names the frames of its crash
       # reports with it. Kept as long as GitHub keeps an artifact.
@@ -114,9 +164,12 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_OBJECT: ${{ needs.source.outputs.object }}
         run: |
           $v = '${{ steps.version.outputs.version }}'
-          gh release create $env:GITHUB_REF_NAME --verify-tag --title "Wren $v" --notes-file build/dist/NOTES.md `
+          $object = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:RELEASE_TAG" --jq '.object.sha'
+          if ($LASTEXITCODE -or $object -cne $env:TAG_OBJECT) { throw 'The verified release tag changed.' }
+          gh release create $env:RELEASE_TAG --verify-tag --title "Wren $v" --notes-file build/dist/NOTES.md `
             "build/dist/wren-$v-windows-x64.exe" build/dist/SHA256SUMS.txt `
             build/dist/update-windows-x64.json build/dist/update-windows-x64.json.sig `
             "build/linux/wren-$v-linux-x64.tar.gz" build/linux/SHA256SUMS-linux.txt

@@ -183,6 +183,12 @@ After both packages pass, the workflow creates one public release with six files
 - `wren-X.Y.Z-windows-x64.exe` and `SHA256SUMS.txt`
 - `update-windows-x64.json` and `update-windows-x64.json.sig`
 
+If publication fails after tagging, leave the signed tag in place.
+If the workflow needs a fix, push the fix to `master`. Wait for CI to pass.
+To retry an unpublished release, run `gh workflow run release.yml --ref master -f tag=vX.Y.Z`.
+The tag must point to the last commit that changed `CHANGELOG.md` on `master`.
+Both jobs build the tagged commit. The retry cannot replace a published release.
+
 To try the package locally: `build.bat release` then `build\wrentool package -AllowUnreleased` (output in
 `build\dist`; without it, a release package needs the CHANGELOG assembled for its version); a development build (plain
 `build.bat`) packages only with `-Dev`. An experimental build (`wrentool experimental`) takes its notes from the
