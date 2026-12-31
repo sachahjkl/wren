@@ -10,6 +10,15 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-31
+
+### Added
+- **Download Wren for Apple Silicon.** Both home pages link to the DMG and its SHA-256 checksum. Wren requires macOS 13 or later.
+
+### Fixed
+- **Close Wren during SVG font discovery.** On Windows, closing Wren stops the search for SVG fonts after the current font file.
+On all platforms, an SVG decode that sees cancellation before rasterization skips that work.
+
 ## [0.19.0] - 2026-12-31
 
 ### Added
@@ -2011,7 +2020,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/sachahjkl/wren/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/sachahjkl/wren/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/sachahjkl/wren/compare/v0.17.4...v0.18.0
 [0.17.4]: https://github.com/sachahjkl/wren/compare/v0.17.3...v0.17.4
