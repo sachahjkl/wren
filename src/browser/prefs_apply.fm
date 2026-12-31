@@ -20,8 +20,8 @@ prefs_page :: #import "trame:prefs_page"
 
 Pref_Group :: enum u8 { Net, Http_Cache, Downloads, Touch }
 
-Pref_Deferred :: enum u8 { Net, Http_Cache, Fetch, Cookies, Page, Downloads, Touch }
-Pref_Deferred_Set :: bit_set[Pref_Deferred; u8]
+Pref_Deferred :: enum u8 { Net, Http_Cache, Fetch, Cookies, Page, Downloads, Touch, History, Art }
+Pref_Deferred_Set :: bit_set[Pref_Deferred; u16]
 
 _ :: prefs_page // used when UPDATES_SELF is true
 
@@ -132,26 +132,63 @@ on_shell_cfg_changed :: proc(user: rawptr, _: string, _: ^config.Prefs) {
 	request_frames(app, 3)
 }
 
-// Defers an engine-level preference update while a page holds the thread (shell_frames.odin).
-shell_defer_pref :: proc(app: ^App, g: Pref_Deferred) -> bool {
-	if !shell_nested() do return false
-	was_empty := app.prefs_deferred == {}
-	app.prefs_deferred += {g}
-	if was_empty { shell_defer({ kind = .Prefs }) }
+// Removing the last group does not remove the action from the shell or the frame.
+Pref_Queue :: struct {
+	groups:  Pref_Deferred_Set,
+	pending: bool,
+}
+
+@(private = "file")
+prefs_need_action :: proc(queue: ^Pref_Queue, group: Pref_Deferred) -> bool {
+	queue.groups += {group}
+	if queue.pending do return false
+	queue.pending = true
 	return true
 }
 
-// Runs any preference updates deferred during chrome frames (shell_run_action .Prefs).
-prefs_flush_deferred :: proc(app: ^App) {
-	d := app.prefs_deferred
-	app.prefs_deferred = {}
+prefs_cancel :: proc(app: ^App, group: Pref_Deferred) {
+	app.frame_prefs.groups    -= {group}
+	app.prefs_deferred.groups -= {group}
+}
+
+// Defers an engine-level preference update while a page holds the thread (shell_frames.odin).
+shell_defer_pref :: proc(app: ^App, g: Pref_Deferred) -> bool {
+	if !shell_nested() do return false
+	if prefs_need_action(&app.prefs_deferred, g) { shell_defer({ kind = .Prefs }) }
+	return true
+}
+
+// A reset can change many keys in one build. Apply each group once, after the last edit.
+prefs_schedule :: proc(app: ^App, group: Pref_Deferred) {
+	if shell_defer_pref(app, group) do return
+	if !prefs_need_action(&app.frame_prefs, group) do return
+	ui.frame_effect(app, app, proc(data: rawptr) {
+			app    := (^App)(data)
+			groups := app.frame_prefs.groups
+			app.frame_prefs = {}
+			prefs_apply_groups(app, groups)
+		})
+}
+
+// History reads the page limits. Apply both groups in this order regardless of watcher registration.
+@(private = "file")
+prefs_apply_groups :: proc(app: ^App, d: Pref_Deferred_Set) {
 	if .Net in d { net_apply(app) }
 	if .Http_Cache in d { http_cache_apply_counted(app) }
 	if .Fetch in d { fetch_settings_apply(app) }
 	if .Cookies in d { app.profile.jar.settings = cookies.settings_from_prefs(&app.prefs) }
 	if .Page in d { page_settings_apply(app) }
+	if .History in d { history_settings_apply(app) }
+	if .Art in d { art_settings_apply(app) }
 	if .Downloads in d { downloads_apply_counted(app) }
 	if .Touch in d { touch_devices_apply(app) }
+}
+
+// Runs any preference updates deferred during chrome frames (shell_run_action .Prefs).
+prefs_flush_deferred :: proc(app: ^App) {
+	d := app.prefs_deferred.groups
+	app.prefs_deferred = {}
+	prefs_apply_groups(app, d)
 	if d != {} {
 		profile_prefs_sync(app)
 		request_frames(app, 3)
@@ -195,14 +232,14 @@ prefs_bind_runtime :: proc(app: ^App) {
 	config.watch(p, "network.", proc(user: rawptr, name: string, p: ^config.Prefs) {
 			if strings.has_prefix(name, "network.cache.") do return
 			app := (^App)(user)
-			if !shell_defer_pref(app, .Net) { net_apply(app) }
+			prefs_schedule(app, .Net)
 			if !shell_defer_pref(app, .Fetch) { fetch_settings_apply(app) }
 			request_frames(app, 3)
 		}, app)
 
 	config.watch(p, "network.cache.", proc(user: rawptr, name: string, p: ^config.Prefs) {
 			app := (^App)(user)
-			if !shell_defer_pref(app, .Http_Cache) { http_cache_apply_counted(app) }
+			prefs_schedule(app, .Http_Cache)
 			request_frames(app, 3)
 		}, app)
 
@@ -225,7 +262,7 @@ prefs_bind_runtime :: proc(app: ^App) {
 
 	on_page_pref :: proc(user: rawptr, name: string, p: ^config.Prefs) {
 		app := (^App)(user)
-		if !shell_defer_pref(app, .Page) { page_settings_apply(app) }
+		prefs_schedule(app, .Page)
 	}
 
 	for prefix in ([37]string {

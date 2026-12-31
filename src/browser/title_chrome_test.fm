@@ -3,71 +3,17 @@
 
 #import "std:collections"
 #import "std:memory"
-#import "std:sync"
-time :: #import "std:temporal"
 #import "std:testing"
-#import "trame:font"
 #import "trame:platform"
 #import "trame:ui"
-#import "wb:host"
 
 // Use two backing pixels per point to catch a second DPI conversion.
 @(private) TITLE_TEST_SCALE :: 2
-// Leave room for both chrome rows with the normal UI font.
-@(private) TITLE_TEST_HEIGHT :: 400
-@(private) TITLE_TEST_WIDTH :: 900
-@(private = "file") TITLE_TEST_FONT_SIZE :: 14
 // A narrow row must give space to both the address field and the drag area.
 @(private = "file") TITLE_TEST_FIELD_MIN_EM :: 10
 @(private = "file") TITLE_TEST_DRAG_EM :: 3
 // The fixture has one regular tab and does not read the user's tab width preferences.
 @(private = "file") TITLE_TEST_TAB_WIDTH_EM :: 6
-
-// Trame marks the build thread for its lifetime. Keep that mark off the test runner.
-@(private)
-title_test_on_thread :: proc(t: ^testing.T, run: proc(^testing.T, ^App)) {
-	// The fixture only loads an embedded font and builds a few frames. Allow for a busy runner.
-	RENDER_DEADLINE :: 5 * time.Second
-	Job :: struct {
-		test:     ^testing.T,
-		run:      proc(^testing.T, ^App),
-		mutex:    sync.Mutex,
-		finished: sync.Cond,
-		done:     bool,
-	}
-	job := Job {test = t, .run}
-	worker := host.thread_start(proc(data: rawptr) {
-			job := (^Job)(data)
-			defer {
-				sync.mutex_lock(&job.mutex)
-				job.done = true
-				sync.cond_signal(&job.finished)
-				sync.mutex_unlock(&job.mutex)
-			}
-			app := app_make()
-			defer app_free(app)
-			app_loop_init(app)
-			font.init(&app.fonts)
-			defer font.destroy(&app.fonts)
-			face, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
-			if !testing.expect(job.test, ok) do return
-			app.ui_font = face
-			job.run(job.test, app)
-		}, &job, name = "test-title-chrome")
-	if !testing.expect(t, worker != nil, "start title chrome test thread") do return
-	// Returning on timeout would leave the worker with a pointer to a finished test.
-	deadline := time.monotonic_advance(time.monotonic_now(), RENDER_DEADLINE)
-	sync.mutex_lock(&job.mutex)
-
-	for !job.done {
-		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
-		if remaining <= 0 do panic("title chrome test thread missed its deadline")
-		_ = sync.cond_wait_with_timeout(&job.finished, &job.mutex, remaining)
-	}
-
-	sync.mutex_unlock(&job.mutex)
-	host.thread_join(worker)
-}
 
 @(private)
 title_test_with_window :: proc(t: ^testing.T, app: ^App, win: ^platform.Window, run: proc(^testing.T, ^App)) {

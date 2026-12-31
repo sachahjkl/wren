@@ -180,7 +180,8 @@ App :: struct {
 	openh264_settings: OpenH264_Settings,
 	autosave_timer:    base.Handle,
 	autosave_armed_ms: int,
-	prefs_deferred:    Pref_Deferred_Set,
+	prefs_deferred:    Pref_Queue,
+	frame_prefs:       Pref_Queue,
 	shell_prefs_bound: bool,
 	profile:     fetch.Profile,
 	loader:      fetch.Loader,
@@ -227,16 +228,17 @@ App :: struct {
 	dls:      Downloads, // download.odin: the profile's downloads
 	system_downloads: string,
 	sengines:         Search_Engines, // search_engines.odin: the profile's search engines
-	hcfg:      History_Settings, // history_settings.odin
-	updates:   prefs_page.Updates, // updates.odin: the toolkit's updater (nil where Wren does not update itself)
-	changelog: prefs_page.Changelog, // settings_page.odin: CHANGELOG.md, the settings' What's new page
-	pal:       Palette_Table, // palette.odin: the commands the windows' palettes list (each window has its palette: Window_Own)
-	stp:       Setup_State, // setup.odin: what Wren keeps around the toolkit's install
-	install:   prefs_page.Install, // setup.odin: the offer, the Setup modal, the settings' Installation page
-	relaunch:  string, // owned: the program app_stop starts once this one let go of its profile (the installed copy, an update)
-	wchrome:   Window_Chrome, // window_chrome.odin: its preferences, the program's icon, the system menu asked for
-	tsh:       Touch_Shell, // touch_shell.odin: touch input and its preferences
-	tab_drag:  Tab_Drag, // tab_drag.odin: the tab being dragged
+	hcfg: History_Settings, // history_settings.odin
+	history_watch: int,
+	updates:       prefs_page.Updates, // updates.odin: the toolkit's updater (nil where Wren does not update itself)
+	changelog:     prefs_page.Changelog, // settings_page.odin: CHANGELOG.md, the settings' What's new page
+	pal:      Palette_Table, // palette.odin: the commands the windows' palettes list (each window has its palette: Window_Own)
+	stp:      Setup_State, // setup.odin: what Wren keeps around the toolkit's install
+	install:  prefs_page.Install, // setup.odin: the offer, the Setup modal, the settings' Installation page
+	relaunch: string, // owned: the program app_stop starts once this one let go of its profile (the installed copy, an update)
+	wchrome:  Window_Chrome, // window_chrome.odin: its preferences, the program's icon, the system menu asked for
+	tsh:      Touch_Shell, // touch_shell.odin: touch input and its preferences
+	tab_drag: Tab_Drag, // tab_drag.odin: the tab being dragged
 	tab_drop_span: [2]time.Monotonic_Instant, // tab_drag.odin: when the last tab's drag of the system ran (its queued Drop_* events)
 	closed:        Closed_Tabs, // closed_tabs.odin: what was closed, to reopen
 	site_requests: Site_Requests,

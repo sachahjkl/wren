@@ -216,6 +216,7 @@ PACKAGES :: []Package {
 			{"darwin_crash_marker_uses_filetime", 1},
 			{"darwin_installed_demos_", 1},
 			{"darwin_openh264_settings_", 3},
+			{"preference_edits_in_nonblocking_frame", 1},
 			{"licenses_page_has_every_text", 1},
 			{"appearance_serial_", 1},
 			{"finder_batch_", 5},

@@ -1,0 +1,128 @@
+#module browser
+
+#import "std:memory"
+#import "std:testing"
+#import "trame:config"
+#import "trame:ui"
+#import "wb:base"
+#import "wb:fetch"
+#import "wb:page"
+
+@(test)
+preference_edits_in_nonblocking_frame :: proc(t: ^testing.T) {
+	// Distinct values below the default timeout expose duplicate applications in a single build.
+	FIRST_TIMEOUT_MS :: 9000
+	FINAL_TIMEOUT_MS :: 8000
+	// A non-default cache budget exercises the cache watcher independently of the transport.
+	CACHE_BYTES :: 64 << 20
+	// Different delays identify which edit reached the history store without waiting for a timer.
+	FIRST_DELAY\   _MS :: 3500
+	NESTED_DELAY\  _MS :: 4200
+	CANCELLED_DELAY_MS :: 5000
+	// An explicit rate distinguishes the extra watcher from the default display rate.
+	RATE :: "60"
+	EMOJI_FONT :: "Fixture"
+	ART_ENABLED :: "browser.newtab.art.enabled"
+	HISTORY_DELAY :: "history.global.save_delay_ms"
+	CONNECT_TIMEOUT :: "network.timeout.connect_ms"
+	AUTOPLAY :: "media.autoplay.policy"
+	BLOCK :: "block"
+	ALLOW :: "allow-all"
+
+	check :: proc(result: config.Set_Error) { assert(result == .None) }
+
+	title_test_on_thread(t, proc(t: ^testing.T, app: ^App) {
+			app_prefs_init(app)
+			app.page_settings = page.settings_from_prefs(&app.prefs)
+			defer page.settings_destroy(&app.page_settings)
+			defer fetch.profile_destroy(&app.profile)
+			history_settings_init(app)
+			defer shell_frames_destroy(app)
+			prefs_bind_runtime(app)
+			art_init(app)
+			defer { if app.art.app != nil { art_destroy(app) } }
+
+			theme: ui.Theme
+			ui.apply_palette(&theme, ui.palette_of("Graphite"))
+			defer ui.theme_destroy(&theme)
+			state := memory.new(ui.State, context.allocator) or { testing.expect(t, false); return }
+			defer memory.free(state, context.allocator)
+			ui.init(state, &app.fonts, &theme)
+			defer ui.destroy(state)
+			state.caption_font_tried = true
+			Frame :: struct { app: ^App, immediate: bool }
+			frame := Frame {.app}
+			params := ui.Build_Params {
+				window_size = {TITLE_TEST_WIDTH, TITLE_TEST_HEIGHT}, dpi_scale = 1,
+				base = {font = app.ui_font, font_size = TITLE_TEST_FONT_SIZE},
+			}
+			ui.build_frame(state, params, &frame, proc(frame: ^Frame) {
+					app := frame.app
+					p   := &app.prefs
+					check(config.set_int(p, CONNECT_TIMEOUT, FIRST_TIMEOUT_MS))
+					check(config.set_int(p, CONNECT_TIMEOUT, FINAL_TIMEOUT_MS))
+					check(config.set_int(p, "network.cache.memory.max_bytes", CACHE_BYTES))
+					check(config.set_bool(p, "privacy.do_not_track", true))
+					check(config.set_string(p, "font.family.emoji", EMOJI_FONT))
+					check(config.set_int(p, HISTORY_DELAY, FIRST_DELAY_MS))
+					check(config.set_string(p, AUTOPLAY, ALLOW))
+					check(config.set_string(p, AUTOPLAY, BLOCK))
+					check(config.set_bool(p, "browser.frame.drag_probe", true))
+					check(config.set_string(p, "rendering.present", "tearing"))
+					check(config.set_string(p, FRAME_RATE_PREF, RATE))
+					frame.immediate = ui.frame_effects_deferred() &&
+					app.hcfg.save_delay_ms == FIRST_DELAY_MS && app.font_cfg.emoji == EMOJI_FONT &&
+					app.pacing.cfg.drag_probe && app.pacing.cfg.mode == .Tearing && app.pacing.cfg.target_hz == parse_target_hz(RATE) &&
+					config.string_of(p, AUTOPLAY) == BLOCK && app.page_settings.media.autoplay != .Block &&
+					app.prefs_apply_counts == [Pref_Group]int {} && app.ghist.save_delay_ms != FIRST_DELAY_MS
+				})
+			testing.expect(t, frame.immediate)
+			testing.expect_value(t, app.prefs_apply_counts, #partial[Pref_Group]int { .Net = 1, .Http_Cache = 1 })
+			testing.expect(t, app.page_settings.media.autoplay == .Block)
+			testing.expect(t, app.ghist.save_delay_ms == FIRST_DELAY_MS)
+
+			app.chrome_frames.nested = true
+			ui.build_frame(state, params, app, proc(app: ^App) {
+					check(config.set_int(&app.prefs, HISTORY_DELAY, NESTED_DELAY_MS))
+					check(config.set_string(&app.prefs, AUTOPLAY, ALLOW))
+					check(config.set_bool(&app.prefs, ART_ENABLED, true))
+					check(config.set_bool(&app.prefs, ART_ENABLED, false))
+					check(config.set_bool(&app.prefs, ART_ENABLED, true))
+					assert(app.art.cfg.enabled && app.art.warm_timer == base.NIL_HANDLE)
+				})
+			testing.expect(t, app.art.warm_timer == base.NIL_HANDLE, "art must wait for the page to return")
+			testing.expect(t, app.hcfg.save_delay_ms == NESTED_DELAY_MS && app.ghist.save_delay_ms == FIRST_DELAY_MS)
+			testing.expect(t, app.page_settings.media.autoplay == .Block)
+			testing.expect_value(t, app.chrome_frames.actions.count, 1)
+			app.chrome_frames.nested = false
+			testing.expect(t, shell_actions_run(app))
+			testing.expect(t, app.ghist.save_delay_ms == NESTED_DELAY_MS && app.page_settings.media.autoplay == .Allow_All)
+			testing.expect(t, app.art.warm_timer != base.NIL_HANDLE)
+
+			// Cancelling the only group must leave its queued action available for the next edit.
+			app.chrome_frames.nested = true
+			ui.build_frame(state, params, app, proc(app: ^App) {
+					check(config.set_bool(&app.prefs, ART_ENABLED, false))
+				})
+			testing.expect_value(t, app.chrome_frames.actions.count, 1)
+			testing.expect_value(t, app.prefs_deferred.groups, Pref_Deferred_Set {.Art})
+			art_destroy(app)
+			testing.expect_value(t, app.prefs_deferred.groups, Pref_Deferred_Set {})
+			ui.build_frame(state, params, app, proc(app: ^App) {
+					check(config.set_bool(&app.prefs, ART_ENABLED, true))
+					check(config.set_int(&app.prefs, CONNECT_TIMEOUT, FIRST_TIMEOUT_MS))
+				})
+			testing.expect_value(t, app.chrome_frames.actions.count, 1)
+			app.chrome_frames.nested = false
+			testing.expect(t, shell_actions_run(app))
+			testing.expect_value(t, app.prefs_apply_counts[.Net], 2)
+			testing.expect(t, !app.art.cfg.enabled && app.art.warm_timer == base.NIL_HANDLE)
+
+			// Teardown can precede a later effect in the same queue.
+			ui.build_frame(state, params, app, proc(app: ^App) {
+					ui.frame_effect(app, app, proc(data: rawptr) { history_settings_shutdown((^App)(data)) })
+					check(config.set_int(&app.prefs, HISTORY_DELAY, CANCELLED_DELAY_MS))
+				})
+			testing.expect(t, app.ghist.save_delay_ms == NESTED_DELAY_MS)
+		})
+}

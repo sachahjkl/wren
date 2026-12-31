@@ -97,17 +97,23 @@ history_settings_from_prefs :: proc(p: ^config.Prefs) -> History_Settings {
 
 // At start-up, before the first navigation.
 history_settings_init :: proc(app: ^App) {
-	config.bind(&app.prefs, "history.", &app.hcfg, history_settings_from_prefs, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
-			app := (^App)(user)
-			bfcache_evict(app)
-			global_history_apply(app)
-
-			for t in tabs_all(app) { tab_history_limits(app, t) }
+	app.history_watch = config.bind(&app.prefs, "history.", &app.hcfg, history_settings_from_prefs, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
+			prefs_schedule((^App)(user), .History)
 		}, user = app)
 	history_tree_settings_init(app)
 }
 
+history_settings_apply :: proc(app: ^App) {
+	bfcache_evict(app)
+	global_history_apply(app)
+
+	for t in tabs_all(app) { tab_history_limits(app, t) }
+}
+
 history_settings_shutdown :: proc(app: ^App) {
+	config.unwatch(&app.prefs, app.history_watch)
+	app.history_watch = 0
+	prefs_cancel(app, .History)
 	history_tree_settings_shutdown(app)
 }
 

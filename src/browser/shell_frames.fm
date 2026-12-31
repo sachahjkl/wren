@@ -827,6 +827,8 @@ shell_after_build :: proc(app: ^App, a: Shell_Action) {
 }
 
 shell_actions_destroy :: proc(app: ^App) {
+	app.prefs_deferred = {}
+
 	for action in collections.to_slice(&app.chrome_frames.actions) { memory.free(action.text, context.allocator) }
 
 	collections.destroy(&app.chrome_frames.actions)

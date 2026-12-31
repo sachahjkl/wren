@@ -1978,13 +1978,13 @@ pref_writes_defer_while_shell_nested :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.touch.expose", "off", .User), config.Set_Error.None)
 	testing.expect_value(t, app.prefs_apply_counts, [Pref_Group]int {})
 	testing.expect_value(t, app.profile.jar.settings.enabled, true)
-	testing.expect(t, .Net in app.prefs_deferred && .Fetch in app.prefs_deferred && .Cookies in app.prefs_deferred && .Touch in app.prefs_deferred, "deferred groups must be recorded")
+	testing.expect_value(t, app.prefs_deferred.groups, Pref_Deferred_Set {.Net, .Fetch, .Cookies, .Touch, .Page})
 	testing.expect_value(t, app.chrome_frames.actions.count, 1)
 	testing.expect_value(t, app.chrome_frames.actions.data[0].kind, Shell_Action_Kind.Prefs)
 
 	app.chrome_frames.nested = false
-	prefs_flush_deferred(app)
-	testing.expect_value(t, app.prefs_deferred, Pref_Deferred_Set {})
+	testing.expect(t, shell_actions_run(app))
+	testing.expect_value(t, app.prefs_deferred, Pref_Queue {})
 	testing.expect_value(t, app.profile.jar.settings.enabled, false)
 	testing.expect_value(t, app.prefs_apply_counts, #partial[Pref_Group]int { .Net = 1, .Touch = 1 })
 }

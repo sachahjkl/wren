@@ -237,6 +237,7 @@ app_interface_end :: proc(app: ^App, storage: ^ui.Storage_Close) {
 // The App and what its stages made, the newest stage first. The tabs still in App.tab_ids (a harness's: app_stop frees the
 // browser's) go first, out of the strips first, as app_stop does them.
 app_free :: proc(app: ^App) {
+	ui.frame_effects_cancel(app)
 	storage: ui.Storage_Close
 	end_toolkit := .Ui in app.made || app.ui_chores_prepared || app.install.prefs != nil
 	if end_toolkit {

@@ -154,6 +154,14 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - **Keep preference effects outside the build.** The registry changes immediately. The browser applies
   blocker changes after the overlays because they can release requests or start timers. Headless tools
   apply them immediately. Schedule the profile write after the overlays, or immediately outside a build.
+  A blocking watcher traps at entry, even when its first branch skips the work. Keep typed reads
+  synchronous and read WREN_LATENCY once at startup. After overlays, read the latest settings for
+  network, cache, page styles, history eviction and new tab art. Never retain a preference string.
+  Nested chrome leaves engine changes to the shell until the page returns. Cancel queued effects
+  before releasing their owners. Apply each group once per build. Refresh page limits before trimming tab history.
+  Art can start or cancel a request, so nested edits wait for the same shell action as history.
+  Track the queued action separately from its groups. Removing the last group during teardown leaves
+  the action in the queue. A later edit can reuse it without posting a second action.
 - **Route extension popup input before the browser chrome.** A chrome frame can poll while a document runs.
   Keep the popup window's pointer and keyboard events in order for the next full frame. An outside press must
   reach popup dismissal before it acts on the chrome or the page. A press on the action button can still toggle
