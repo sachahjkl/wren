@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Updates · Wren docs</title>
-<meta name="description" content="Updates Unlabelled Windows release builds can install an update signed by Froment Software.">
+<meta name="description" content="Updates Unlabelled releases for Windows and Apple Silicon can install an update signed by Froment Software.">
 <link rel="icon" type="image/png" sizes="32x32" href="../../img/logo-32.png">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../../docs/docs.css">
@@ -249,6 +249,7 @@
 <li><a href="../../docs/releases/v0.18.0/">V0.18.0</a></li>
 <li><a href="../../docs/releases/v0.19.0/">V0.19.0</a></li>
 <li><a href="../../docs/releases/v0.19.1/">V0.19.1</a></li>
+<li><a href="../../docs/releases/v0.19.2/">V0.19.2</a></li>
 <li><a href="../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -332,33 +333,35 @@
 <li aria-current="page">Updates</li>
 </ol></nav>
 <h1 id="updates"><a class="anchor" href="#updates" aria-hidden="true">#</a>Updates</h1>
-<p>Unlabelled Windows release builds can install an update signed by Froment Software. Select <strong>Check for updates</strong> to check
+<p>Unlabelled releases for Windows and Apple Silicon can install an update signed by Froment Software. Select <strong>Check for updates</strong> to check
 for a newer version. See the update state under <strong>Update by itself</strong> on the System page in about:settings. Select <strong>Check now</strong>
 to check again, <strong>Install</strong> when an update is available, or <strong>Restart now</strong> after installation.
 The status bar shows the same offer.</p>
 <h2 id="how-it-works"><a class="anchor" href="#how-it-works" aria-hidden="true">#</a>How it works</h2>
 <ol>
-<li><strong>Check.</strong> The updater reads <code>update-windows-x64.json</code> and <code>update-windows-x64.json.sig</code> of the latest release
-(<code>https://github.com/sachahjkl/wren/releases/latest/download/</code>). It checks the Ed25519 signature with the update key
-built into Wren, then that the manifest is for this platform and strictly newer than this program (no downgrade).</li>
-<li><strong>Install.</strong> The program is downloaded to memory; its length, then its SHA-256, must be the signed ones. It is written
-beside the program, read back and compared again; then the running file is renamed to <code>wren.exe.old</code> and the new one
-renamed in. If any step fails, the old program stays as it was.</li>
-<li><strong>Restart.</strong> The new version runs at the next start (<strong>Restart now</strong> starts it once this Wren has closed); the <code>.old</code>
-file is deleted then.</li>
+<li><strong>Check.</strong> Wren reads the platform manifest and its <code>.sig</code> from <code>https://github.com/sachahjkl/wren/releases/latest/download/</code>.
+Windows uses <code>update-windows-x64.json</code>. Apple Silicon uses <code>update-macos-arm64.json</code>.
+Wren verifies the Ed25519 signature with its built-in key and requires a newer version for this platform.</li>
+<li><strong>Install.</strong> Wren checks the download size and SHA-256 against the signed manifest.
+On Windows, Wren writes and verifies the new executable before replacing the old one.
+On macOS, Wren verifies the disk image and replaces the complete installed app without requesting administrator rights.
+Gatekeeper settings stay unchanged.</li>
+<li><strong>Restart.</strong> Select <strong>Restart now</strong> or open Wren later. Wren releases the profile before it starts the new version.
+On macOS, it opens the installed app with the same explicit profile and policy. Wren uses the profile's session
+settings to restore tabs. Private mode starts with a fresh session. On Windows, the new version removes <code>wren.exe.old</code>.</li>
 </ol>
 <p>With <strong>Update by itself</strong> on (<code>update.auto</code>, off by default), the installed copy checks a while after the start, then
-once a day, and installs what it finds. Any other copy (a standalone or portable one) checks only when you ask.</p>
+once a day, and installs what it finds. A portable Windows copy checks only when you ask.</p>
 <h2 id="limits"><a class="anchor" href="#limits" aria-hidden="true">#</a>Limits</h2>
 <ul>
-<li>On Linux, macOS, and in development or labelled builds, <strong>View latest release</strong> opens the GitHub release page in a
+<li>On Linux and in development or labelled builds, <strong>View latest release</strong> opens the GitHub release page in a
 tab. Wren does not check for a newer version or start a download. These builds do not offer <strong>Update by itself</strong>.</li>
-<li>Update the Nix package through Nix. The Linux release is a tar.gz. On Apple Silicon, replace Wren in Applications with the copy from the new DMG.</li>
+<li>Update the Nix package through Nix. The Linux release is a tar.gz.</li>
 <li>The update key is not the license key. A leaked license key cannot sign an update.</li>
 </ul>
 <h2 id="another-folder-of-releases"><a class="anchor" href="#another-folder-of-releases" aria-hidden="true">#</a>Another folder of releases</h2>
-<p><code>update.base_url</code> (about:settings, System, Advanced) names a folder that holds <code>update-windows-x64.json</code>, its <code>.sig</code> and
-the program, as a release publishes them. Its manifests are signed with Wren's key all the same.</p>
+<p><code>update.base_url</code> (about:settings, System, Advanced) names a folder with the platform manifest, its <code>.sig</code> and
+the executable or disk image. Wren verifies the same signature on a mirror.</p>
 <h2 id="for-maintainers"><a class="anchor" href="#for-maintainers" aria-hidden="true">#</a>For maintainers</h2>
 <ul>
 <li>Trame checks and installs updates through <code>prefs_page.Updates</code> and <code>update.Updater</code>. See <code>ext/trame/docs/update.md</code>.
@@ -367,7 +370,10 @@ See <code>src/md/features/settings-pages.md</code> for the choice of builds that
 <li>The private key is <code>UPDATE_SIGNING_KEY</code> in <code>secrets/production.yaml</code> and the GitHub secret <code>WREN_UPDATE_SIGNING_KEY</code>.
 The public key is <code>PRODUCT.public_key</code> in <code>src/update/product.fm</code>.</li>
 <li><code>wrentool update keygen</code>, <code>pubkey</code>, <code>manifest</code>, <code>sign</code>, <code>verify</code>. The release workflow runs
-<code>wrentool package -RequireUpdateManifest</code> and publishes both files with the program.</li>
+<code>wrentool package -RequireUpdateManifest</code> and publishes both files with the Windows program.</li>
+<li>For Apple Silicon, <code>wrentool update manifest-dmg &lt;image&gt; &lt;version&gt; - &lt;manifest&gt;</code> signs the reviewed image's manifest.
+Run <code>wrentool update verify-dmg &lt;manifest&gt; &lt;image&gt; &lt;version&gt; -</code> without the private key.
+The dash selects Wren's only feed. See <a href="https://github.com/sachahjkl/wren/blob/master/src/md/infrastructure/release-publication.md">release publication</a>.</li>
 </ul>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../docs/test-review/"><span>Previous</span><strong>Review of the test system</strong></a>
@@ -388,7 +394,8 @@ The public key is <code>PRODUCT.public_key</code> in <code>src/update/product.fm
 </div>
 <footer class="site-foot">
 <div class="wrap">
-<p class="foot-line">Wren · Web browser · by <span class="maker"><img src="../../img/froment-software-64.png" alt="" width="16" height="16"><a href="https://froment.software">Froment Software</a></span></p>
+<p class="foot-line">Wren · Web browser · by <span class="maker"><img src="../../img/froment-software-64.png" alt="" width="16" height="16"><a href="https://froment.software">Froment Software</a></span>
+<span class="foot-origin">Developed in France&nbsp;<img src="../../img/france.svg" alt="" width="18" height="12"></span></p>
 <nav class="foot-links">
 <a href="../../docs/">Docs</a>
 <a href="../../changelog/">Changelog</a>
