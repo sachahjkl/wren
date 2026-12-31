@@ -14,6 +14,7 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ### Added
 - **Download Wren for Apple Silicon.** Both home pages link to the DMG and its SHA-256 checksum. Wren requires macOS 13 or later.
+Apple has not notarized this locally signed app. macOS can block the first launch. [About Mac security alerts](https://support.apple.com/102445)
 
 ### Fixed
 - **Editing preferences.** Wren no longer stops when you change network, page, history, new tab art or frame settings in Settings or about:config.
