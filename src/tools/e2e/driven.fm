@@ -5,6 +5,7 @@
 
 #import "std:strings"
 #import "std:testing"
+#import "wb:browser"
 #import "wb:e2e"
 
 @(private = "file") FIXTURE :: "/site/remote/fixture.htm"
@@ -75,10 +76,16 @@ what_a_program_reads_of_a_page_and_of_the_interface :: proc(t: ^testing.T) {
 
 	testing.expect(t, new_tab, "the commands of the interface")
 
+	// Record a gap even if the offscreen renderer did not present twice.
+	browser.frame_log_presented(s.app, false)
+	browser.frame_log_presented(s.app, false)
 	all := e2e.stats_all(s)
 	testing.expectf(t, all.threads > 1 && all.cpu_time_ms > 0 && all.layout_items > 0 && all.frames_requested > 0, "the numbers that take a look at the process: threads={} cpu={} layout={} frames={}", all.threads, all.cpu_time_ms, all.layout_items, all.frames_requested)
+	testing.expect(t, all.frame_gaps > 0, "the sample includes the recorded frame gaps")
+
+	// A second expanded sample would run the browser loop and can record new gaps.
 	e2e.stats_reset(s)
-	testing.expect_value(t, e2e.stats_all(s).frame_gaps, 0)
+	testing.expect_value(t, browser.frame_log_intervals(s.app).count, 0)
 }
 
 @(test)
