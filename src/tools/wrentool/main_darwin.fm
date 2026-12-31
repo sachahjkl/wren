@@ -29,6 +29,7 @@ main :: proc() {
 		systems        = {.Darwin},
 	}
 	commands := []toolbox.Command {
+		{name = "update", usage = IMAGE_USAGE, run = update_image},
 		{name = "build", usage = "<tool | lexbor | native [-release] | js [-out:<folder>] | demos | browser | release | e2e | tests>: build for Apple Silicon", checked = true, positionals = 1, flags = {"out:", "release"}, run_with = build_tool, user = &project},
 		{name = "fetch", usage = "openh264: install the Cisco OpenH264 codec for the current user", checked = true, positionals = 1, run = fetch_tool},
 		{name = "test", usage = "darwin [-Ui] [-CiscoOpenH264]: run Apple Silicon tests; opt in to native windows or a Cisco OpenH264 download", checked = true, positionals = 1, flags = {"Ui", "CiscoOpenH264"}, run = test_tool},

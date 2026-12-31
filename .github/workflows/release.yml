@@ -75,7 +75,13 @@ jobs:
           printf 'tag=%s\nobject=%s\nrevision=%s\nversion=%s\nmacos-digest=%s\n' \
             "$TAG" "$object" "$revision" "${TAG#v}" "$macos_digest" >> "$GITHUB_OUTPUT"
 
-      - uses: sachahjkl/trame/.github/actions/prepare-macos-download@0689473af03313c6cb8d90dfef3d6f3df7399746
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.revision }}
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: ./ext/trame/.github/actions/prepare-macos-download
         id: macos
         with:
           name: Wren
@@ -94,6 +100,25 @@ jobs:
             echo 'The selected disk image does not match the SHA-256 digest in the signed tag.' >&2
             exit 1
           fi
+
+      - uses: ./ext/trame/.github/actions/setup-formula-linux
+
+      - name: Build the update tool from the signed source
+        shell: bash
+        run: |
+          mkdir -p build
+          formula build --threads 4 --emit obj --collection wb=src --collection trame=ext/trame/src \
+            --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
+          cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
+
+      - uses: ./ext/trame/.github/actions/sign-macos-update
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.WREN_UPDATE_SIGNING_KEY }}
+        with:
+          tool: ./build/wrentool
+          directory: ${{ steps.macos.outputs.directory }}
+          version: ${{ steps.source.outputs.version }}
+          channel: '-'
 
       - uses: actions/upload-artifact@v4
         id: macos-upload
@@ -196,8 +221,10 @@ jobs:
         run: |
           $image = "wren-$env:VERSION-macos-arm64.dmg"
           $files = @(Get-ChildItem -Force)
-          if ($files.Count -ne 2 -or $image -cnotin $files.Name -or "$image.sha256" -cnotin $files.Name) {
-            throw "Expected exactly $image and $image.sha256"
+          $manifest = 'update-macos-arm64.json'
+          if ($files.Count -ne 4 -or $image -cnotin $files.Name -or "$image.sha256" -cnotin $files.Name -or
+              $manifest -cnotin $files.Name -or "$manifest.sig" -cnotin $files.Name) {
+            throw "Expected exactly $image, $image.sha256, $manifest and $manifest.sig"
           }
           $digest = (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($digest -cne $env:VERIFIED_DIGEST) { throw "Invalid transferred digest for $image" }
@@ -205,6 +232,13 @@ jobs:
           $expected = [Text.Encoding]::ASCII.GetBytes("$digest  $image`n")
           if (![Linq.Enumerable]::SequenceEqual($record, $expected)) { throw "Invalid checksum record for $image" }
           "Verified $image with SHA-256 $digest"
+
+      # wrentool resolves arguments from the repository root.
+      - name: Verify the transferred Mac update with Wren's public key
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          build/wrentool.exe update verify-dmg build/macos/update-macos-arm64.json "build/macos/wren-$v-macos-arm64.dmg" $v '-'
+          if ($LASTEXITCODE) { throw 'Invalid signed Mac update.' }
 
       # Exercise the executable that the Windows updater will install.
       - name: Build (release)
@@ -254,5 +288,6 @@ jobs:
             "build/dist/wren-$v-windows-x64.exe" build/dist/SHA256SUMS.txt `
             build/dist/update-windows-x64.json build/dist/update-windows-x64.json.sig `
             "build/linux/wren-$v-linux-x64.tar.gz" build/linux/SHA256SUMS-linux.txt `
-            "build/macos/wren-$v-macos-arm64.dmg" "build/macos/wren-$v-macos-arm64.dmg.sha256"
+            "build/macos/wren-$v-macos-arm64.dmg" "build/macos/wren-$v-macos-arm64.dmg.sha256" `
+            build/macos/update-macos-arm64.json build/macos/update-macos-arm64.json.sig
           if ($LASTEXITCODE -ne 0) { exit 1 }

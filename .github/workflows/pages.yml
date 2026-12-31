@@ -58,7 +58,7 @@ jobs:
             ./build/wrentool site_meta site _site
           '
       - id: downloads
-        uses: sachahjkl/trame/.github/actions/check-site-release@2b51d4caaf2e3e691574e6b157fb28e31ec4e216
+        uses: sachahjkl/trame/.github/actions/check-site-release@c43651f459d44ecac737cbcacdfa9c14b1f91671
         with:
           format: windows-update
       - uses: actions/upload-pages-artifact@v5

@@ -464,7 +464,7 @@ standard_settings_have_wren_defaults :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.string_of(&p, "browser.ui.chrome_style"), "modern")
 	testing.expect_value(t, config.float_of(&p, "appearance.font_size"), 15)
 	testing.expect_value(t, config.bool_of(&p, "window.system_title"), false)
-	can_update :: target.OS == .Windows && APP_CHANNEL == .Release && APP_VERSION_LABEL == ""
+	can_update :: (target.OS == .Windows || (target.OS == .Darwin && target.ARCH == .arm64)) && APP_CHANNEL == .Release && APP_VERSION_LABEL == ""
 	testing.expect_value(t, collections.has(&p.index, "update.auto"), can_update)
 	testing.expect_value(t, collections.has(&p.index, "update.base_url"), can_update)
 	#if can_update {

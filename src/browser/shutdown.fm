@@ -3,9 +3,48 @@
 #import "base:target"
 #import "std:collections"
 #import "std:log"
+#import "std:memory"
+#import "std:os"
 time :: #import "std:temporal"
+#import "trame:setup"
 #import "trame:ui"
 #import "wb:host"
+
+@(private)
+Browser_Relaunch :: struct {
+	executable: string,
+	allocator:  Allocator,
+	options:    Update_Restart_Options,
+	refused:    bool,
+}
+
+@(private)
+browser_shutdown_take_relaunch :: proc(app: ^App) -> Browser_Relaunch {
+	executable, allocator := setup_shutdown_take(app)
+	if executable != "" do return { .executable, .allocator }
+	request     := Browser_Relaunch {executable = app.relaunch, allocator = context.allocator, options = app.update_restart_options}
+	app.relaunch = ""
+	app.update_restart_options = {}
+	return request
+}
+
+@(private)
+browser_shutdown_relaunch :: proc(request: Browser_Relaunch, force_milliseconds: int, startup_failed: bool) -> bool {
+	defer memory.free(request.executable, request.allocator)
+	defer update_restart_options_free(request.options)
+	if request.executable == "" || startup_failed do return true
+
+	launch := request
+	browser_shutdown_work("relaunch", proc(data: rawptr) {
+			launch := (^Browser_Relaunch)(data)
+			words: Update_Restart_Words
+			launch.refused = !setup.launch(launch.executable, update_restart_arguments(launch.options, &words))
+			if launch.refused {
+				_ = os.write_standard_error("wren: Could not restart Wren. Open the installed app again.\n")
+			}
+		}, &launch, force_milliseconds)
+	return !launch.refused
+}
 
 // Use the process watchdog's default when a caller has no positive shutdown deadline.
 @(private)

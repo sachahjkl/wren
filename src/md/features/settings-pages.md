@@ -17,26 +17,30 @@ is gone.
 - **The answer of the offer is a preference** (`install.choice`), in `prefs.txt` with the others. `setup.txt` is gone,
   and nothing reads it: a profile that answered before is asked once more.
 - **The reading of the install always runs at start**, offer or not (`install_offer(…, offer = false)`): the installed
-  copy deletes what a replacement left, and the updater learns which copy runs. Only the installed copy with
-  `update.auto` on updates by itself; any other waits for Check now.
+  Windows copy deletes what a replacement left, and the updater learns which copy runs. On macOS, Trame's worker
+  checks the running bundle directly. Automatic installation requires `update.auto`, off by default.
 - **The modal opens in a build of the front window** (`Setup_State.asked`): `setup.open` needs the `ui.Views` of the
   window being built, and a command or a second start's `--setup` runs outside any build.
 - **Setup has one owner.** Only that State collects worker results. If the owner closes while another browser
   window stays, the controller and its results move to the remaining State before the old State closes.
 - **One restart path, `App.relaunch`.** The installed copy that Setup asks to open and the program an update put in
   place both start after `instance_release`: started earlier, they would find this Wren on the profile and hand over to
-  it. Wren's old Setup never started the installed copy.
+  it. Only an explicit restart after `Installed` copies the updater's path before shutdown. On macOS, Trame's
+  `setup.launch` opens the installed bundle by its path. The update restart retains only explicit profile and policy
+  paths and private mode. Resolve relative paths against the original working directory before LaunchServices changes it.
+  Build the argument list from those options. Replaying the original arguments can reopen one-time URLs or expose credentials.
+  Restore tabs through the profile's usual session settings. Private mode starts with a fresh temporary profile.
+  The worker replaces the complete app without elevation. Never stage a single executable or change Gatekeeper settings.
 - **Wren's own choices stay Wren's**: Add to PATH, Register as a browser, and Update by itself (where Wren updates
   itself). An install writes what was ticked into the preferences, as before.
-- **Updates only in unlabelled Windows releases.** The platform adapter sets `UPDATES_SELF` for the command registry,
+- **Updates only in unlabelled Windows and Apple Silicon releases.** `UPDATES_SELF` is shared by the command registry,
   Setup, About, System preferences, and updater startup. The registry can be built before the updater starts, so its
   label cannot depend on the updater pointer. Linux releases have no `update-linux-x64.json` manifest. The updater
   treats a missing manifest as "up to date".
   Builds with the updater offer "Check for updates". Other builds offer "View latest release" and open the release page
   in a tab. Opening the page does not determine whether an update is available, so it needs no toast.
-- **The manifest is the one the release already signs** (`wrentool package`: `update.manifest_of`, `update.sign` with
-  `PRODUCT`). The updater reads `releases/latest/download/update-windows-x64.json`, where the old check read
-  `releases/download/v<version>/`: GitHub serves the latest release's assets there.
+- **One product key for both platforms.** Under `releases/latest/download/`, Windows reads `update-windows-x64.json`.
+  Apple Silicon reads `update-macos-arm64.json` for the reviewed disk image. Each manifest has its own signature.
 - **Diagnostics without the toolkit's host.** Wren's loop is its own (`wb:host`). The page reads plain data; each window
   records its frames with `host.frame_add` after its present (`main.odin` `frame`).
 

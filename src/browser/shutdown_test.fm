@@ -1,6 +1,7 @@
 #module browser
 
 #import "base:intrinsics"
+#import "std:collections"
 #import "std:memory"
 #import "std:os"
 #import "std:path"
@@ -15,6 +16,7 @@ setup :: #import "trame:setup"
 #import "trame:tasks"
 ui_devtools :: #import "trame:devtools"
 #import "trame:ui"
+#import "trame:update"
 #import "wb:host"
 
 @(private = "file")
@@ -350,6 +352,76 @@ browser_shutdown_discards_window_replies_on_worker :: proc(t: ^testing.T) {
 }
 
 @(test)
+browser_shutdown_ignores_restart_before_installation :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)
+	updates_restart(app)
+	testing.expect(t, !app.quitting && app.relaunch == "")
+
+	// A resolved executable alone does not establish that the worker installed an update.
+	idle: update.Updater
+	idle.options.exe    = "/Applications/Wren.app/Contents/MacOS/Wren"
+	app.updates.updater = &idle
+	updates_restart(app)
+	app.updates.updater = nil
+	testing.expect(t, !app.quitting && app.relaunch == "")
+}
+
+@(test)
+browser_shutdown_relaunch_keeps_profile_and_policy :: proc(t: ^testing.T) {
+	raw := []string {
+		"--profile", "profiles/Named Profile",
+		"--policy", "/admin/Managed Policy.txt",
+		"--private", "--remote", "--headless", "--remote-debugging-port=9222",
+		"--pref", "test.password=fixture-only", "https://example.test/initial", "test-command",
+	}
+	profile, tail    := extract_flag(raw, "--profile")
+	policy, rest     := extract_flag(collections.to_slice(&tail), "--policy")
+	private_mode, _  := extract_switch(collections.to_slice(&rest), "--private")
+	directory, error := os.working_directory(context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	expected_profile := strings.concatenate({ directory, "/profiles/Named Profile" }, context.temp_allocator) or { return }
+
+	Case :: struct { profile, policy: string, private_mode: bool, expected: []string }
+	cases := []Case {
+		{profile, policy, private_mode, {"--profile", expected_profile, "--policy", policy, "--private"}},
+		{profile, "", false, {"--profile", expected_profile}},
+		{"", policy, false, {"--policy", policy}},
+		{"", "", false, nil},
+	}
+	UPDATED :: "/Applications/Wren.app/Contents/MacOS/Wren"
+
+	for choice in cases {
+		app         := app_make()
+		app.relaunch = strings.clone(UPDATED, context.allocator) or_else ""
+		app.update_restart_options = update_restart_options_make(choice.profile, choice.policy, choice.private_mode)
+		request := browser_shutdown_take_relaunch(app)
+		app_free(app)
+		defer memory.free(request.executable, request.allocator)
+		defer update_restart_options_free(request.options)
+
+		words: Update_Restart_Words
+		args := update_restart_arguments(request.options, &words)
+		testing.expect_value(t, request.executable, UPDATED)
+		if !testing.expect_value(t, len(args), len(choice.expected)) do return
+
+		for expected, index in choice.expected { testing.expect_value(t, args[index], expected) }
+	}
+}
+
+@(test)
+browser_shutdown_relaunch_reports_a_missing_copy :: proc(t: ^testing.T) {
+	folder, error := os.make_directory_temp("", "wren-relaunch-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+	executable := path.join(folder, "Missing.app", "Contents", "MacOS", "wren", allocator = context.allocator)
+	if !testing.expect(t, executable != "") do return
+	request := Browser_Relaunch {.executable, allocator = context.allocator,
+		options = update_restart_options_make("fixture-profile", "fixture-policy", true)}
+	testing.expect(t, !browser_shutdown_relaunch(request, 0, false), "A missing app must fail the relaunch request.")
+}
+
+@(test)
 browser_shutdown_setup_takes_launch_after_finish :: proc(t: ^testing.T) {
 	app := app_make()
 	_    = app_prefs_init(app)
@@ -370,10 +442,10 @@ browser_shutdown_setup_takes_launch_after_finish :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.install.launch, SETUP_COPY)
 	testing.expect_value(t, app.relaunch, UPDATE_COPY)
 
-	launch, allocator := setup_shutdown_take(app)
-	defer memory.free(launch, allocator)
+	request := browser_shutdown_take_relaunch(app)
+	defer memory.free(request.executable, request.allocator)
 	testing.expect_value(t, app.install.launch, "")
-	testing.expect_value(t, launch, SETUP_COPY)
+	testing.expect_value(t, request.executable, SETUP_COPY)
 	testing.expect_value(t, app.relaunch, UPDATE_COPY)
 }
 

@@ -363,8 +363,8 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   A new design goes in this folder.
 - **Keep Trame imports independent of the checkout path.** Formula resolves `trame:` and `vendor:` through
   their collections. Wren's own packages use the `wb:` collection.
-- **Publish all three platforms together.** The Windows updater follows GitHub's latest release. Keep the previous
-  release current until all eight assets are ready. See [release publication](infrastructure/release-publication.md).
+- **Publish all three platforms together.** Windows and Apple Silicon follow GitHub's latest release. Keep the previous
+  release current until all ten assets are ready. See [release publication](infrastructure/release-publication.md).
 - **Keep all three downloads available.** Both home pages use the same release for the DMG, its checksum and the other downloads.
   Keep the current site until Trame verifies the Mac and Linux checksums and the signed Windows update.
   A Mac user agent does not identify the processor. Show the Apple Silicon requirement inside the download button.
@@ -434,3 +434,4 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - [infrastructure/release-publication.md](infrastructure/release-publication.md): signed source and reviewed image digest, package transfer and public release boundaries.
 - [infrastructure/profile-stores.md](infrastructure/profile-stores.md): the leaf profile stores package (`src/profile`: `Store_Host`, bookmarks, closed tabs, search engines, global history) with zero `browser` or `toolkit:ui` dependency.
 - [infrastructure/remote-child-processes.md](infrastructure/remote-child-processes.md): Darwin child ownership, identity, exit watches and redirection.
+- [infrastructure/site-footer.md](infrastructure/site-footer.md): how both site presentations render the country flag.

@@ -517,6 +517,8 @@ td.n { font-family: var(--mono); white-space: nowrap; font-size: 13px; }
 }
 .site-foot .wrap { display: grid; gap: 14px; justify-items: center; text-align: center; }
 .foot-line { margin: 0; }
+.foot-origin { display: block; margin-top: 4px; }
+.foot-origin img { display: inline-block; vertical-align: -1px; }
 .foot-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; }
 .foot-links a { color: var(--muted); font-weight: 650; }
 .foot-links a:hover { color: var(--text); text-decoration: none; }

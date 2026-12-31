@@ -1,6 +1,6 @@
 # Desktop integration
 
-Wren is one portable executable with no installer. The *desktop integration* is what makes it part of the user's
+On Windows and Linux, Wren can run from a portable executable. The *desktop integration* makes it part of the user's
 desktop anyway: a launcher in the application menu, its icon, and the registration as a program that can open web
 addresses. It is added and removed by one switch, in the user's own profile, never system-wide and never with
 administrator rights.
@@ -79,8 +79,9 @@ to install it:
 
 ## macOS
 
-Not provided: what macOS lists is an application bundle, and Wren is an executable outside any bundle. See the
-toolkit's `integration_darwin.odin`.
+On Apple Silicon, open the disk image. Drag `Wren.app` to Applications, then eject the disk image.
+LaunchServices reads the app's registration from its bundle. The Windows and Linux Setup options below do not apply.
+For first-launch guidance, see [Apple's instructions](https://support.apple.com/102445).
 
 ## Parts, and what the options map to
 
@@ -152,10 +153,10 @@ license) is `<folder>\data`, it never offers Setup by itself, and `--profile DIR
 
 ### Updates
 
-Only Windows releases without a build label have an [updater](updates.md).
+Windows and Apple Silicon releases without a build label have an [updater](updates.md).
 If **Update by itself** is on, the installed copy checks daily and installs verified updates.
 For a standalone or portable copy, select **Check for updates**.
-On Linux, macOS and builds without an updater, **View latest release** opens the release page in a tab.
+On Linux and in builds without an updater, **View latest release** opens the release page in a tab.
 
 ### Following the disk
 
@@ -217,7 +218,7 @@ it ("or open `about:wren` in Wren") and never tries to find out with a script.
 
 `browser.desktop_integration.on_first_run`, `.status_refresh_ms`, `.desktop_shortcut`, `.add_to_path`,
 `.register_browser` (also register as a browser, or only the menu entry), `.file_types`, `install.choice` (the answer of
-the offer, hidden), `update.auto` and `update.base_url` (Windows). The toolkit's `general.menu` (in the applications
+the offer, hidden), `update.auto` and `update.base_url` (Windows and Apple Silicon). The toolkit's `general.menu` (in the applications
 menu) and `general.autostart` (start with the session) show on about:settings' System page once this copy is the
 installed one; the toolkit applies them to it.
 

@@ -286,6 +286,7 @@ app_free :: proc(app: ^App) {
 	collections.destroy(&app.bare.tabs)
 	memory.free(app.wchrome.address_home, context.allocator)
 	memory.free(app.relaunch, context.allocator)
+	update_restart_options_free(app.update_restart_options)
 	if the_app == app {
 		the_app = nil
 		page.bind(nil)

@@ -1,25 +1,97 @@
 #module browser
 
-// Wren's updates are the toolkit's (prefs_page.Updates over update.Updater; docs/updates.md): its thread reads the latest
-// release's signed manifest (update-windows-x64.json and its .sig, signed with the key of wren_update.PRODUCT), downloads
-// the program it names, checks its length and SHA-256 and puts it in place of the running one; the new version runs at
-// the next start. The installed copy with update.auto on does it by itself, a day apart; any other copy waits for Check
-// now (the settings' System page, the command "Check for updates"). What stays Wren's: its words (update.notice in a
-// message), the badge in its status bar, and its restart (App.relaunch, once this Wren let go of its profile).
-//
-// Only unlabelled Windows releases have an updater.
-
+// Trame verifies and installs the platform's signed update on its worker. Wren owns the profile and restart order.
+#import "base:target"
+#import "std:log"
+#import "std:memory"
+#import "std:os"
 #import "std:strings"
 #import "trame:platform"
 prefs_page :: #import "trame:prefs_page"
 #import "trame:ui"
 update :: #import "trame:update"
-#import "std:memory"
+#import "wb:base"
+#import "wb:host"
+wren_update :: #import "wb:update"
+
+// The command registry and preferences exist before the updater starts.
+UPDATES_SELF :: (target.OS == .Windows || update.PLATFORM == update.PLATFORM_MACOS_ARM64) && APP_CHANNEL == .Release && APP_VERSION_LABEL == ""
 
 // The repository whose latest release is read (update.base_url, when set, names another folder: a mirror, a test).
 UPDATE_REPOSITORY :: "sachahjkl/wren"
 
-// On the updater's thread: the loop wakes, and its next frame reads the state (updates_frame).
+@(private)
+Update_Restart_Options :: struct {
+	profile, policy: string,
+	private_mode:    bool,
+	unavailable:     bool,
+}
+
+@(private = "file")
+update_restart_path :: proc(path: string) -> (string, bool) {
+	if path == "" do return "", true
+	if strings.has_prefix(path, "/") {
+		copy := strings.clone(path, context.allocator) or { return "", false }
+		return copy, true
+	}
+	// Keep path components intact so traversal through symlinks matches the initial launch.
+	directory, error := os.working_directory(context.temp_allocator)
+	if error != .None do return "", false
+	absolute := strings.concatenate({ directory, "/", path }, context.allocator) or { return "", false }
+	return absolute, true
+}
+
+@(private)
+update_restart_options_make :: proc(profile, policy: string, private_mode: bool) -> Update_Restart_Options {
+	profile_path, profile_ok := update_restart_path(profile)
+	policy_path, policy_ok   := update_restart_path(policy)
+	return {profile = profile_path, policy = policy_path, .private_mode, unavailable = !profile_ok || !policy_ok}
+}
+
+@(private)
+update_restart_options_free :: proc(options: Update_Restart_Options) {
+	memory.free(options.profile, context.allocator)
+	memory.free(options.policy, context.allocator)
+}
+
+// The profile and policy each need a flag and a path. Private mode needs one flag.
+@(private)
+Update_Restart_Words :: [5]string
+
+@(private)
+update_restart_arguments :: proc(options: Update_Restart_Options, words: ^Update_Restart_Words) -> []string {
+	count := 0
+	if options.profile != "" {
+		words[count], words[count + 1] = "--profile", options.profile
+		count += 2
+	}
+	if options.policy != "" {
+		words[count], words[count + 1] = "--policy", options.policy
+		count += 2
+	}
+	if options.private_mode {
+		words[count] = "--private"
+		count       += 1
+	}
+	return words[:count]
+}
+
+updates_start :: proc(app: ^App) {
+	#if UPDATES_SELF {
+		prefs_page.updates_start(&app.updates, {
+				product = wren_update.PRODUCT, repository = UPDATE_REPOSITORY, version = APP_VERSION,
+				prefs = &app.prefs, install = app.install.prefs != nil ? & app.install: nil, state = active_window(app).ui,
+				news = updates_news, user = app,
+			})
+	}
+}
+
+@(private = "file")
+updates_news :: proc(user: rawptr) {
+	context = base.process_context()
+	host.post(&(^App)(user).loop, proc(data: rawptr) { request_frames((^App)(data), 2) }, user)
+}
+
 // Each frame: update.auto applied as the preference and the install say now, and each change of the updater said once.
 // The badge and the settings show the state; a message says only update.notice (a failed install, the answer to Check now).
 updates_frame :: proc(app: ^App) {
@@ -65,11 +137,16 @@ updates_checking :: proc(app: ^App) -> bool {
 // it let go of its profile (app_stop).
 updates_restart :: proc(user: rawptr) {
 	app := (^App)(user)
-	if u := app.updates.updater; u != nil {
-		// (the updater's thread found the path before it put the new program there: Installed was read under its lock)
-		memory.free(app.relaunch, context.allocator)
-		app.relaunch = (strings.clone(u.options.exe, context.allocator) or_else "")
+	u   := app.updates.updater
+	if u == nil || update.status(u).phase != .Installed || u.options.exe == "" do return
+	if app.update_restart_options.unavailable {
+		log.warn("Cannot restart after the update: a profile or policy path could not be retained.")
+		return
 	}
+	// Keep the installed path through updater shutdown. On macOS setup.launch opens the enclosing bundle.
+	path := strings.clone(u.options.exe, context.allocator) or { return }
+	memory.free(app.relaunch, context.allocator)
+	app.relaunch = path
 	app.quitting = true
 	platform.request_close(active_window(app).win)
 }

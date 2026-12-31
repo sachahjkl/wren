@@ -190,24 +190,27 @@ It checks the tag against `APP_VERSION` and verifies the assembled changelog.
 - **Linux x64:** The [Linux workflow](.github/workflows/linux-package.yml) unpacks the archive on Ubuntu 24.04.
   It checks the release version, both executables and the Vault notices. It runs `wrentool smoke` on the extracted browser.
 - **Apple Silicon:** Trame verifies the image from the latest Darwin master push run for the tagged commit.
-  The workflow compares the image bytes with the digest in the signed tag before it transfers the image and checksum.
+  The workflow compares the image bytes with the digest in the signed tag. It signs and verifies the Mac update manifest
+  before transferring the image, checksum, manifest and signature together.
 - **Windows x64:** The workflow checks the Linux archive against the tag and checksum.
   It checks the disk image name, digest and checksum record after transfer. It uses the digest from the signed tag.
+  It verifies the Mac update signature, version and image again with `wrentool update verify-dmg`.
   It builds the Windows executable and runs `remote_channel` and `remote_state` against it.
   It signs the Windows update manifest and verifies it with Wren's public key.
   It keeps the [crash report map](docs/crash-reports.md) in the `wren-X.Y.Z-symbols` artifact for 90 days.
 
-After all three packages pass, the workflow creates one public release with eight files:
+After all three packages pass, the workflow creates one public release with ten files:
 
 - `wren-X.Y.Z-linux-x64.tar.gz` and `SHA256SUMS-linux.txt`
 - `wren-X.Y.Z-windows-x64.exe` and `SHA256SUMS.txt`
 - `update-windows-x64.json` and `update-windows-x64.json.sig`
 - `wren-X.Y.Z-macos-arm64.dmg` and `wren-X.Y.Z-macos-arm64.dmg.sha256`
+- `update-macos-arm64.json` and `update-macos-arm64.json.sig`
 
 After publication, compare the object from `git rev-parse refs/tags/vX.Y.Z` with the object from
 `git ls-remote --tags --refs origin refs/tags/vX.Y.Z`. This repository has no active tag protection rules.
 If the objects differ, stop before running Pages.
-Before running Pages from `master`, verify all eight published files through their public URLs without authentication.
+Before running Pages from `master`, verify all ten published files through their public URLs without authentication.
 Pages keeps the previous site until its anonymous download checks pass.
 
 If publication fails after tagging, leave the signed tag in place.

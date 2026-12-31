@@ -9,7 +9,10 @@ wake target and let an in-flight listener wake finish before retiring its window
 Close all toolkit post queues after their last build. Stop the producers before a worker drops the queued replies.
 Keep each State alive until this worker returns. Begin installation teardown on the interface thread before
 closing the views or destroying the renderer. Finish installation at the same address on a worker.
-Take its pending launch only after finish. Start the new copy after profile release.
+Take its pending launch only after finish. Send the launch request from a shutdown worker after releasing the profile.
+A refusal reports how to reopen Wren.
+Keep launch paths and arguments out of the error. Finish cleanup before returning the failure to the caller.
+Acceptance by LaunchServices does not establish that the new copy started.
 
 A wake can cover several replies. The shutdown fixture waits for the task pool to settle and checks
 publication in each queue without draining it. This keeps replies pending even when an earlier post

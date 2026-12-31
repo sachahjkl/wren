@@ -62,13 +62,19 @@ COMMANDS := []Command {
 	{name = "changelog", about = "-New | -Check [-Release v] | -Assemble [-Version v] | -Section -Version v | -Migrate", run = changelog.run},
 	{name = "package", about = "[-Version v] [-Dev] [-Extras] [-AllowUnreleased]: the release file from a finished build", run = release.run_package},
 	{name = "sign", about = "a.exe b.exe: Authenticode, when the environment names an identity", run = release.run_sign},
-	{name = "update", about = "keygen | pubkey | manifest | sign | verify ...: the signed manifest an installed Wren updates itself from (docs/updates.md)", run = release.run_update},
+	{name = "update", about = "keygen | pubkey | manifest | sign | verify | manifest-dmg | verify-dmg (docs/updates.md)", run = run_update},
 	{name = "winget", about = "-Version v [-Url u] [-Sha256 h] [-Out d]: the manifest files; submits nothing", run = release.run_winget},
 	{name = "notes", about = "-Tag v [-Ref r] [-Out f]: the notes of a release", run = release.run_notes},
 	{name = "experimental", about = "[-Label l] [-NoBuild] [-NoUpload] [-NoVerify] [-NoEmbed] [-Notes f] [-Vault d]: a labelled build to hand out", run = release.run_experimental},
 	{name = "smoke", about = "<wren executable>: the packaged executable end to end (needs a display)", run = release.run_smoke, test = true},
 	{name = "svg-shutdown", about = "<wren executable>: headless shutdown during SVG font loading and after text paints", run = release.run_svg_shutdown, test = true},
 	{name = "crash-e2e", about = "Linux: every death of src/tools/crashmodes leaves its report", run = release.run_crash_e2e, test = true},
+}
+
+@(private)
+run_update :: proc(args: []string) -> int {
+	if len(args) > 0 && (args[0] == "manifest-dmg" || args[0] == "verify-dmg") do return int(update_image(args))
+	return release.run_update(args)
 }
 
 main :: proc() {

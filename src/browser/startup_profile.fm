@@ -16,6 +16,7 @@ process :: #import "trame:process"
 Profile_Folder :: struct {
 	app:      ^App,
 	override: string,
+	policy:   string,
 	private_mode: bool,
 	prove_installed_window: bool,
 	logger:      Logger,
@@ -48,6 +49,9 @@ startup_folder :: proc(data: rawptr) {
 		app.private     = dir != ""
 	} else {
 		_ = os.make_directory_all(app.profile_dir)
+	}
+	#if target.OS == .Darwin && UPDATES_SELF {
+		app.update_restart_options = update_restart_options_make(load.override, load.policy, app.private)
 	}
 }
 

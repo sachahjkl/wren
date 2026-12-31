@@ -16,6 +16,10 @@ darwin_finder_directory_url_preserves_separators :: proc(test: ^testing.T) {
 
 @(test)
 darwin_commands_refuse_unknown_selections :: proc(test: ^testing.T) {
+	testing.expect_value(test, update_image({"manifest-dmg", "image", "1.2.3", "preview", "manifest"}), cli.Exit.Usage)
+	testing.expect_value(test, update_image({"verify-dmg", "manifest", "image", "1.2.3", "preview"}), cli.Exit.Usage)
+	testing.expect_value(test, update_image({"manifest-dmg", "image", "1.2.3", "-", "manifest"}), cli.Exit.Failed)
+	testing.expect_value(test, update_image({"verify-dmg", "manifest", "image", "1.2.3", "-"}), cli.Exit.Failed)
 	testing.expect_value(test, build_tool({"quick"}, nil), cli.Exit.Usage)
 	testing.expect_value(test, build_tool({"browser", "-release"}, nil), cli.Exit.Usage)
 	testing.expect_value(test, build_tool({"release", "-release"}, nil), cli.Exit.Usage)

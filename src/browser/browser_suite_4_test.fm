@@ -785,8 +785,8 @@ palette_table_follows_the_registry :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(pt.table), len(pt.rows))
 
 	// The registry and palette can be built before the updater starts.
-	can_update :: target.OS == .Windows && APP_CHANNEL == .Release && APP_VERSION_LABEL == ""
-	#assert(UPDATES_SELF == can_update, "Only unlabelled Windows releases have an updater")
+	can_update :: (target.OS == .Windows || (target.OS == .Darwin && target.ARCH == .arm64)) && APP_CHANNEL == .Release && APP_VERSION_LABEL == ""
+	#assert(UPDATES_SELF == can_update, "Only unlabelled Windows and Apple Silicon releases have an updater")
 	update_label :: "Check for updates" #if can_update else "View latest release"
 	update_icon :: lucide.REFRESH_CW #if can_update else lucide.EXTERNAL_LINK
 	update_row_found := false

@@ -1,0 +1,19 @@
+#module wrentool
+
+#import "std:os"
+#import "trame:cli"
+toolbox :: #import "trame:toolbox"
+wren_update :: #import "wb:update"
+
+@(private)
+IMAGE_USAGE :: "manifest-dmg <image> <version> - <manifest> | verify-dmg <manifest> <image> <version> -"
+
+// Wren publishes one feed. Reject a channel before Trame reads the image or the key.
+@(private)
+update_image :: proc(args: []string) -> cli.Exit {
+	if len(args) != 5 || !((args[0] == "manifest-dmg" && args[3] == "-") || (args[0] == "verify-dmg" && args[4] == "-")) {
+		_ = os.write_standard_error("wrentool update " + IMAGE_USAGE + "\n")
+		return .Usage
+	}
+	return toolbox.update_command(wren_update.PRODUCT, args)
+}

@@ -1,7 +1,7 @@
 # Release publication
 
-The Windows updater follows GitHub's latest release. Keep the previous release current until all three packages pass.
-Use one release creation with eight explicit assets. GitHub CLI stages the uploads in a draft before it publishes them.
+The Windows and Apple Silicon updaters follow GitHub's latest release. Keep the previous release current until all three packages pass.
+Use one release creation with ten explicit assets. GitHub CLI stages the uploads in a draft before it publishes them.
 If an upload fails, no new public release is ready. A retry leaves any existing draft or release in place.
 
 The signed annotated tag identifies the last commit that changed the changelog on master. Require successful master CI.
@@ -16,8 +16,13 @@ that passed review, in a single `macOS-SHA256` line in the second message paragr
 defect. Its tag has no digest and fails the same check as any tag without this field.
 
 Trame checks the successful Darwin master push, the artifact and the image format. Compare the selected image bytes
-with the signed digest before transferring the image and checksum by the current run's artifact ID. In the Windows job,
-check the image against the same signed digest and compare the checksum record byte for byte. Any change to the disk
+with the signed digest before signing anything. On Ubuntu, build wrentool from the tagged source. Give only the signing
+step the Wren update key. The tag records human review. The separate update signature lets installed browsers verify
+the image without access to the tag. Wren has no update channels. Use `-` for the channel in both DMG commands.
+
+Transfer the image, checksum, `update-macos-arm64.json` and its signature by the current run's artifact ID.
+In the Windows job, check the image against the same signed digest and compare the checksum record byte for byte.
+Run `update verify-dmg` again on the transferred files with the tagged version and Wren's built-in public key. Any change to the disk
 image requires a new review and a new signed tag. Keep the old tag in place.
 
 Linux archive names omit build labels. Check the extracted browser's version and build type. Require both executables,

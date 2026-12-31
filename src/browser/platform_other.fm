@@ -480,12 +480,5 @@ windows_by_z :: proc(app: ^App) -> []^Browser_Window {
 	return out
 }
 
-// ======== updates_other section ========
-// Wren's Linux release is a tar.gz (its program beside its libraries) and its Nix package is updated by Nix: no release
-// publishes a program the updater can put in place, so Wren has no updater here (the settings show no Updates line).
-UPDATES_SELF :: false
-
-updates_start :: proc(_: ^App) {}
-
 // ======== warp_preload_other section ========
 preload_test_warp_dll :: proc() {}

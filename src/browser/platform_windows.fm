@@ -25,10 +25,8 @@ tkbase :: #import "trame:base"
 @(require) win :: #import "std:sys/windows"
 desktop :: #import "trame:desktop"
 fmt :: #import "std:format"
-prefs_page :: #import "trame:prefs_page"
 thread :: #import "std:threads"
 win :: #import "std:sys/windows"
-wren_update :: #import "wb:update"
 
 // ======== app_commands_windows section ========
 // Windows: the native window is subclassed (comctl32) so the mouse's back / forward buttons and the browser media keys
@@ -274,12 +272,6 @@ look_watch_run :: proc(data: rawptr) {
 			handles[index], key_for_handle[index] = handles[handle_count], key_for_handle[handle_count]
 		}
 	}
-}
-
-@(private = "file")
-updates_news :: proc(user: rawptr) {
-	context = base.process_context() // (the updater's thread has the heap's context)
-	host.post(&(^App)(user).loop, proc(data: rawptr) { request_frames((^App)(data), 2) }, user)
 }
 
 // ======== console_launcher_windows section ========
@@ -1786,21 +1778,6 @@ slice_has_window :: proc(s: []^Browser_Window, w: ^Browser_Window) -> bool {
 	for x in s { if x == w do return true }
 
 	return false
-}
-
-// ======== updates_windows section ========
-// Only an unlabelled Windows release matches the program in the update manifest.
-UPDATES_SELF :: APP_CHANNEL == .Release && APP_VERSION_LABEL == ""
-
-// After the first window's interface exists (the installed copy's manifest is written on a task of its State). Nothing is
-// asked before updates_frame finds the copy installed and update.auto on, or before Check now.
-updates_start :: proc(app: ^App) {
-	#if !UPDATES_SELF { return }
-	prefs_page.updates_start(&app.updates, {
-			product = wren_update.PRODUCT, repository = UPDATE_REPOSITORY, version = APP_VERSION,
-			prefs = &app.prefs, install = app.install.prefs != nil ? & app.install: nil, state = active_window(app).ui,
-			news = updates_news, user = app,
-		})
 }
 
 // ======== warp_preload_windows section ========

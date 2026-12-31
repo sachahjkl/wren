@@ -209,7 +209,8 @@ write_footer :: proc(b: ^strings.Builder, classic: string) {
 	ws  := strings.builder_write_string
 	_, _ = ws(b, "<footer class=\"site-foot\">\n<div class=\"wrap\">\n")
 	_, _ = ws(b, "<p class=\"foot-line\">Wren · Web browser · by ")
-	_, _ = ws(b, "<span class=\"maker\"><img src=\"/img/froment-software-64.png\" alt=\"\" width=\"16\" height=\"16\"><a href=\"https://froment.software\">Froment Software</a></span></p>\n")
+	_, _ = ws(b, "<span class=\"maker\"><img src=\"/img/froment-software-64.png\" alt=\"\" width=\"16\" height=\"16\"><a href=\"https://froment.software\">Froment Software</a></span>\n")
+	_, _ = ws(b, "<span class=\"foot-origin\">Developed in France&nbsp;<img src=\"/img/france.svg\" alt=\"\" width=\"18\" height=\"12\"></span></p>\n")
 	_, _ = ws(b, "<nav class=\"foot-links\">\n")
 	_, _ = ws(b, "<a href=\"/docs/\">Docs</a>\n")
 	_, _ = ws(b, "<a href=\"/changelog/\">Changelog</a>\n")
