@@ -21,18 +21,19 @@
 // A view's window: its State (the toolkit builds the view in it: ui.views_window_build), its platform window, its
 // swap chain, and the browser window it belongs to.
 View_Window :: struct {
-	state:     ui.State,
-	win:       ^platform.Window,
-	surf:      render.Surface,
-	has_surf:  bool, // a swap chain of its own (a headless Wren's draws into the one offscreen target)
-	owner:     int, // the Browser_Window.id whose State owns the view (ids are never reused: it cannot dangle)
-	shown:     bool, // the toolkit's step showed it: from now on its frames draw (before, its layouts are unseen)
-	busy:      bool, // The first layout or show needs a pass.
-	closing:   bool, // the system asked it to close: the view went back home, the next step closes it
-	in_frame:  bool, // Native paint can reenter the browser while this window is polling.
-	size_seen: [2]int, // the window's size at its last drawn frame
-	latency:   int, // the most frames its swap chain may queue now (pacer_latency)
-	menu:      Detached_Menu_State,
+	state:    ui.State,
+	win:      ^platform.Window,
+	surf:     render.Surface,
+	has_surf: bool, // a swap chain of its own (a headless Wren's draws into the one offscreen target)
+	owner:    int, // the Browser_Window.id whose State owns the view (ids are never reused: it cannot dangle)
+	shown:    bool, // the toolkit's step showed it: from now on its frames draw (before, its layouts are unseen)
+	busy:     bool, // The first layout or show needs a pass.
+	picture_pending: bool,
+	closing:         bool, // the system asked it to close: the view went back home, the next step closes it
+	in_frame:        bool, // Native paint can reenter the browser while this window is polling.
+	size_seen:       [2]int, // the window's size at its last drawn frame
+	latency:         int, // the most frames its swap chain may queue now (pacer_latency)
+	menu: Detached_Menu_State,
 }
 
 // The backend given to the program's Views (views_start).
@@ -148,15 +149,21 @@ view_window_close :: proc(user: rawptr, handle: rawptr) {
 
 // Whether a view's window has something to build now on its own: input, an animation or a wake of its State, a repaint.
 @(private = "file")
-view_window_busy :: proc(vw: ^View_Window) -> bool {
-	return !vw.closing && (vw.busy || view_window_has_batch(vw) || platform.is_closed(vw.win) ||
-		platform.events_waiting(vw.win) || ui.view_window_due(&vw.state))
+view_window_busy :: proc(app: ^App, vw: ^View_Window, wake: ^int = nil) -> bool {
+	if vw.closing do return false
+	if vw.busy || view_window_has_batch(vw) || platform.is_closed(vw.win) || platform.events_waiting(vw.win) do return true
+	if !vw.picture_pending || !vw.has_surf do return ui.view_window_due(&vw.state)
+	if ui.posts_pending(&vw.state) || ui.wake_due(&vw.state) do return true
+	if !vw.shown || platform.is_minimized(vw.win) do return false
+	render.surface_use(&app.r, &vw.surf)
+	defer render.surface_use(&app.r, &vw.surf)
+	return picture_due(&app.r, vw.win, wake)
 }
 
 // Whether any view's window has something to build (the loop does not sleep).
-view_windows_busy :: proc(app: ^App) -> bool {
+view_windows_busy :: proc(app: ^App, wake: ^int = nil) -> bool {
 	// A minimized owner can have no frame cause of its own. Its close step still needs the next pass.
-	for vw in collections.to_slice(&app.view_windows) { if vw.closing || view_window_busy(vw) do return true }
+	for vw in collections.to_slice(&app.view_windows) { if vw.closing || view_window_busy(app, vw, wake) do return true }
 
 	return false
 }
@@ -190,7 +197,7 @@ view_windows_after :: proc(app: ^App, bw: ^Browser_Window, owner_built: bool) {
 	for i := 0; i < app.view_windows.count; i += 1 {
 		vw := app.view_windows.data[i]
 		if vw.owner != bw.id || vw.closing || vw.in_frame do continue
-		if quiet && !view_window_busy(vw) do continue
+		if quiet && !view_window_busy(app, vw) do continue
 		view_window_frame(app, bw, vw, outer)
 	}
 }
@@ -219,7 +226,7 @@ view_window_loop_frame :: proc(app: ^App, vw: ^View_Window) {
 		vw.in_frame, bw.native_frame, app.pass_first = true, true, true
 		frame(app, true)
 		vw.in_frame, bw.native_frame, app.pass_first = false, native_frame, pass_first
-		if bw.frames_requested > 0 { bw.frames_requested -= 1 }
+		window_finish_turn(bw)
 		window_activate(app, bw)
 	}
 	view_window_frame(app, bw, vw, false)
@@ -293,9 +300,12 @@ view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window, oute
 			inactive = !w.active,
 		}, &vw.state, proc(_: ^ui.State) { ui.views_window_build() })
 	platform.set_cursor(w, ui.cursor(&vw.state))
-	// (a change made in it is seen by its owner's next build: views.md 2.3, rule 2)
-	if len(evs) > 0 { window_request(app, bw, 2) }
+	// The owner can spend one request at the end of this turn. Its next build must see the detached view's input.
+	OWNER_UPDATE_FRAMES :: 2
+	if len(evs) > 0 { window_request(app, bw, OWNER_UPDATE_FRAMES) }
 	if draws {
+		vw.picture_pending = true
+		if !picture_ready(&app.r, w) do return
 		platform.frame_gate_stage(gate, .Drawing)
 		draw.begin_frame(&app.dc, size)
 		render.frame_begin(&app.r, {0, 0, 0, 1})
@@ -310,7 +320,8 @@ view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window, oute
 		pacer_latency(app, &vw.latency, at_once)
 		present_start := qpc()
 		platform.frame_gate_stage(gate, .Presenting)
-		render.frame_end(&app.r, !at_once)
+		if !picture_submit(&app.r, !at_once) do return
+		vw.picture_pending = false
 		prof_window_frame(frame_start, present_start) // prof.odin: the window's frames of a profile run
 	}
 }

@@ -1,0 +1,21 @@
+#module browser
+
+time :: #import "std:temporal"
+
+@(private)
+Pending_Picture :: enum { None, Quiet, Active }
+
+// A zero timeout means an indefinite event wait. A zero retry means a draw can request a drawable now.
+// Only an acquired drawable waits for the pacing slot. Round up so an early wake cannot spend that slot.
+@(private)
+picture_turn :: proc(ready: bool, retry_ms: int, wake: ^int, deadline: i64 = 0, now: i64 = 0) -> bool {
+	delay := retry_ms
+	if ready {
+		if deadline == 0 do return true
+		clock := i64(time.monotonic_now()) if now == 0 else now
+		if clock >= deadline do return true
+		delay = int((deadline - clock + i64(time.Millisecond) - 1) / i64(time.Millisecond))
+	}
+	if delay > 0 && wake != nil && (wake^ == 0 || delay < wake^) { wake^ = delay }
+	return delay == 0
+}

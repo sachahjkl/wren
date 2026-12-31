@@ -14,19 +14,16 @@ installed_window_requested :: proc() -> bool {
 @(private)
 installed_window_owns_surface :: proc(window: ^Browser_Window, renderer: ^render.Renderer) -> bool {
 	native := window.win
-	if window.closing || platform.is_closed(native) || platform.is_minimized(native) || !native.visible do return false
+	if window.closing || platform.is_closed(native) || platform.is_minimized(native) || !native.visible || platform.is_window_occluded(native) do return false
 	handles := platform.native_surface_handles(native)
 	return handles.hwnd != nil && handles == renderer.surface_handles && native.size == renderer.size
 }
 
 @(private)
 installed_window_submit :: proc(window: ^Browser_Window, renderer: ^render.Renderer, ready, vsync: bool) -> bool {
-	native       := window.win
-	before, _, _ := render.present_totals(renderer)
+	native := window.win
 	// Trame reads the flag during frame_end, after committing this drawable. Clear it before any other frame can present.
 	if ready { platform.window_test_ready(native) }
-	render.frame_end(renderer, vsync)
-	if ready { platform.window_test_ready(native, false) }
-	after, _, _ := render.present_totals(renderer)
-	return after > before
+	defer if ready { platform.window_test_ready(native, false) }
+	return picture_submit(renderer, vsync)
 }

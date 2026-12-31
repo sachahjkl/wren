@@ -1749,15 +1749,25 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 		page_wants_frame = t.layout.mutations != t.page.doc.mutations || page.wants_animation_frame(t.page) || page.animations_active(t.page)
 	}
 	why := causes
+	// AppKit also reports a drawable wake as pending input. It cannot turn a quiet retry into user activity.
+	if wnd.picture != .None {
+		if ordered_input { why += { .Input } } else if len(events) == 0 { why -= { .Input } }
+	}
 	if len(events) > 0 { why += { .Input } }
 	if ran > 0 { why += { .Task } }
-	if page_wants_frame { why += { .Page } }
-	if window_has_request(wnd) { why += { .Asked } }
-	if ui.needs_frame(wnd.ui) { why += { .Interface_Animation } }
+	// A worker can wake the loop after its deadline scan. A nested chrome frame can also use its drawable.
+	if wnd.picture == .None || picture_due(&app.r, wnd.win, deadline = wnd.pacer.picture_deadline, capture = window_capture_due(app, wnd)) {
+		if page_wants_frame { why += { .Page } }
+		if wnd.picture != .None || window_has_request(wnd) { why += { .Asked } }
+		if ui.needs_frame(wnd.ui) { why += { .Interface_Animation } }
+	} else if ui.posts_pending(wnd.ui) {
+		why += {.Asked}
+	}
 	if ui.wake_due(wnd.ui) { why += { .Interface_Wake } }
 	if platform.take_paint_request(wnd.win) { why += { .Repaint } }
 	// Deliver a collected reply even if the frame has no other work after a resize step.
-	if clipboard_batch.count == 0 && ((idled && why == {}) || resize_echo_frame(app, events, ran, page_wants_frame)) {
+	no_work := (idled || wnd.picture != .None) && why == {}
+	if clipboard_batch.count == 0 && (no_work || (wnd.picture == .None && resize_echo_frame(app, events, ran, page_wants_frame))) {
 		shell_page_phase_end(app, nil)
 		memory.free_all(context.temp_allocator)
 		return
@@ -1852,6 +1862,18 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	if t := current_tab(app); t != nil && t.page != nil && t.layout.mutations != t.page.doc.mutations { window_invalidate(wnd, .Page) }
 	if t := current_tab(app); t != nil && t.page != nil && page.animations_active(t.page) { window_invalidate(wnd, .Animation) } // CSS animations: later changes wake the loop by timer
 
+	active_picture := wnd.picture == .Active || (!wnd.frame_errand_only && why != {.Interface_Wake})
+	submitted: bool
+	defer {
+		if !submitted {
+			wnd.picture         = .Active if active_picture else .Quiet
+			app.hud.settle_skip = false
+		}
+		browser_menu_publish(app, wnd)
+		memory.free_all(context.temp_allocator)
+	}
+	wnd.chrome_pending = false
+	if !picture_ready(&app.r, wnd.win, wnd.pacer.picture_deadline, window_capture_due(app, wnd)) do return
 	shell_before_draw(app) // (a chrome frame used the screen's slot)
 	platform.frame_gate_stage(gate, .Drawing)
 	draw_tick := time.monotonic_now() // (the Diagnostics page's draw time: from here to the present)
@@ -1868,7 +1890,7 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	// nothing non-caret invalidated since, the caret is where it was, and the status bar is what this window last drew: only the caret's pixels are drawn
 	// again. (A frame's GPU time lands frames later, and another window's frames make samples too. Such a frame is whole, and no sample: it brings no more of them.)
 	own := &wnd.own
-	if caret := forms_view(app).caret_painted; wnd.frame_errand_only && wnd.frame_causes == { .Caret } && wnd.causes <= { .Caret } && caret.exact && own.status_drawn == app.hud.changes {
+	if caret := forms_view(app).caret_painted; wnd.picture == .None && wnd.frame_errand_only && wnd.frame_causes == { .Caret } && wnd.causes <= { .Caret } && caret.exact && own.status_drawn == app.hud.changes {
 		draw.damage_begin(&app.dc)
 		draw.damage(&app.dc, caret.at)
 	}
@@ -1883,15 +1905,17 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	vsync := !pacer_at_once(app) // A resize or input frame is shown at once.
 	#if fm_target.OS == .Darwin {
 		if wnd.installed_proof.enabled {
-			installed_window_present(app, wnd, chrome_page, vsync, !wnd.frame_errand_only && why != {.Interface_Wake})
+			submitted = installed_window_present(app, wnd, chrome_page, vsync, active_picture)
 		} else {
-			render.frame_end(&app.r, vsync)
+			submitted = picture_submit(&app.r, vsync)
 		}
 	} else {
-		render.frame_end(&app.r, vsync)
+		submitted = picture_submit(&app.r, vsync)
 	}
-	wnd.presented = true
 	prof_end(.Present)
+	if !submitted do return
+	wnd.picture   = .None
+	wnd.presented = true
 	; {
 		// (the host's record, in Wren's loop: the settings' Diagnostics page reads the ring of the window it is in)
 		x := tk_host.Frame_Sample {build_ms = f32(ui.build_metrics(wnd.ui).total_ms), draw_ms = f32(time.duration_milliseconds(time.monotonic_since(draw_tick)))}
@@ -1908,8 +1932,6 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 		if t := current_tab(app); t != nil && t.page != nil { items, nodes = t.layout.items.count, t.page.doc.nodes.count }
 		prof_frame_end(app, items, nodes)
 	}
-	browser_menu_publish(app, wnd)
-	memory.free_all(context.temp_allocator)
 }
 
 // A switch without a value (`--setup`): taken out of the arguments; found when it was there.

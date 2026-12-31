@@ -1,4 +1,4 @@
-# Publishes site/ (plain HTML and CSS, no build step) to GitHub Pages: https://sachahjkl.github.io/wren/
+# The site includes both downloads and the release history from wrentool.
 # Pages must use the "GitHub Actions" source, set once per repository:
 #   gh api -X POST repos/sachahjkl/wren/pages -f build_type=workflow
 # (or Settings > Pages > Build and deployment > Source: GitHub Actions).
@@ -14,11 +14,12 @@ on:
       - "ext/trame"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -26,12 +27,21 @@ concurrency:
 
 jobs:
   build:
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.downloads.outputs.ready }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: refs/heads/master
+          fetch-depth: 0
+          persist-credentials: false
           submodules: recursive
-      - uses: actions/configure-pages@v6
       - uses: DeterminateSystems/nix-installer-action@v16
       - uses: Mic92/niks3-action@v1
         with:
@@ -47,14 +57,22 @@ jobs:
             rm -f build/wrentool.o
             ./build/wrentool site_meta site _site
           '
+      - id: downloads
+        uses: ./ext/trame/.github/actions/check-site-release
+        with:
+          format: windows-update
       - uses: actions/upload-pages-artifact@v5
+        if: steps.downloads.outputs.ready == 'true'
         with:
           path: _site
 
-  # a job of its own: in the job that uploads, the deploy asked for the artifact before GitHub listed it
   deploy:
     needs: build
+    if: needs.build.outputs.ready == 'true'
     runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

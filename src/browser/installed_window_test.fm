@@ -120,6 +120,31 @@ installed_window_rejects_stale_or_missing_draw :: proc(test: ^testing.T) {
 }
 
 @(test)
+pending_picture_keeps_counted_frames_and_invalidations :: proc(test: ^testing.T) {
+	// Two frames distinguish spending one request from clearing the entire count.
+	REQUESTED_FRAMES :: 2
+	window        := Browser_Window {}
+	window.picture = .Quiet
+	testing.expect(test, !window_at_rest(&window))
+	testing.expect_value(test, window_frames_pending(&window), 1)
+	window_frame_begin(&window, {.Asked})
+	testing.expect(test, window.frame_errand_only, "A drawable wake cannot restart status sampling")
+	window.picture = .Active
+	window_invalidate(&window, .Caret)
+	window_frame_begin(&window, {.Asked})
+	testing.expect(test, !window.frame_errand_only, "An older full picture still needs all its pixels")
+	window.frames_requested = REQUESTED_FRAMES
+	window_invalidate(&window, .Remote)
+	window_finish_turn(&window)
+	testing.expect_value(test, window.frames_requested, REQUESTED_FRAMES)
+	testing.expect(test, .Remote in window.causes)
+	window.picture = .None
+	window_finish_turn(&window)
+	testing.expect_value(test, window.frames_requested, REQUESTED_FRAMES - 1)
+	testing.expect(test, .Remote in window.causes)
+}
+
+@(test)
 installed_window_requires_successful_present_before_readiness :: proc(test: ^testing.T) {
 	proof := Installed_Window_Proof {enabled = true}
 	document, replacement := u64(1), u64(2)

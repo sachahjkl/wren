@@ -1,0 +1,42 @@
+#module browser
+
+#import "std:testing"
+time :: #import "std:temporal"
+
+@(test)
+picture_wait_keeps_the_earliest_deadline :: proc(test: ^testing.T) {
+	// The second retry shortens the first. The third falls between them and must not extend the wait.
+	FIRST_RETRY\      _MS :: 12
+	EARLIEST_RETRY\   _MS :: 3
+	INTERMEDIATE_RETRY_MS :: 7
+	wake := 0
+	testing.expect(test, !picture_turn(false, -1, &wake))
+	testing.expect_value(test, wake, 0)
+	testing.expect(test, !picture_turn(false, FIRST_RETRY_MS, &wake))
+	testing.expect_value(test, wake, FIRST_RETRY_MS)
+	testing.expect(test, !picture_turn(false, EARLIEST_RETRY_MS, &wake))
+	testing.expect(test, !picture_turn(false, INTERMEDIATE_RETRY_MS, &wake))
+	testing.expect(test, picture_turn(false, 0, &wake), "A free surface needs a turn to start acquisition")
+	testing.expect(test, picture_turn(true, 0, &wake))
+	testing.expect_value(test, wake, EARLIEST_RETRY_MS)
+}
+
+@(test)
+picture_acquisition_does_not_delay_other_windows :: proc(test: ^testing.T) {
+	TOWER_ACQUISITION_MS :: 1847 // Tower measured this delay in nextDrawable.
+	OTHER_FRAME\     _MS :: 16 // A second window has a slot about one refresh away at 60 Hz.
+	millisecond :: i64(time.Millisecond)
+	start :: millisecond // Zero selects the real clock.
+	finish :: start + TOWER_ACQUISITION_MS * millisecond
+	other_slot :: start + OTHER_FRAME_MS * millisecond
+	wake := 0
+	testing.expect(test, !picture_turn(false, -1, &wake, other_slot, start))
+	testing.expect(test, !picture_turn(true, 0, &wake, other_slot, start + 1))
+	testing.expect_value(test, wake, OTHER_FRAME_MS)
+	wake = 0
+	testing.expect(test, !picture_turn(false, -1, &wake, other_slot, other_slot))
+	testing.expect(test, picture_turn(true, 0, &wake, other_slot, other_slot))
+	testing.expect(test, !picture_turn(false, -1, &wake, other_slot, finish - 1))
+	testing.expect(test, wake == 0, "No polling while the worker holds the request")
+	testing.expect(test, picture_turn(true, 0, &wake, other_slot, finish))
+}

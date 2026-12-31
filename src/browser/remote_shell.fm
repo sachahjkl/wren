@@ -503,6 +503,10 @@ op_poll_ns :: proc(op: ^Remote_Op) -> i64 {
 // Does the op need to be looked at on a timer (nothing else tells when its condition becomes true)?
 @(private = "file")
 op_polls :: proc(app: ^App, op: ^Remote_Op) -> bool {
+	// A covered window has no animation ticks to advance a command's settling turns.
+	if op.kind == .Capture || op.kind == .Frames || op.kind == .Click || op.kind == .Drag {
+		if window := window_by_id(app, op.window); window != nil && window.picture != .None do return true
+	}
 	switch op.kind {
 	case .Wait: return true
 	case .Capture: return op.stage != 0 || render_capture_busy(app)

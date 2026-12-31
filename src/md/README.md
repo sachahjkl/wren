@@ -334,6 +334,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   current until both packages pass their checks. Linux archive names omit build labels, so check the extracted
   browser's version and build type. Verify the archive again after transfer and publish all six files together.
   The manual Windows check uses the release name. A preview label skips the changelog and Vault pin checks.
+- **Keep both downloads available.** The site can be ready before its release tag exists. Keep the current site
+  until Trame verifies the Linux archive checksum and the signed Windows update. After publication, rebuild
+  from the current master so a delayed notification cannot restore an older page.
 
 ## File Index
 

@@ -74,6 +74,11 @@ their Wasm callbacks create DOM attributes that the test must release on the sam
 Also check media capture, frame callbacks, Opus, container parsing, Media Source and the Web Audio
 graph. Use the clocked null audio output so playback tests do not depend on the runner's audio device.
 Keep the four offscreen tab drag cases separate from the AppKit focus and stacking check.
+Run the three pending picture tests without a desktop. Check that the earliest retry wins and a slow
+acquisition leaves another window's pacing slot available. Use a simulated clock for the delay measured
+on Tower. A deferred picture must retain both counted frames and invalidations until submission.
+The installed window test uses opaque identities for its window and layer. Keep its surface probes passive:
+no AppKit message or drawable request can use these identities.
 Only `test darwin -Ui` can open native test windows. The packaging job opts in on its private desktop.
 Verify menu order in both the browser and the detached console. Include physical modifiers, clipboard replies
 and document changes during site data operations. A stale test count must block the disk image.

@@ -19,6 +19,14 @@ installed_window_requires_its_visible_native_surface :: proc(test: ^testing.T) {
 	renderer.size = native.size
 	testing.expect(test, installed_window_owns_surface(&window, &renderer))
 
+	native.occluded = true
+	testing.expect(test, !installed_window_owns_surface(&window, &renderer))
+	testing.expect(test, !picture_due(&renderer, &native), "Coverage suspends ordinary drawing")
+	// These identities cannot receive AppKit messages. Check permission without invoking the acquisition path.
+	testing.expect(test, !picture_allowed(&native, capture = false), "Coverage cannot start acquisition")
+	testing.expect(test, picture_due(&renderer, &native, capture = true), "An explicit capture can request this surface")
+	native.occluded = false
+	testing.expect(test, picture_due(&renderer, &native), "Exposure resumes without a surface replacement")
 	native.minimized = true
 	testing.expect(test, !installed_window_owns_surface(&window, &renderer))
 	native.minimized = false

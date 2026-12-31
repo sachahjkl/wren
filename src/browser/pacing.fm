@@ -21,6 +21,7 @@
 // chain's frame statistics give: requestAnimationFrame timestamps, the CSS animation clock and smooth scrolling all
 // advance by whole refresh periods, whatever the jitter of the thread waking up.
 
+#import "base:target"
 fmt :: #import "std:format"
 #import "std:math"
 #import "std:os"
@@ -136,7 +137,8 @@ Pacer :: struct {
 	variable:  bool, // the screen shows frames above the rate it reports: the target is its top rate
 	cadence:   platform.Cadence, // the model's memory: its clock (slots), the last frame's state
 	decision:  platform.Frame_Decision, // this frame's (pacer_wait)
-	using clock: platform.Frame_Clock, // this frame's time (frame_ms, on the event loop clock), the previous one's, dt
+	picture_deadline: i64, // A native Metal frame shares one slot across acquisition and subsequent builds.
+	using clock:      platform.Frame_Clock, // this frame's time (frame_ms, on the event loop clock), the previous one's, dt
 	live_hz:     f64, // the highest rate the compositor reported during the current run of frames (display_live_hz; 0: none)
 	live_ns:     i64, // tick of the last such measure
 	continuous:  bool, // this frame follows the previous one without idling
@@ -314,6 +316,7 @@ pacer_wait :: proc(app: ^App, idled: bool) {
 	pacer.tasks_run, pacer.ran, pacer.first_paint = false, 0, false
 	resized   := wnd.win.size != pacer.size
 	pacer.size = wnd.win.size
+	slots     := pacer.cadence.slots
 	d := platform.frame_decision(&pacer.cadence, {
 			now_ns = i64(time.monotonic_now()), .idled,
 			// (the user's input, not other threads' wake-ups: shell_user_input_pending)
@@ -323,6 +326,18 @@ pacer_wait :: proc(app: ^App, idled: bool) {
 			dragging  = ui.active_key() != 0 || tab_dragging(app),
 			slot_held = pacer.slot_held,
 		})
+	#if target.OS == .Darwin {
+		if !platform.is_offscreen(wnd.win) {
+			// The portable timer sleeps the entire thread. Only the shared event wait can delay a Metal frame.
+			timer = nil
+			if wnd.picture != .None && !resized && d.state != .Input_Answer {
+				pacer.cadence.slots = slots
+				d.slot_ns = pacer.decision.slot_ns
+			} else {
+				pacer.picture_deadline = d.wait_until_ns if d.wait_ns > 0 else 0
+			}
+		}
+	}
 	pacer.decision = d
 	pacer_latency(app, &pacer.latency, d.latency == 2)
 	// a window nobody sees waits for no one when a client waits for its frames: they are made as fast as they are asked for,
@@ -338,6 +353,7 @@ pacer_wait :: proc(app: ^App, idled: bool) {
 		tasks_ns = pacer_slot_wait(app, d.wait_ns > 0 && timer != nil ?d.wait_until_ns: 0, held)
 	}
 	if pacer.first_paint { // (the frame is shown at the next refresh, a second one queued behind the last)
+		pacer.picture_deadline = 0
 		pacer_latency(app, &pacer.latency, true)
 		return
 	}

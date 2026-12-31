@@ -45,8 +45,10 @@ Window_Ctx :: struct {
 	address:   ui.Line_Edit, // the address field
 	page_rect: draw.Rect, // where the page was painted last frame (physical pixels)
 	frames_requested: int, // transitional count for remaining legacy request_frames callers
-	causes:       Frame_Causes, // pending invalidation causes for the next frame
-	frame_causes: Frame_Causes, // causes consumed by the frame currently building/drawing
+	picture:        Pending_Picture, // Only a committed full frame clears this window's pending picture.
+	chrome_pending: bool, // A nested draw never consumes the enclosing frame's picture.
+	causes:         Frame_Causes, // pending invalidation causes for the next frame
+	frame_causes:   Frame_Causes, // causes consumed by the frame currently building/drawing
 	frame_errand_only: bool, // current frame ran solely for FRAME_ERRAND_CAUSES
 	asked_by:         Source_Place, // the last who invalidated or asked for frames (loop_rates.odin)
 	presented:        bool, // a frame went to the swap chain: from then on each frame waits for it to take the next
@@ -295,13 +297,13 @@ window_has_request :: proc(w: ^Browser_Window) -> bool {
 // Pending frame count reported to diagnostics/stats: at least 1 while any typed cause is pending.
 window_frames_pending :: proc(w: ^Browser_Window) -> int {
 	if w == nil do return 0
-	return max(w.frames_requested, window_has_request(w) ?1: 0)
+	return max(w.frames_requested, window_has_request(w) || w.picture != .None ?1: 0)
 }
 
 // Whether `w` has no pending causes, no legacy requested frames, and no toolkit animation or due wake.
 window_at_rest :: proc(w: ^Browser_Window) -> bool {
 	if w == nil do return true
-	if window_has_request(w) do return false
+	if window_has_request(w) || w.picture != .None do return false
 	if w.ui != nil && (ui.needs_frame(w.ui) || ui.wake_due(w.ui)) do return false
 	return true
 }
@@ -317,7 +319,8 @@ window_frame_begin :: proc(w: ^Browser_Window, why: Loop_Causes) {
 	if w == nil do return
 	w.frame_causes = w.causes
 	w.causes       = {}
-	w.frame_errand_only = why == {.Asked} && w.frames_requested == 0 && w.frame_causes != {} && w.frame_causes <= FRAME_ERRAND_CAUSES
+	w.frame_errand_only = why == {.Asked} && w.frames_requested == 0 && w.picture != .Active &&
+	(w.frame_causes != {} || w.picture == .Quiet) && w.frame_causes <= FRAME_ERRAND_CAUSES
 	// Continuous motion and errands must not reset the oscillation budget; real activity (or settling) does.
 	if !(why <= { .Asked, .Page }) || w.frames_requested > 0 || (w.frame_causes - { .Layout } - FRAME_CONTINUOUS_CAUSES - FRAME_ERRAND_CAUSES) != {} {
 		w.layout_followups = 0
@@ -834,10 +837,58 @@ window_close :: proc(app: ^App, w: ^Browser_Window, next_window: ^Browser_Window
 ////////////////////////////////
 // The loop
 
+@(private)
+window_capture_due :: proc(app: ^App, w: ^Browser_Window) -> bool {
+	return app.remote.tl.on || (app.remote.capture_window != 0 && app.remote.capture_window == w.id)
+}
+
+@(private)
+picture_allowed :: proc(window: ^platform.Window, capture: bool) -> bool {
+	#if target.OS == .Darwin { return capture || !platform.is_window_occluded(window) }
+	return true
+}
+
+// The caller selects the surface. Checking another window with this renderer can discard its drawable.
+@(private)
+picture_due :: proc(renderer: ^render.Renderer, window: ^platform.Window, wake: ^int = nil, deadline: i64 = 0, capture: bool = false) -> bool {
+	render.resize(renderer, window.size)
+	ready, retry_ms := render.window_frame_ready(renderer, window, request = false)
+	if !picture_allowed(window, capture) do return false
+	return picture_turn(ready, retry_ms, wake, deadline)
+}
+
+@(private)
+picture_ready :: proc(renderer: ^render.Renderer, window: ^platform.Window, deadline: i64 = 0, capture: bool = false) -> bool {
+	allowed  := picture_allowed(window, capture)
+	ready, _ := render.window_frame_ready(renderer, window, request = allowed)
+	if !allowed || !ready do return false
+	return deadline == 0 || i64(time.monotonic_now()) >= deadline
+}
+
+@(private)
+picture_submit :: proc(renderer: ^render.Renderer, vsync: bool) -> bool {
+	#if target.OS == .Darwin {
+		if !render.is_offscreen(renderer) {
+			// A stale drawable can disappear between recording and commit. Display completion is asynchronous.
+			before, _, _ := render.present_totals(renderer)
+			render.frame_end(renderer, vsync)
+			after, _, _ := render.present_totals(renderer)
+			return after > before
+		}
+	}
+	render.frame_end(renderer, vsync)
+	return true
+}
+
+@(private)
+window_finish_turn :: proc(w: ^Browser_Window) {
+	if w.picture == .None && w.frames_requested > 0 { w.frames_requested -= 1 }
+}
+
 // Whether the window has something to draw: input waiting for it, frames it asked for, an animation or a wake of its toolkit, a
 // repaint the system asked for. (The page's own changes are seen by the frame, once the tasks have run.)
 @(private)
-window_causes :: proc(app: ^App, w: ^Browser_Window) -> (causes: Loop_Causes) {
+window_causes :: proc(app: ^App, w: ^Browser_Window, wake: ^int = nil) -> (causes: Loop_Causes) {
 	// A wake for this batch can already have been consumed by a native poll.
 	if finder_ready(app, w) { causes += { .Asked } }
 	#if target.OS == .Darwin {
@@ -849,10 +900,16 @@ window_causes :: proc(app: ^App, w: ^Browser_Window) -> (causes: Loop_Causes) {
 	#if target.OS != .Darwin {
 		if w.win.events.count > w.win.returned || w.win.injected.count > 0 { causes += { .Input } }
 	}
-	if window_has_request(w) { causes += { .Asked } }
-	if ui.needs_frame(w.ui) { causes += { .Interface_Animation } }
 	if ui.wake_due(w.ui) { causes += { .Interface_Wake } }
 	if w.win.paint_requested { causes += { .Repaint } } // (frame() takes it)
+	if w.picture != .None {
+		// Native input, menu batches and posted work still run. Continuous animation waits for the surface.
+		if ui.posts_pending(w.ui) { causes += { .Asked } }
+		if !picture_due(&app.r, w.win, wake, w.pacer.picture_deadline, window_capture_due(app, w)) do return
+		causes += {.Asked}
+	}
+	if window_has_request(w) { causes += { .Asked } }
+	if ui.needs_frame(w.ui) { causes += { .Interface_Animation } }
 	return
 }
 
@@ -869,14 +926,14 @@ windows_pass :: proc(app: ^App) -> bool {
 	for _ in collections.to_slice(&app.pass_order) { _ = collections.append(&app.pass_causes, Loop_Causes {}) }
 
 	order, causes := collections.to_slice(&app.pass_order), collections.to_slice(&app.pass_causes)
-	any_cause     := view_windows_busy(app) // views_external.odin: a view in a window of its own has input, a wake or an animation
-	wake := clipboard_order_tick_views(app, 0)
+	wake      := clipboard_order_tick_views(app, 0)
+	any_cause := view_windows_busy(app, &wake)
 
 	for w, i in order {
 		window_activate(app, w)
 		w.minimized = app.windows.count > 1 && platform.is_minimized(w.win)
 		wake        = clipboard_editor_tick(app, w, wake)
-		causes[i]   = window_causes(app, w)
+		causes[i]   = window_causes(app, w, &wake)
 		any_cause ||= causes[i] != {}
 		if ms := ui.wake_in_ms(w.ui); ms > 0 && !w.minimized && (wake == 0 || ms < wake) { wake = ms }
 	}
@@ -932,7 +989,7 @@ windows_pass :: proc(app: ^App) -> bool {
 		frame(app, idled || causes[i] == {}, causes[i])
 		window_activate(app, w)
 		view_windows_after(app, w, w.ui.build_index != before) // views_external.odin: the windows of this window's views
-		if w.frames_requested > 0 { w.frames_requested -= 1 }
+		window_finish_turn(w)
 	}
 
 	if app.pass_first && !app.quitting { _ = frame_tasks(app) }

@@ -37,6 +37,25 @@ Keep the synthetic document capture in `build/macos/document.png` on the isolate
 The installation directory is temporary, so a failed pixel check must leave the capture outside it.
 The [package checks](macos-checks.md#open-a-scripted-page-in-the-installed-copy) keep these launches separate from Finder delivery.
 
+## Wait for Metal without delaying input
+
+Each browser window and detached view keeps its own pending picture. AppKit treats a native paint request
+as input, so leaving that flag set during acquisition prevents sleep. Keep the pending picture in Wren instead.
+Check the resized surface without requesting a drawable when choosing the next wake. A free surface needs
+another pass. A busy or invisible one waits for an event. A retry can only shorten an existing deadline.
+On Mac, reserve one pacing slot for the full picture across builds. Acquire while the clock advances.
+If the drawable arrives early, include the slot in the event wait instead of sleeping in that window's pacer.
+
+AppKit can report a covered window as visible. Suspend ordinary drawing until exposure requests a repaint.
+Keep the surface and its drawable available for an explicit capture. A covered window cannot prove installation.
+Keep the remote command timer active during capture preparation even when animation no longer drives the loop.
+
+Deliver input, menu commands and worker replies even while drawing is deferred. Rebuild the latest state on
+resumption. Only request a drawable at the drawing boundary. A script can use a ready drawable for chrome;
+the enclosing full frame must check again. A chrome picture cannot discharge a pending full picture.
+Keep quiet maintenance quiet on retry, and keep captures and counted frames due until submission.
+Neither acquisition nor a skipped draw counts towards the two full submissions for installed window proof.
+
 ## Observe installed document opens
 
 The document check creates an empty request file in the private runtime directory that Trame passes to Wren.

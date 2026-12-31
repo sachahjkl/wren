@@ -335,8 +335,12 @@ shell_take_scroll :: proc(app: ^App) {
 
 	app.chrome_frames.pending_scroll = {}
 	collections.clear(&app.chrome_frames.boxes)
-	request_frames(app, 2)
+	request_frames(app, CHROME_UPDATE_FRAMES)
 }
+
+// The enclosing turn can spend one request. Keep another full frame for the resulting chrome and page layout.
+@(private = "file")
+CHROME_UPDATE_FRAMES :: 2
 
 // After a present (any frame).
 shell_presented :: proc() { the_app.chrome_frames.last_present = time.monotonic_now() }
@@ -369,7 +373,12 @@ shell_preempt :: proc(user: rawptr) {
 	// own, a wake it asked for (a caret's blink), or the page's animations the compositor runs and its caret's blink
 	// (shell_shown.odin). Otherwise the page keeps the thread: no cost to a busy page nobody touches.
 	unseen := (app.chrome_frames.phase == .Loop || app.chrome_frames.phase == .Anim) && !app.chrome_frames.outer_taken && app.chrome_frames.outer.count > 0 // the frame's own input, not drawn yet
-	if !unseen && !shell_input_pending() && !busy_input_pending(app) && !ui.needs_frame(wnd.ui) && !(ui.wake_ms(wnd.ui) > 0 && since >= f64(ui.wake_ms(wnd.ui))) && !shell_page_moves(app) && !selection_preview_scrolls(app) && !autoscroll_moves(app) { return }
+	// Once a capture step is armed it needs a drawable, not another input step.
+	if !unseen && !shell_input_pending() && (!busy_input_pending(app) || app.remote.busy.arm) {
+		if wnd.chrome_pending {
+			if !picture_due(&app.r, wnd.win, capture = app.remote.busy.arm || window_capture_due(app, wnd)) do return
+		} else if !ui.needs_frame(wnd.ui) && !(ui.wake_ms(wnd.ui) > 0 && since >= f64(ui.wake_ms(wnd.ui))) && !shell_page_moves(app) && !selection_preview_scrolls(app) && !autoscroll_moves(app) { return }
+	}
 	shell_chrome_frame(app)
 }
 
@@ -439,7 +448,6 @@ shell_chrome_frame :: proc(app: ^App) {
 	defer app.chrome_frames.nested = was_nested
 	refused := wasm.refuse_calls(true) // nothing of a page runs here (a guest call would be refused, not run)
 	defer wasm.refuse_calls(refused)
-	app.chrome_frames.frames += 1
 	// the full frame's temporary allocations live on under us; the profiler's clock is the full frame's
 	nested_tmp := memory.growing_arena_make(os.page_allocator(), 64 * 1024)
 	defer memory.growing_arena_destroy(&nested_tmp)
@@ -479,6 +487,13 @@ shell_chrome_frame :: proc(app: ^App) {
 	if !draw.rect_contains(wnd.page_rect, pos) || ui.hot_key() != 0 || ui.active_key() != 0 || ui.menu_any_open() {
 		platform.set_cursor(wnd.win, ui.cursor(wnd.ui))
 	}
+	// Input can change the chrome even if the script finishes before the drawable arrives.
+	wnd.chrome_pending = true
+	defer request_frames(app, CHROME_UPDATE_FRAMES)
+	if !picture_ready(&app.r, wnd.win, capture = app.remote.busy.arm || window_capture_due(app, wnd)) {
+		app.chrome_frames.skipped += 1
+		return
+	}
 	platform.frame_gate_stage(gate, .Drawing)
 	draw.begin_frame(&app.dc, size)
 	render.frame_begin(&app.r, {0, 0, 0, 1})
@@ -489,12 +504,12 @@ shell_chrome_frame :: proc(app: ^App) {
 	platform.frame_gate_stage(gate, .Presenting)
 	remote_capture_arm(app) // remote_shell.odin: a capture of this window
 	busy_input_arm(app)
-	render.frame_end(&app.r, !pacer_at_once(app)) // a resize step, the frames right after it, or an input frame are shown at once
+	if !picture_submit(&app.r, !pacer_at_once(app)) do return
+	wnd.chrome_pending        = false
+	app.chrome_frames.frames += 1
 	frame_log_presented(app, pacer_at_once(app))
 	pacer_end_frame(app)
 	latency_probe_presented(app, 1)
-	// the full frame draws again after the page phase: whatever the chrome frames showed is drawn then too
-	request_frames(app, 2)
 }
 
 @(private)
@@ -805,7 +820,7 @@ shell_after_build :: proc(app: ^App, a: Shell_Action) {
 		memory.free(a.text, context.allocator)
 		return
 	}
-	request_frames(app, 2)
+	request_frames(app, CHROME_UPDATE_FRAMES)
 }
 
 shell_actions_destroy :: proc(app: ^App) {
