@@ -341,7 +341,10 @@ The JavaScript engine runs as a WebAssembly guest. Build its snapshot and ARM64 
 If you embed Wren, enable pages on the thread that drives the event loop.
 Wren reads that thread's stack bounds before it starts JavaScript. The browser reserves 64 MiB for this thread.
 A network-only world can run without the JavaScript stack.
-The development image targets macOS 13. The automated tests run on macOS 26.</p>
+The <a href="https://github.com/sachahjkl/wren/releases/latest" rel="noopener">latest release</a> provides a DMG for Apple Silicon with macOS 13 or later.
+The automated tests run on macOS 26. The app has an ad hoc signature and no Apple notarization.
+macOS can block the first launch. <a href="https://support.apple.com/102445" rel="noopener">Read Apple's advice about security alerts</a>.
+To update, replace the app in Applications with the one from the new DMG.</p>
 <h3 id="h264-playback"><a class="anchor" href="#h264-playback" aria-hidden="true">#</a>H.264 playback</h3>
 <p>Open <strong>Settings &gt; Media</strong> and select <strong>Download OpenH264</strong> to install Cisco OpenH264 2.6.0.
 From a terminal, run <code>wrentool fetch openh264</code> instead.

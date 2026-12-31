@@ -66,6 +66,16 @@ paint_text :: proc(picture: cdp.Picture, rectangle: Fixture_Rect, scale: int) {
 	}
 }
 
+@(private = "file")
+paint_logo :: proc(picture, logo: cdp.Picture, rectangle: Fixture_Rect, scale: int) {
+	row_bytes := logo.width * size_of(Fixture_Colour)
+
+	for y in 0..<logo.height {
+		start := ((rectangle[1] * scale + y) * picture.width + rectangle[0] * scale) * size_of(Fixture_Colour)
+		copy(picture.pixels[start:start + row_bytes], logo.pixels[y * row_bytes:(y + 1) * row_bytes])
+	}
+}
+
 @(test)
 darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing.T) {
 	// Match the form and the 78px hero in the reference viewport. The wordmark
@@ -73,21 +83,27 @@ darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing
 	INPUT :: Fixture_Rect {160, 283, 840, 333}
 	BUTTON :: Fixture_Rect {796, 289, 834, 327}
 	WORDMARK_STROKE :: Fixture_Rect {488, 198, 493, 233}
-	LOGO :: Fixture_Rect {388, 173, 466, 251}
+	// Put the logo near the wordmark search band, as with a narrow font.
+	LOGO :: Fixture_Rect {400, 173, 478, 251}
+	// Cover the bird above the perch. Keep the amber at its sides and the white perch visible.
+	BIRD :: Fixture_Rect {418, 190, 464, 232}
 	LOADING :: Fixture_Colour {237, 237, 237, 255} // draw_placeholder uses 0.93 sRGB.
-	BLUE :: Fixture_Colour {32, 86, 164, 255} // A plain tile lacks the bird.
+	AMBER :: Fixture_Colour {219, 123, 29, 255} // Sample beside the bird in the release PNG.
 	// Keep the fixture independent of the verifier's palettes.
-	THEMES :: [2]struct { page, field, accent: Fixture_Colour } {
-		{{245, 246, 250, 255}, {255, 255, 255, 255}, {29, 90, 168, 255}},
-		{{13, 16, 23, 255}, {19, 24, 36, 255}, {127, 178, 255, 255}},
+	THEMES :: [2]struct { page, field, accent, dev_accent: Fixture_Colour } {
+		{{245, 246, 250, 255}, {255, 255, 255, 255}, {148, 75, 0, 255}, {29, 90, 168, 255}},
+		{{13, 16, 23, 255}, {19, 24, 36, 255}, {255, 184, 77, 255}, {127, 178, 255, 255}},
 	}
-	icon, decoded := cdp.png_decode(#load("../../../../assets/dev/icons/256.png"), context.temp_allocator)
-	testing.expect(test, decoded)
-	if !decoded do return
+	release_icon, release_decoded := cdp.png_decode(#load("../../../../assets/icons/256.png"), context.temp_allocator)
+	dev_icon, dev_decoded         := cdp.png_decode(#load("../../../../assets/dev/icons/256.png"), context.temp_allocator)
+	testing.expect(test, release_decoded && dev_decoded)
+	if !release_decoded || !dev_decoded do return
 
 	for scale in FIXTURE_SCALES {
-		picture := synthetic_window(scale)
-		logo    := cdp.shrink(icon, (LOGO[2] - LOGO[0]) * scale, context.temp_allocator)
+		picture      := synthetic_window(scale)
+		logo_width   := (LOGO[2] - LOGO[0]) * scale
+		release_logo := cdp.shrink(release_icon, logo_width, context.temp_allocator)
+		dev\   _logo := cdp.shrink(dev_icon, logo_width, context.temp_allocator)
 		paint_caption(picture, scale)
 		paint_text(picture, FIXTURE_ADDRESS, scale)
 
@@ -100,20 +116,30 @@ darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing
 			missing := window_pixel_error(picture, .Home)
 			testing.expect(test, strings.contains(missing, "about:home search, wordmark or logo is missing"))
 			testing.expect(test, strings.contains(missing, fmt.temp("{}x: page=false, ordered caption buttons=3/3, address text bands=1", scale)))
-			paint_rectangle(picture, LOGO, BLUE, scale)
-			testing.expect(test, window_pixel_error(picture, .Home) != "")
+			paint_rectangle(picture, LOGO, AMBER, scale)
+			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject a solid amber tile")
+			paint_logo(picture, dev_logo, LOGO, scale)
+			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject the development logo with release accents")
+			paint_rectangle(picture, BUTTON, theme.dev_accent, scale)
+			paint_rectangle(picture, WORDMARK_STROKE, theme.dev_accent, scale)
+			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject the development home page")
 
-			row_bytes := logo.width * size_of(Fixture_Colour)
-
-			for y in 0..<logo.height {
-				start := ((LOGO[1] * scale + y) * picture.width + LOGO[0] * scale) * size_of(Fixture_Colour)
-				copy(picture.pixels[start:start + row_bytes], logo.pixels[y * row_bytes:(y + 1) * row_bytes])
-			}
-
-			testing.expect_value(test, window_pixel_error(picture, .Home), "")
-			paint_rectangle(picture, WORDMARK_STROKE, theme.page, scale)
-			testing.expect(test, window_pixel_error(picture, .Home) != "")
+			paint_logo(picture, release_logo, LOGO, scale)
+			paint_rectangle(picture, BUTTON, theme.accent, scale)
+			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject the development wordmark accent")
 			paint_rectangle(picture, WORDMARK_STROKE, theme.accent, scale)
+			testing.expect_value(test, window_pixel_error(picture, .Home), "")
+			paint_rectangle(picture, BIRD, AMBER, scale)
+			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject the logo without its bird")
+			paint_logo(picture, release_logo, LOGO, scale)
+			paint_rectangle(picture, WORDMARK_STROKE, theme.page, scale)
+			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject a missing wordmark")
+			paint_rectangle(picture, WORDMARK_STROKE, theme.accent, scale)
+			paint_rectangle(picture, BUTTON, theme.dev_accent, scale)
+			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject the development button accent")
+			paint_rectangle(picture, BUTTON, theme.field, scale)
+			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject a missing search button")
+			paint_rectangle(picture, BUTTON, theme.accent, scale)
 		}
 
 		paint_rectangle(picture, FIXTURE_ADDRESS, FIXTURE_CHROME, scale)

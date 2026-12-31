@@ -1,6 +1,9 @@
 # Build Wren's native dependencies on Apple Silicon
 
-Use the locked `native/Cargo.toml` workspace and the `quick` profile. The explicit `aarch64-apple-darwin` target
+Use the locked `native/Cargo.toml` workspace. Local iteration uses `quick`. The Apple Silicon package workflow
+selects `release` before generating the engine image. The final link requires the matching release archive.
+Use the same archive for the engine, Finder test and installed app to rule out differences between native builds.
+The explicit `aarch64-apple-darwin` target
 selects Metal in wgpu and ARM64 in Wasmtime, even when the host shell runs under translation. Copy the completed
 archive from Cargo's target/profile directory to `build/native/darwin-arm64/libwren_native.a`. The stamp records
 the target, deployment floor, profile, features and input contents. Keep the workspace and cache away from

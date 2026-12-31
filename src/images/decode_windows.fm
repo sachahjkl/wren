@@ -68,8 +68,8 @@ decode_with :: proc(c: ^Codec_Context, data: []byte, opts: Decode_Options) -> (^
 }
 
 // Probe or decode of a shared blob (the decoding threads): an SVG document is parsed once per blob.
-run_blob :: proc(c: ^Codec_Context, b: ^Blob, opts: Decode_Options, header_only: bool) -> (^Image, Info, Error) {
-	return run(c, b, b.bytes, opts, header_only)
+run_blob :: proc(c: ^Codec_Context, b: ^Blob, opts: Decode_Options, header_only: bool, cancellation: ^Svg_Cancellation) -> (^Image, Info, Error) {
+	return run(c, b, b.bytes, opts, header_only, cancellation)
 }
 
 // Synchronous helpers for tools and tests: a codec context made and destroyed around the call, on the calling thread.
@@ -100,14 +100,14 @@ wic_release :: proc(w: ^Wic) {
 }
 
 @(private)
-run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool) -> (img: ^Image, info: Info, err: Error) {
+run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool, cancellation: ^Svg_Cancellation = nil) -> (img: ^Image, info: Info, err: Error) {
 	l := opts.limits
 	if len(data) == 0 do return nil, {}, .Empty
 	if len(data) > l.max_encoded_bytes || len(data) > int(max(u32)) { return nil, {}, .Too_Many_Bytes }
 	info.format = sniff(data, opts.mime, opts.nosniff)
 	#partial switch info.format {
 	case .Unknown: return nil, info, .Unknown_Format
-	case .Svg: return svg_run(b, data, opts, header_only)
+	case .Svg: return svg_run(b, data, opts, header_only, cancellation)
 	case .Webp, .Avif:
 		if hw, hh, known := header_size(data, info.format); known {
 			if e := check_size(hw, hh, l); e != .None { return nil, info, e }

@@ -19,17 +19,17 @@ darwin_package_finder_browser_is_debug :: proc(test: ^testing.T) {
 }
 
 @(test)
-darwin_package_release_uses_prepared_browser_without_debug_controls :: proc(test: ^testing.T) {
+darwin_package_release_uses_public_channel :: proc(test: ^testing.T) {
 	// The package links prepared dependencies. An output tag and guest compiler flags belong to other builds.
 	program, unsupported := darwin_browser_plan(.Release, {
-			tag = "_comparison", js_odin_flags = {"-o:minimal"}, label = "preview",
+			tag = "_comparison", js_odin_flags = {"-o:minimal"},
 		})
 	testing.expect_value(test, unsupported, "")
 	testing.expect_value(test, program.out, "build/wren")
-	plan := tooling.formula_build_plan(program)
+	plan := tooling.formula_build_plan(program, host = .Darwin)
 
 	for required in ([]string {
-			"src/browser", "--release", "WREN_CHANNEL=dev", "WREN_VERSION_LABEL=preview",
+			"src/browser", "--release", "WREN_CHANNEL=release",
 			"TRAME_DEVTOOLS=false", "TRAME_DEBUG_WINDOW=false", "WREN_SHIPPED_CODE=true",
 			"FONT_BACKEND=native", "FONT_NATIVE_LINK=false",
 		}) {
@@ -38,14 +38,16 @@ darwin_package_release_uses_prepared_browser_without_debug_controls :: proc(test
 
 	for forbidden in ([]string {
 			"--test", "DEBUG=true", "TRAME_DEVTOOLS=true", "TRAME_DEBUG_WINDOW=true",
-			"WREN_TRACK_MEMORY=true", "WREN_POISON_MEMORY=true", "WREN_CHANNEL=release", "WREN_ACCEPT_DEV_LICENSE_KEY=true",
+			"WREN_TRACK_MEMORY=true", "WREN_POISON_MEMORY=true", "WREN_TRACY=true", "PROFILE=true", "WREN_CHANNEL=dev",
 			"WREN_JS_DIR=js_quick", "-o:minimal",
 		}) {
 		testing.expect(test, !slice.contains(plan.compile_cmd, forbidden))
 	}
 
-	for define in program.defines {
-		testing.expect(test, !strings.has_prefix(define, "WREN_EMBEDDED_LICENSE="))
+	for prefix in ([]string { "WREN_VERSION_LABEL=", "WREN_EMBEDDED_LICENSE=", "WREN_ACCEPT_DEV_LICENSE_KEY=" }) {
+		for arg in plan.compile_cmd {
+			testing.expect(test, !strings.has_prefix(arg, prefix))
+		}
 	}
 
 	testing.expect(test, slice.contains(plan.link_cmd, tooling.DARWIN_NATIVE_LIBRARY))
@@ -65,7 +67,10 @@ darwin_package_release_rejects_build_overrides :: proc(test: ^testing.T) {
 		testing.expect_value(test, program.pkg, "")
 	}
 
-	_, embedded := darwin_browser_plan(.Release, {embedded_license = "test-licence", label = "preview"})
+	program, label := darwin_browser_plan(.Release, {label = "preview"})
+	testing.expect_value(test, label, "WREN_VERSION_LABEL")
+	testing.expect_value(test, program.pkg, "")
+	_, embedded := darwin_browser_plan(.Release, {embedded_license = "test-licence"})
 	testing.expect_value(test, embedded, "WREN_EMBEDDED_LICENSE")
 	_, dev_key := darwin_browser_plan(.Release, {accept_dev_key = true})
 	testing.expect_value(test, dev_key, "WREN_ACCEPT_DEV_LICENSE_KEY")

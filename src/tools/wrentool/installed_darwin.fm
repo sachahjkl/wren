@@ -6,6 +6,8 @@ fmt :: #import "std:format"
 #import "trame:cli"
 toolbox :: #import "trame:toolbox"
 #import "wb:installedlaunch"
+#import "wb:tools/tooling"
+#import "wb:tools/wrentool/builder"
 #import "wb:tools/wrentool/darwintests"
 
 @(private)
@@ -29,6 +31,15 @@ check_installed_document :: proc(args: []string) -> cli.Exit {
 	if !strings.has_prefix(bundle, fmt.temp("{}/", root)) {
 		return installed_result("the bundle is outside the private installation directory")
 	}
+	// Both builds report the same source version. Check the channel on the copy from the disk image.
+	revision, status := tooling.capture({"git", "log", "-1", "--format=%h, %cs"}, allocator = context.temp_allocator)
+	if status != 0 do return installed_result("cannot read the source revision")
+	executable   := fmt.temp("{}/Contents/MacOS/wren", bundle)
+	output, code := tooling.capture({executable, "--version"}, allocator = context.temp_allocator)
+	if code != 0 || !darwintests.installed_release_matches(output, builder.source_version(), strings.trim_space(revision)) {
+		return installed_result("the installed Wren version, revision or release channel does not match the checkout")
+	}
+	_ = os.write_standard_output(fmt.temp("Installed release: {}", output))
 	fixture := os.make_directory_temp(root, "wren-document-*", context.temp_allocator) or {
 		return installed_result("cannot create the installed document fixture directory")
 	}

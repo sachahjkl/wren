@@ -23,7 +23,7 @@ once a day, and installs what it finds. Any other copy (a standalone or portable
 
 - On Linux, macOS, and in development or labelled builds, **View latest release** opens the GitHub release page in a
   tab. Wren does not check for a newer version or start a download. These builds do not offer **Update by itself**.
-- Update the Nix package through Nix. The Linux release is a tar.gz. The Apple Silicon build is a development build.
+- Update the Nix package through Nix. The Linux release is a tar.gz. On Apple Silicon, replace Wren in Applications with the copy from the new DMG.
 - The update key is not the license key. A leaked license key cannot sign an update.
 
 ## Another folder of releases

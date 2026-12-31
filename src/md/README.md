@@ -220,6 +220,18 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Cascades tracked by a shared web face stay subject to the web face cache limit.
 - **Read decoder statistics without waiting.** A frame keeps the last complete decoder sample if a worker
   holds the decoder lock. Page image counts do not need that lock.
+- **Cancel SVG font discovery at the file boundary.** A withdrawn decode must not start discovery.
+  Once discovery starts, only shutdown of its owning decoder pool stops it. A replacement can use the completed database.
+  Windows keeps one discovery attempt at a time. If shutdown interrupts it, discard the partial database and let another reader retry.
+  Keep the system and user directory order. Resolve links to avoid duplicate fonts and directory cycles.
+  Open ordinary directories even if their canonical paths are unavailable.
+  A waiting request can stop without interrupting discovery. After acquiring the database, check the individual request
+  before usvg can open files for font fallback. A nested SVG reports cancellation to the outer parse.
+  Do not cache a cancelled parse as an error or keep a tree with a cancelled image. Keep a complete, validated tree
+  even if the request has been withdrawn.
+  Check again after acquiring the document and before rasterization, even when the blob already has a parsed document.
+  The Windows package check must observe a real file load, cancellation of the same discovery and a clean process exit.
+  Finishing discovery before the quit request gives no evidence that the worker saw shutdown. A second process checks both SVG labels.
 - **Resolve download handlers on a worker.** The menu uses the answer for its current file only.
   Read the system's download folder before the first window uses it.
 - **Keep site data requests in order.** A worker reads the disk and clears the disk-backed stores.
@@ -317,8 +329,11 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 
 - **Build the macOS tool and Lexbor before the browser.** The Apple Silicon tool checks and rebuilds its own
   package through Trame, then builds Lexbor and Wren's C shims with the same architecture and SDK floor.
-  Keep the macOS command table separate. The package uses the prepared native libraries and the development channel.
-  The private Finder build exposes the diagnostic connection. Disable it in the executable that goes into the disk image.
+  Keep the macOS command table separate. Build the public disk image from the release channel and the release native archive.
+  Only the private Finder build uses the development channel and the diagnostic connection.
+  The development channel accepts demonstration licences. A public package must reject that channel and any version label.
+  Check the copied executable's version in the private installation. Require the amber logo and release colours on its home page.
+  A matching source version alone cannot distinguish the two channels.
   The host target does not determine the target of a guest module: the JavaScript engine stays
   `freestanding_wasm32`. Its snapshot and Wasmtime machine code are separate build products.
 
@@ -342,9 +357,12 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   repaired workflow but checks out the same tagged commit on both systems. Require successful master CI on
   the workflow revision and the tagged commit. Only the latest change to the changelog can supply the release.
   The manual Windows check uses the release name. A preview label skips the changelog and Vault pin checks.
-- **Keep both downloads available.** The site can be ready before its release tag exists. Keep the current site
-  until Trame verifies the Linux archive checksum and the signed Windows update. After publication, rebuild
-  from the current master so a delayed notification cannot restore an older page.
+- **Keep all three downloads available.** Both home pages use the same release for the DMG, its checksum and the other downloads.
+  Keep the current site until Trame verifies the Mac and Linux checksums and the signed Windows update.
+  A Mac user agent does not identify the processor. Show the Apple Silicon requirement inside the download button.
+  Keep all three links inside a native disclosure so mobile browsers and visitors without scripts can choose a package.
+  Reserve `.split` for the download control. Reusing the class for the feature columns also styles their links as buttons.
+  After publication, rebuild from the current master so a delayed notification cannot restore an older page.
 
 ## File Index
 

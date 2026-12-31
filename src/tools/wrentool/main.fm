@@ -67,6 +67,7 @@ COMMANDS := []Command {
 	{name = "notes", about = "-Tag v [-Ref r] [-Out f]: the notes of a release", run = release.run_notes},
 	{name = "experimental", about = "[-Label l] [-NoBuild] [-NoUpload] [-NoVerify] [-NoEmbed] [-Notes f] [-Vault d]: a labelled build to hand out", run = release.run_experimental},
 	{name = "smoke", about = "<wren executable>: the packaged executable end to end (needs a display)", run = release.run_smoke, test = true},
+	{name = "svg-shutdown", about = "<wren executable>: headless shutdown during SVG font loading and after text paints", run = release.run_svg_shutdown, test = true},
 	{name = "crash-e2e", about = "Linux: every death of src/tools/crashmodes leaves its report", run = release.run_crash_e2e, test = true},
 }
 

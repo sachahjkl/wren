@@ -216,19 +216,40 @@ pub unsafe extern "C" fn wm_avif_decode(data: *const u8, len: usize, limits: *co
 ////////////////////////////////
 // SVG
 
+#[repr(C)]
+pub struct SvgCancellation {
+    user: *const c_void,
+    cancelled: unsafe extern "C" fn(user: *const c_void, collecting: u8) -> u8,
+}
+
+// SAFETY: The FFI caller keeps the callback context live and supplies a thread-safe callback.
+unsafe impl Sync for SvgCancellation {}
+
 /// Parses a document (every limit but the rendering cost is checked here). `*doc` receives a handle to render it at any
 /// size, from any thread, until `wm_svg_free`.
 /// # Safety
-/// See `args`; `doc` is valid.
+/// See `args`; `doc` is valid. If non-null, `cancellation` and its thread-safe callback are valid until this call returns.
+/// The callback sees `collecting = 1` during shared font discovery and `0` for the individual parse.
 #[no_mangle]
-pub unsafe extern "C" fn wm_svg_parse(data: *const u8, len: usize, limits: *const Limits, info: *mut Info, doc: *mut *mut c_void) -> i32 {
+pub unsafe extern "C" fn wm_svg_parse(
+    data: *const u8,
+    len: usize,
+    limits: *const Limits,
+    info: *mut Info,
+    doc: *mut *mut c_void,
+    cancellation: *const SvgCancellation,
+) -> i32 {
     if doc.is_null() {
         return ERR_INTERNAL;
     }
     *doc = std::ptr::null_mut();
     guard(|| {
         let (bytes, l, info) = args(data, len, limits, info)?;
-        let d = svg::parse(bytes, &l, info)?;
+        let cancellation = cancellation.as_ref();
+        let d = svg::parse(bytes, &l, info, &|collecting| {
+            cancellation
+                .is_some_and(|signal| (signal.cancelled)(signal.user, u8::from(collecting)) != 0)
+        })?;
         *doc = Box::into_raw(Box::new(d)) as *mut c_void;
         Ok(())
     })

@@ -1,4 +1,4 @@
-# The site includes both downloads and the release history from wrentool.
+# Publish all three downloads together after verifying the release.
 # Pages must use the "GitHub Actions" source, set once per repository:
 #   gh api -X POST repos/sachahjkl/wren/pages -f build_type=workflow
 # (or Settings > Pages > Build and deployment > Source: GitHub Actions).
@@ -58,7 +58,7 @@ jobs:
             ./build/wrentool site_meta site _site
           '
       - id: downloads
-        uses: ./ext/trame/.github/actions/check-site-release
+        uses: sachahjkl/trame/.github/actions/check-site-release@2b51d4caaf2e3e691574e6b157fb28e31ec4e216
         with:
           format: windows-update
       - uses: actions/upload-pages-artifact@v5

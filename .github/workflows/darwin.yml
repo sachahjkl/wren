@@ -165,13 +165,13 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: build/cargo
-          key: wren-arm64-${{ env.RUSTUP_TOOLCHAIN }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ hashFiles('native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/config.toml') }}
+          key: wren-arm64-release-${{ env.RUSTUP_TOOLCHAIN }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ hashFiles('native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/config.toml') }}
       - name: Build Wasmtime, WebGL, text and media in one archive
         # A cold Cargo build has a 45-minute budget in wrentool.
         timeout-minutes: 50
         run: |
           set -euo pipefail
-          build/wrentool build native
+          build/wrentool build native -release
           lipo build/native/darwin-arm64/libwren_native.a -verify_arch arm64
       - name: Prepare the JavaScript image and its ARM64 machine code
         # Generate both from this checkout on macOS with the archive built above.
@@ -381,7 +381,7 @@ jobs:
           name: Wren
           id: software.froment.wren
           version: ${{ steps.browser.outputs.version }}
-          icon: assets/dev/logo.png
+          icon: assets/logo.png
           documents: assets/documents.plist
           resources: build/darwin-resources
           finder-test: build/wrentool

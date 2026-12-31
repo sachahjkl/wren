@@ -11,10 +11,6 @@ fmt :: #import "std:format"
 #import "wb:tools/wrentool/deps"
 toolbox :: #import "trame:toolbox"
 
-// Skip fat LTO when building the native prerequisites.
-@(private)
-DARWIN_NATIVE_PROFILE :: "quick"
-
 @(private)
 DARWIN_DEMOS_FOLDER :: "build/darwin-resources/demos"
 
@@ -33,7 +29,7 @@ main :: proc() {
 		systems        = {.Darwin},
 	}
 	commands := []toolbox.Command {
-		{name = "build", usage = "<tool | lexbor | native | js [-out:<folder>] | demos | browser | release | e2e | tests>: build for Apple Silicon", checked = true, positionals = 1, flags = {"out:"}, run_with = build_tool, user = &project},
+		{name = "build", usage = "<tool | lexbor | native [-release] | js [-out:<folder>] | demos | browser | release | e2e | tests>: build for Apple Silicon", checked = true, positionals = 1, flags = {"out:", "release"}, run_with = build_tool, user = &project},
 		{name = "fetch", usage = "openh264: install the Cisco OpenH264 codec for the current user", checked = true, positionals = 1, run = fetch_tool},
 		{name = "test", usage = "darwin [-Ui] [-CiscoOpenH264]: run Apple Silicon tests; opt in to native windows or a Cisco OpenH264 download", checked = true, positionals = 1, flags = {"Ui", "CiscoOpenH264"}, run = test_tool},
 		{name = "check-darwin", usage = "check the wrentool package for Apple Silicon", checked = true, run_with = check_tool, user = &project},
@@ -61,6 +57,10 @@ build_tool :: proc(args: []string, user: rawptr) -> cli.Exit {
 		_ = os.write_standard_error("wrentool build: -out belongs to 'build js'\n")
 		return .Usage
 	}
+	if build != "native" && toolbox.has_flag(args, "release") {
+		_ = os.write_standard_error("wrentool build: -release belongs to 'build native'\n")
+		return .Usage
+	}
 	switch build {
 	case "tool":
 		project := cast(^toolbox.Project) user
@@ -68,7 +68,8 @@ build_tool :: proc(args: []string, user: rawptr) -> cli.Exit {
 	case "lexbor":
 		return toolbox.ended(deps.build_lexbor({}))
 	case "native":
-		return toolbox.ended(deps.build_native({profile = DARWIN_NATIVE_PROFILE}))
+		profile := "release" if toolbox.has_flag(args, "release") else "quick"
+		return toolbox.ended(deps.build_native({.profile}))
 	case "js":
 		out := toolbox.flag_value(args, "out")
 		if out == "" && toolbox.has_flag(args, "out") {
@@ -83,6 +84,16 @@ build_tool :: proc(args: []string, user: rawptr) -> cli.Exit {
 	case "browser":
 		return toolbox.ended(builder.build_prepared_darwin(.Browser))
 	case "release":
+		// Rebuilding the archive here can leave the engine image from a different Wasmtime build.
+		stamp := deps.read_stamp(toolbox.DARWIN_NATIVE_DIR + "/STAMP")
+		if stamp == "" || stamp != deps.native_stamp_for({ profile = "release" }) || !os.exists(tooling.DARWIN_NATIVE_LIBRARY) {
+			_ = os.write_standard_error("wrentool build release: run 'build native -release' and 'build js' first\n")
+			return .Failed
+		}
+		if deps.read_stamp(tooling.JS_OUT_DEFAULT + "/STAMP") != tooling.js_stamp({ odin_opt = "speed" }) {
+			_ = os.write_standard_error("wrentool build release: run 'build js' with the prepared release archive\n")
+			return .Failed
+		}
 		return toolbox.ended(builder.build_prepared_darwin(.Release))
 	case "e2e":
 		return toolbox.ended(builder.build_prepared_darwin(.E2e))

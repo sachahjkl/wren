@@ -11,7 +11,10 @@ The JavaScript engine runs as a WebAssembly guest. Build its snapshot and ARM64 
 If you embed Wren, enable pages on the thread that drives the event loop.
 Wren reads that thread's stack bounds before it starts JavaScript. The browser reserves 64 MiB for this thread.
 A network-only world can run without the JavaScript stack.
-The development image targets macOS 13. The automated tests run on macOS 26.
+The [latest release](https://github.com/sachahjkl/wren/releases/latest) provides a DMG for Apple Silicon with macOS 13 or later.
+The automated tests run on macOS 26. The app has an ad hoc signature and no Apple notarization.
+macOS can block the first launch. [Read Apple's advice about security alerts](https://support.apple.com/102445).
+To update, replace the app in Applications with the one from the new DMG.
 
 ### H.264 playback
 

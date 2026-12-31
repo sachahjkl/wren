@@ -1,6 +1,11 @@
 #module darwintests
 
+fmt :: #import "std:format"
 #import "wb:installedlaunch"
+
+installed_release_matches :: proc(output, version, revision: string) -> bool {
+	return version != "" && revision != "" && output == fmt.temp("Wren {} ({})\nbuild: release\n", version, revision)
+}
 
 installed_document_launch_matches :: proc "contextless" (report: installedlaunch.Report) -> bool {
 	// The fresh profile has no tabs to restore, and the fixture passes one protected path.

@@ -1,0 +1,65 @@
+.split {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  text-align: left;
+  vertical-align: middle;
+  color: var(--download-text, #221309);
+  background: linear-gradient(var(--download-top, #fcc29c), var(--download-bottom, #e89b6c));
+  box-shadow: 0 6px 24px var(--download-glow, #faad7726);
+  border-radius: 11px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+.split a, .split summary {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 18px;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+.split summary { list-style: none; border-radius: 11px; }
+.split summary::-webkit-details-marker { display: none; }
+.split > a { min-width: 0; border-radius: 11px 0 0 11px; }
+.split > a + details { flex: none; }
+.split > a + details summary {
+  border-left: 1px solid #401a0640;
+  border-radius: 0 11px 11px 0;
+  height: 100%;
+  padding: 0 15px;
+}
+.split > a:hover, .split summary:hover, .split details[open] summary { background: #ffffff26; }
+.split a:focus-visible, .split summary:focus-visible {
+  outline: 3px solid var(--download-focus, #fff);
+  outline-offset: 3px;
+}
+.split svg { flex: none; }
+.split small { display: block; font: 500 13px/1.5 system-ui; opacity: .8; }
+.split details[open] summary svg { transform: rotate(180deg); }
+.split nav {
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max(100%, min(286px, calc(100vw - 48px)));
+  padding: 6px;
+  border: 1px solid #ffffff26;
+  border-radius: 13px;
+  background: #222;
+  color: #fafafa;
+  box-shadow: 0 12px 40px #0009;
+  display: grid;
+  gap: 2px;
+}
+.split nav a { padding: 10px 12px; border-radius: 8px; font-size: 15px; }
+.split nav a:hover, .split nav a:focus-visible { background: #ffffff12; }
+.split nav a:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.split nav small { color: #ccc; }
+.split nav a[aria-current]::after { content: "✓"; margin-left: auto; color: var(--download-top, #fcc29c); }
+.split nav svg { width: 22px; }

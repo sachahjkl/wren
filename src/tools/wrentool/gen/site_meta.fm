@@ -19,7 +19,7 @@ version_anchor :: proc(version: string) -> string {
 }
 
 @(private = "file")
-LD_FIELDS :: [2][2]string {{"applicationCategory", "BrowserApplication"}, {"operatingSystem", "Windows, Linux"}}
+LD_FIELDS :: [2][2]string {{"applicationCategory", "BrowserApplication"}, {"operatingSystem", "Windows, Linux, macOS"}}
 
 @(private = "file")
 site_meta :: proc() -> tk_site.Meta {

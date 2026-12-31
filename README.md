@@ -5,7 +5,7 @@
 <a href="https://github.com/sachahjkl/wren/actions/workflows/ci.yml"><img src="https://github.com/sachahjkl/wren/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 <a href="https://github.com/sachahjkl/wren/releases/latest"><img src="https://img.shields.io/github/v/release/sachahjkl/wren?color=ffb84d" alt="latest release"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Strict-1d57ba" alt="PolyForm Strict license"></a>
-<img src="https://img.shields.io/badge/platform-Windows%20x64-555" alt="Windows x64">
+<img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-555" alt="Windows, Linux and macOS">
 </p>
 
 <p align="center"><b>Web browser</b></p>
@@ -31,8 +31,8 @@ Media Foundation, WASAPI, UI Automation and BCrypt.
 
 ![Wren rendering the CSS effects demo: filters, backdrop-filter, mix-blend-mode](docs/screenshots/css-effects.png)
 
-> **Status: beta.** Wren is a research browser. Public releases target Windows x64 and Linux x64.
-> Apple Silicon has a development build for macOS 13 or later. See [Status and limits](#status-and-limits).
+> **Status: beta.** Wren is a research browser for Windows x64, Linux x64 and Apple Silicon Macs.
+> See [Status and limits](#status-and-limits).
 
 ## Contents
 
@@ -211,6 +211,12 @@ Download `wren-<version>-windows-x64.exe` from the [latest release](https://gith
 the program is that one file (its licenses are in it, `about:licenses`; `wren.exe --setup` installs it). It needs Windows 10 or 11 (x64)
 with a Direct3D 11 GPU; nothing else to install.
 
+On Apple Silicon with macOS 13 or later, download the DMG and its `.sha256` file from the [latest release](https://github.com/sachahjkl/wren/releases/latest).
+Run `shasum -a 256` followed by the DMG path. Compare the result with the hash in the `.sha256` file.
+If the checksum matches, open the DMG and drag Wren to Applications. To update Wren, replace the existing app.
+The app has an ad hoc signature. Apple has not notarized it. macOS can block the first launch.
+[Read Apple's advice about security alerts](https://support.apple.com/102445).
+
 On Linux x64, download `wren-<version>-linux-x64.tar.gz` and unpack it. Run `./wren` from the extracted directory.
 The archive includes the Vault helper `wren-vault`. On Windows, Wren downloads the helper when you first use the Vault.
 The Linux archive's `README.txt` lists the required libraries, including glibc 2.39 or later, and the Wayland and X11 requirements.
@@ -255,7 +261,7 @@ To reorder the full list, select the row and press Right. Edit the comma-separat
 
 ## Building from source
 
-For an Apple Silicon development build, follow [Build on Apple Silicon](CONTRIBUTING.md#build-on-apple-silicon).
+To build Wren on a Mac, follow [Build on Apple Silicon](CONTRIBUTING.md#build-on-apple-silicon).
 The macOS build targets macOS 13 or later. It uses AppKit menus, Finder document opening and a separate Metal process for WebGL.
 For HTML video, Wren uses VideoToolbox for H.264 and HEVC and built-in decoders for AV1 and VP9.
 Wren does not include OpenH264. To download it directly from Cisco, select **Settings > Media > Download OpenH264**.
@@ -509,6 +515,7 @@ replace one. Known limits:
 After both packages pass their checks, the [release workflow](.github/workflows/release.yml) publishes the Windows executable
 and Linux archive in one [release](https://github.com/sachahjkl/wren/releases).
 Use `SHA256SUMS.txt` for Windows and `SHA256SUMS-linux.txt` for Linux.
+The same release provides the Apple Silicon DMG and its separate `.dmg.sha256` file.
 Wren verifies the signature of the [Windows update manifest](docs/updates.md) before it installs an update.
 See the [changelog](CHANGELOG.md) and [release instructions](CONTRIBUTING.md#making-a-release).
 

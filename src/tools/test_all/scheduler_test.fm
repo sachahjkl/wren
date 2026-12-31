@@ -405,6 +405,34 @@ windows_media_source_step_runs_once_with_the_web_leak_check :: proc(t: ^testing.
 	testing.expect_value(t, count, 1)
 }
 
+@(test)
+windows_ci_selects_the_native_svg_tests :: proc(t: ^testing.T) {
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0
+	// -CI also sets quick. A step gated only by !quick disappears from the CI plan.
+	cfg   := Config {ci = true, quick = true, on_ci = true, no_asan = true, by_group = true, group = .Other}
+	count := 0
+
+	for step in windows_table(&cfg) {
+		if step.name != "native SVG tests" do continue
+		count += 1
+		selection: Selection
+		testing.expect(t, is_chosen(&step, &selection, &cfg, nil), "the other job selects the step")
+		testing.expect(t, .No_CI not_in step.marks && .Ui_Only not_in step.marks, "CI runs the selected step")
+		testing.expect(t, .Native in step.needs, "NASM and the Cargo target directory come from native setup")
+
+		for action in step.actions {
+			command, ok := action.(Command)
+			testing.expect(t, ok, "the step runs Cargo directly")
+			expected := "cargo test --profile quick --locked --manifest-path native/Cargo.toml --target-dir build/native/target -p wren_media --lib svg::"
+			testing.expect_value(t, strings.join(command.argv, " ", context.temp_allocator) or_else "", expected)
+		}
+
+		testing.expect_value(t, len(step.actions), 1)
+	}
+
+	testing.expect_value(t, count, 1)
+}
+
 // jsengine and test262 link build/native/wren_native.lib (Wasmtime C API): both must wait for .Native so -Jobs 2 does not race them against the Rust build.
 @(test)
 js_engine_and_test262_need_native :: proc(t: ^testing.T) {

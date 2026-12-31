@@ -83,6 +83,12 @@ Wm_Byte_Sink :: struct {
 	alloc: proc "c" (user: rawptr, n: uint) -> [^]u8,
 }
 
+@(private)
+Wm_Svg_Cancellation :: struct {
+	user:      rawptr,
+	cancelled: proc "c" (user: rawptr, collecting: u8) -> u8,
+}
+
 // The library's codes of the raster formats (native\media\src\raster.rs); 0: not one of them.
 @(private)
 raster_code :: proc(f: Format) -> u32 {
@@ -103,7 +109,7 @@ raster_code :: proc(f: Format) -> u32 {
 	wm_webp_decode :: proc(data: [^]u8, len: uint, limits: ^Wm_Limits, out_w, out_h: u32, sink: ^Wm_Sink, info: ^Wm_Info) -> i32 ---
 	wm_avif_probe :: proc(data: [^]u8, len: uint, limits: ^Wm_Limits, info: ^Wm_Info) -> i32 ---
 	wm_avif_decode :: proc(data: [^]u8, len: uint, limits: ^Wm_Limits, out_w, out_h: u32, sink: ^Wm_Sink, info: ^Wm_Info) -> i32 ---
-	wm_svg_parse :: proc(data: [^]u8, len: uint, limits: ^Wm_Limits, info: ^Wm_Info, doc: ^rawptr) -> i32 ---
+	wm_svg_parse :: proc(data: [^]u8, len: uint, limits: ^Wm_Limits, info: ^Wm_Info, doc: ^rawptr, cancellation: ^Wm_Svg_Cancellation) -> i32 ---
 	wm_svg_render :: proc(doc: rawptr, limits: ^Wm_Limits, w, h: u32, pixels: [^]u8) -> i32 ---
 	wm_svg_free :: proc(doc: rawptr) ---
 	wm_raster_probe :: proc(format: u32, data: [^]u8, len: uint, limits: ^Wm_Limits, info: ^Wm_Info) -> i32 ---
@@ -237,10 +243,27 @@ native_raster :: proc(data: []byte, info_in: Info, opts: Decode_Options, header_
 ////////////////////////////////
 // SVG
 
+// The worker borrows both signals until the SVG call returns. Shutdown joins that worker before freeing the pool.
+@(private)
+Svg_Cancellation :: struct {
+	stopping:  ^Atomic(bool),
+	withdrawn: ^Atomic(bool),
+}
+
+@(private)
+svg_work_cancelled :: #force_inline proc "contextless" (signal: ^Svg_Cancellation, collecting: bool = false) -> bool {
+	return signal != nil && (signal.stopping.load(.Acquire) || (!collecting && signal.withdrawn.load(.Acquire)))
+}
+
+@(private)
+svg_parse_cancelled :: proc "c" (user: rawptr, collecting: u8) -> u8 {
+	return u8(svg_work_cancelled((^Svg_Cancellation)(user), collecting != 0))
+}
+
 // The parsed document of a blob, made by the first job that needs it and kept until the blob goes (several threads may
 // race to make it: one wins, the others free theirs). Info comes back each time (it is cheap to keep).
 @(private)
-svg_doc_of :: proc(b: ^Blob, opts: Decode_Options) -> (doc: rawptr, info: Info, err: Error) {
+svg_doc_of :: proc(b: ^Blob, opts: Decode_Options, cancellation: ^Svg_Cancellation) -> (doc: rawptr, info: Info, err: Error) {
 	if d := b.svg_doc.load(.Acquire); d != nil {
 		return d, b.svg_info, .None
 	}
@@ -248,10 +271,11 @@ svg_doc_of :: proc(b: ^Blob, opts: Decode_Options) -> (doc: rawptr, info: Info, 
 	l := wm_limits(opts)
 	wi: Wm_Info
 	d: rawptr
-	code := wm_svg_parse(raw_data(b.bytes), uint(len(b.bytes)), &l, &wi, &d)
+	signal := Wm_Svg_Cancellation {user = cancellation, cancelled = svg_parse_cancelled}
+	code   := wm_svg_parse(raw_data(b.bytes), uint(len(b.bytes)), &l, &wi, &d, cancellation == nil ? nil: &signal)
 	if code != 0 || d == nil {
 		e := code != 0 ?error_of(code): Error.Internal
-		b.svg_err.store(u8(e), .Release)
+		if e != .Cancelled { b.svg_err.store(u8(e), .Release) }
 		return nil, {}, e
 	}
 	info = info_of(.Svg, wi)
@@ -274,7 +298,7 @@ svg_doc_free :: proc(b: ^Blob) {
 // An SVG document: its natural size (header_only), or its picture rendered at exactly (target_w, target_h) pixels (its
 // default size when 0). `b` may be nil (tests): the document is parsed for this call only.
 @(private)
-svg_run :: proc(b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool) -> (img: ^Image, info: Info, err: Error) {
+svg_run :: proc(b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool, cancellation: ^Svg_Cancellation) -> (img: ^Image, info: Info, err: Error) {
 	if !opts.limits.svg.enabled { return nil, Info { format = .Svg }, .Unsupported_Format }
 	doc: rawptr
 	own: ^Blob
@@ -285,8 +309,9 @@ svg_run :: proc(b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool)
 		blob = own
 	}
 	defer if own != nil { svg_doc_free(own); memory.free(own, context.allocator) }
-	doc, info, err = svg_doc_of(blob, opts)
+	doc, info, err = svg_doc_of(blob, opts, cancellation)
 	if err != .None do return nil, info, err
+	if svg_work_cancelled(cancellation) do return nil, info, .Cancelled
 	if header_only do return nil, info, .None
 	w, h := opts.target_w, opts.target_h
 	if w <= 0 || h <= 0 { w, h = info.width, info.height }
@@ -298,6 +323,10 @@ svg_run :: proc(b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool)
 	pixels, aerr := memory.make_slice(u8, w * h * 4, context.allocator)
 	if aerr != .None do return nil, info, .Too_Much_Memory
 	l := wm_limits(opts)
+	if svg_work_cancelled(cancellation) {
+		memory.free(pixels, context.allocator)
+		return nil, info, .Cancelled
+	}
 	if code := wm_svg_render(doc, &l, u32(w), u32(h), raw_data(pixels)); code != 0 {
 		memory.free(pixels, context.allocator)
 		return nil, info, error_of(code)

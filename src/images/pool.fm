@@ -90,11 +90,12 @@ Job :: struct {
 	err:   Error,
 	ms:    f64, // time spent decoding
 	// internal
-	id:       Job_Id, // set by submit (the caller's handle for cancelling and for telling its jobs apart in on_done)
-	port:     Port_Id,
-	state:    Job_State,
-	seq:      u64,
-	heap_idx: i32, // index in Decoder.queue binary max-heap (-1 when not queued)
+	id:        Job_Id, // set by submit (the caller's handle for cancelling and for telling its jobs apart in on_done)
+	port:      Port_Id,
+	state:     Job_State,
+	withdrawn: Atomic(bool), // read by the SVG parser without the decoder lock
+	seq:       u64,
+	heap_idx:  i32, // index in Decoder.queue binary max-heap (-1 when not queued)
 }
 
 // Runs on the port's loop thread. The receiver owns `j` and calls job_free.
@@ -133,7 +134,7 @@ Decoder :: struct {
 	idle_ms:      int, // a thread idle this long ends (0: never); submit starts another when none is idle
 	threads_live: int, // threads running decoder_thread
 	idle:         int, // ... of them waiting for a job
-	stopping:     bool,
+	stopping:     Atomic(bool),
 	held:         bool, // decoder_hold: the threads take no job (tests queue several jobs before any is taken)
 	seq:       u64,
 	live:      collections.Map(Job_Id, ^Job), // the jobs a caller may still cancel: submitted and neither delivered, cancelled nor dropped with their port
@@ -321,7 +322,7 @@ decoder_stop :: proc() {
 	d := dec
 	if d == nil do return
 	sync.mutex_lock(&d.mu)
-	d.stopping = true
+	d.stopping.store(true, .Release)
 	sync.cond_broadcast(&d.cond)
 	sync.mutex_unlock(&d.mu)
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
@@ -464,7 +465,13 @@ port_close :: proc(id: Port_Id) {
 		queue_heapify(d)
 	}
 
-	for j in collections.to_slice(&d.running) { if j.port == id { j.state = .Cancelled; collections.remove(&d.live, j.id) } }
+	for j in collections.to_slice(&d.running) {
+		if j.port == id {
+			j.state = .Cancelled
+			j.withdrawn.store(true, .Release)
+			collections.remove(&d.live, j.id)
+		}
+	}
 
 	for ds in collections.to_slice(&d.drains) {
 		if ds.port == id { ds.closed.store(true, .Release) }
@@ -503,7 +510,7 @@ submit :: proc(id: Port_Id, j: ^Job) -> Job_Id {
 	if d == nil { job_free(j); return 0 }
 	sync.mutex_lock(&d.mu)
 	defer sync.mutex_unlock(&d.mu)
-	if d.stopping || base.pool_get(&d.ports, base.Handle(id)) == nil {
+	if d.stopping.load(.Relaxed) || base.pool_get(&d.ports, base.Handle(id)) == nil {
 		job_free(j)
 		return 0
 	}
@@ -548,6 +555,7 @@ job_cancel :: proc(id: Job_Id) {
 		job_free(j)
 	case .Running:
 		j.state = .Cancelled // the thread that runs it frees it
+		j.withdrawn.store(true, .Release)
 	case .Finished:
 		if p := base.pool_get(&d.ports, base.Handle(j.port)); p != nil {
 			for x, i in collections.to_slice(&p.done) { if x == j { collections.ordered_remove(&p.done, i); break } }
@@ -591,16 +599,16 @@ decoder_thread :: proc(data: rawptr) {
 		sync.mutex_lock(&d.mu)
 		ended := false
 
-		for (d.queue.count == 0 || d.held) && !d.stopping {
+		for (d.queue.count == 0 || d.held) && !d.stopping.load(.Relaxed) {
 			d.idle += 1
 			woken  := true
 			if d.idle_ms > 0 { woken = sync.cond_wait_with_timeout(&d.cond, &d.mu, time.Duration(d.idle_ms) * time.Millisecond) } else { sync.cond_wait(&d.cond, &d.mu) }
 			d.idle -= 1
 			// idle for idle_ms: this thread ends (another starts at the next submit)
-			if !woken && d.queue.count == 0 && !d.stopping { ended = true; break }
+			if !woken && d.queue.count == 0 && !d.stopping.load(.Relaxed) { ended = true; break }
 		}
 
-		if d.stopping || ended { d.threads_live -= 1; sync.mutex_unlock(&d.mu); return }
+		if d.stopping.load(.Relaxed) || ended { d.threads_live -= 1; sync.mutex_unlock(&d.mu); return }
 		j      := queue_pop(d)
 		j.state = .Running
 		_       = collections.append(&d.running, j)
@@ -611,7 +619,8 @@ decoder_thread :: proc(data: rawptr) {
 		; {
 			_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 			// without WIC (no COM on this thread) the built-in formats still decode
-			j.image, j.info, j.err = run_blob(have_codec ? & codec: nil, j.data, j.opts, j.kind == .Probe)
+			cancellation := Svg_Cancellation {stopping = &d.stopping, withdrawn = &j.withdrawn}
+			j.image, j.info, j.err = run_blob(have_codec ? & codec: nil, j.data, j.opts, j.kind == .Probe, &cancellation)
 		}
 		j.ms = time.duration_milliseconds(time.monotonic_since(start))
 		memory.free_all(context.temp_allocator)
@@ -625,7 +634,7 @@ decoder_thread :: proc(data: rawptr) {
 		d.stats.busy_ms   += j.ms
 		d.stats.longest_ms = max(d.stats.longest_ms, j.ms)
 		p := base.pool_get(&d.ports, base.Handle(j.port))
-		if j.state == .Cancelled || p == nil || d.stopping {
+		if j.state == .Cancelled || p == nil || d.stopping.load(.Relaxed) {
 			job_free(j)
 		} else {
 			j.state = .Finished

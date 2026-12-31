@@ -3,7 +3,7 @@
 ## Build on Apple Silicon
 
 The development build targets macOS 13 or later. The [Apple Silicon workflow](.github/workflows/darwin.yml) uses macOS 26.
-The disk image is a development artifact. It does not include OpenH264.
+The public disk image uses the release channel. It does not include OpenH264.
 Wren [downloads OpenH264 from Cisco](docs/portability.md#h264-playback) only on request.
 Use Xcode and the Formula compiler from the pinned Trame revision. Initialise the Git submodules.
 Run these commands from the checkout:
@@ -36,6 +36,10 @@ export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr
 ./build/wrentool build browser
 ./build/wren --version
 ```
+
+For a public disk image, use `./build/wrentool build native -release` before `build js`.
+Use `build browser` for the private Finder test. Trame then runs `build release` with the prepared libraries.
+The installed app must print the release version, Git revision and `build: release`. Its home page uses the amber logo.
 
 Run the unit tests and the local browser scenarios on a Mac with Metal:
 
@@ -73,6 +77,10 @@ Use that image only to reproduce the failure. Both artifacts contain `Wren.dmg`.
 - Run `odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/trame/src -keep-executable -out:build/test_all.exe -- -Quick` (then `build\test_all.exe -Quick`): every step must say PASS, or CACHED (it passed with exactly these
   inputs; `-NoCache` runs everything). CI runs the same suite with `-CI` on `windows-2025` ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
   While you work: `-Changed`, `-Only <pattern>`, `-Failed`. How the tests run and how to go fast: [docs/testing.md](docs/testing.md).
+- Windows (`other`) and Linux CI run the native SVG unit tests with Cargo's `quick` profile.
+  To select the same step, run `build\test_all.exe -CI -Group other -Only "native SVG tests"` on Windows.
+  On Linux, run `./build/test_all -CI -Only "native SVG tests"` in the Nix development shell.
+  For a direct Rust test from the repository root, run `cargo test --manifest-path native/Cargo.toml --locked -p wren_media --lib svg::`.
 - Several runs at once on one machine (worktrees) are fine: `test_all` takes no lock. Each test program starts the test
   server in its own process, on a block of ports of its own, derived from the worktree's path ([docs/testing.md](docs/testing.md#the-test-server)); an Odin program that needs one calls `testserver.start()` (`wb:testserver`, `src/testenv`, guests: `examples/testports`), and steps run `-Jobs` at a time. Write test addresses with the default ports
   (`testenv.url("http://127.0.0.1:8765/x")`): they move with the block. Anything with a window runs on the desktop of its own
@@ -160,6 +168,8 @@ and the reference tests of the folders that have them, counted apart ([docs/conf
    The highlights precede the changelog section and the first-parent history since the previous version tag.
 5. Push the commit to `master`. Wait for [CI](.github/workflows/ci.yml) to pass on that commit.
    Verify the packages with the [Windows](.github/workflows/windows-package.yml) and [Linux](.github/workflows/linux-package.yml) workflows.
+   Check the [Apple Silicon workflow](.github/workflows/darwin.yml) on the same commit.
+   On Windows, check both SVG shutdown results and the diagram in the package artifacts.
    From that same commit, create and push the signed tag:
 
    ```bat
@@ -182,6 +192,13 @@ After both packages pass, the workflow creates one public release with six files
 - `wren-X.Y.Z-linux-x64.tar.gz` and `SHA256SUMS-linux.txt`
 - `wren-X.Y.Z-windows-x64.exe` and `SHA256SUMS.txt`
 - `update-windows-x64.json` and `update-windows-x64.json.sig`
+
+After publication, verify all six files. Get the `wren-darwin-arm64` artifact from the successful Apple Silicon
+push on the tagged commit. Check the artifact digest. It must contain only `Wren.dmg`.
+Check the app version, architecture, licence files and signatures. Review both installed-window captures.
+Rename the image to `wren-X.Y.Z-macos-arm64.dmg`. Run `shasum -a 256 wren-X.Y.Z-macos-arm64.dmg`
+and save its output as `wren-X.Y.Z-macos-arm64.dmg.sha256`. Attach both files to the same release.
+Check both public files before running Pages from `master`. Pages keeps the previous site until all three downloads pass.
 
 If publication fails after tagging, leave the signed tag in place.
 If the workflow needs a fix, push the fix to `master`. Wait for CI to pass.

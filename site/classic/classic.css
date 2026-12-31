@@ -119,7 +119,7 @@ tbody tr + tr td { border-top: 1px solid var(--rule); }
 }
 
 /* the modern site's blocks, made plain */
-.wrap, .section, .page-head, .rows, .row, .cards, .split, .steps, .timeline, .release-body { display: block; }
+.wrap, .section, .page-head, .rows, .row, .cards, .feature-columns, .steps, .timeline, .release-body { display: block; }
 .section > .wrap > h2, .section h2 { border-bottom: 1px solid var(--rule); padding-bottom: 0.15rem; }
 .eyebrow { margin: 0 0 0.1rem; color: var(--muted); font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.06em; }
 .intro { max-width: var(--measure); }

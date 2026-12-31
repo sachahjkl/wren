@@ -8,6 +8,7 @@
   <meta name="description" content="Web browser">
   <link rel="icon" type="image/png" sizes="32x32" href="img/logo-32.png">
   <link rel="icon" type="image/png" sizes="64x64" href="img/logo-64.png">
+  <link rel="stylesheet" href="download.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -39,37 +40,29 @@
       <h1>Wren</h1>
     </div>
     <p class="tagline">Web browser</p>
-    <div class="actions" id="download">
-      <a class="btn primary get" id="dl-main" href="https://github.com/sachahjkl/wren/releases/download/v0.19.0/wren-0.19.0-windows-x64.exe"><span class="get-icon" aria-hidden="true"><svg id="dl-icon-windows" width="26" height="26" viewBox="0 0 24 24"><path fill="currentColor" d="M3 12V6.75l6-1.32v6.48zm17-9v8.75l-10 .15V5.21zM3 13l6 .09v6.81l-6-1.15zm17 .25V22l-10-1.91V13.1z"/></svg><svg id="dl-icon-linux" hidden width="26" height="26" viewBox="0 0 24 24"><path fill="currentColor" d="M14.62 8.35c-.42.28-1.75 1.04-1.95 1.19c-.39.31-.75.29-1.14-.01c-.2-.16-1.53-.92-1.95-1.19c-.48-.31-.45-.7.08-.92c1.64-.69 3.28-.64 4.91.03c.49.21.51.6.05.9m7.22 7.28c-.93-2.09-2.2-3.99-3.84-5.66a4.3 4.3 0 0 1-1.06-1.88c-.1-.33-.17-.67-.24-1.01c-.2-.88-.29-1.78-.7-2.61c-.73-1.58-2-2.4-3.84-2.47c-1.81.05-3.16.81-3.95 2.4c-.21.43-.36.88-.46 1.34c-.17.76-.32 1.55-.5 2.32c-.15.65-.45 1.21-.96 1.71c-1.61 1.57-2.9 3.37-3.88 5.35c-.14.29-.28.58-.37.88c-.19.66.29 1.12.99.96c.44-.09.88-.18 1.3-.31c.41-.15.57-.05.67.35c.65 2.15 2.07 3.66 4.24 4.5c4.12 1.56 8.93-.66 9.97-4.58c.07-.27.17-.37.47-.27c.46.14.93.24 1.4.35c.49.09.85-.16.92-.64c.03-.26-.06-.49-.16-.73"/></svg><svg id="dl-icon-any" hidden width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 17v3h16v-3"/></svg></span> <span class="get-text"><span class="get-main" id="dl-label">Download for Windows</span> <span class="get-sub">v<!-- latest -->0.19.0<!-- /latest --> · <span id="dl-sys">Windows 10 / 11 · x64 · .exe</span></span></span></a>
-      <a class="btn" href="https://github.com/sachahjkl/wren">View on GitHub</a>
+    <script defer src="download.js"></script>
+    <div class="split" id="download">
+      <details>
+        <summary><span>Download Wren</span><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 7 5 5 5-5"/></svg></summary>
+        <nav aria-label="Downloads">
+          <a data-os="macos" href="https://github.com/sachahjkl/wren/releases/download/v0.19.0/wren-0.19.0-macos-arm64.dmg" aria-describedby="mac-install">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M3 13h18M12 17v4M7 21h10"/></svg>
+            <span>Mac<small>Apple Silicon · .dmg</small></span>
+          </a>
+          <a data-os="linux" href="https://github.com/sachahjkl/wren/releases/download/v0.19.0/wren-0.19.0-linux-x64.tar.gz">
+            <svg aria-hidden="true" viewBox="0 0 32 32" width="24" height="24" fill="currentColor"><path fill-rule="evenodd" d="M15.5 1C10 1 9 5.2 9 10.1c0 3-5.8 7.3-5.8 12.2L1 24.7l.7 3.2 8.5 2.5c1.8.5 3.2-.3 3.8-1.6h4.4c.8 1.7 2.5 2.3 4.2 1.6L31 27l-1.1-3.7-1.9-1.1c.2-5.4-5.1-8.6-5.5-12.5C22.1 4.5 20.7 1 15.5 1Zm-2.7 4.5c2.3 0 2.8 4.8.5 5.2-2.4.4-3-5.2-.5-5.2Zm5.1 0c2.8 0 2.4 5.2-.1 5.2-2.6 0-2.5-5.2.1-5.2ZM10.8 12c3.1-2.7 6.1-2.7 9.1-.1L15 15Zm.5 2 3.7 2.4 4.3-2.7c2.6 3.1 3.6 6.1 3.4 8.3-2.5-.3-3.6 1-4.1 4.5h-5c-.2-1.7-1.7-4.8-4.7-5.4-.1-2.4.9-5.1 2.4-7.1Z"/><ellipse cx="13.2" cy="8.7" rx=".85" ry="1.45"/><ellipse cx="17.5" cy="8.7" rx=".95" ry="1.45"/></svg>
+            <span>Linux<small>x64 · .tar.gz</small></span>
+          </a>
+          <a data-os="windows" href="https://github.com/sachahjkl/wren/releases/download/v0.19.0/wren-0.19.0-windows-x64.exe">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z"/></svg>
+            <span>Windows<small>x64 · .exe</small></span>
+          </a>
+        </nav>
+      </details>
     </div>
-    <p class="fine">Research browser in beta · <span id="dl-also">Also for</span> <a id="dl-other" href="https://github.com/sachahjkl/wren/releases/download/v0.19.0/wren-0.19.0-linux-x64.tar.gz">Linux x86-64</a> · <a href="https://github.com/sachahjkl/wren/releases">other versions</a> · PolyForm Strict license</p>
-    <script>
-      // The button is the file for this system, its logo, and under its words the file (version, system, architecture, kind): Windows's
-      // as written, Linux's when the browser says Linux, the other system's below it. A system Wren does not run on (a phone, a tablet,
-      // macOS, ChromeOS) gets the releases page, which has both, not a file it cannot open.
-      (() => {
-        const ua = navigator.userAgent, platform = navigator.userAgentData?.platform || navigator.platform || ''
-        const os = /android|iphone|ipad|ipod|cros/i.test(ua) || /mac/i.test(platform) ? 'other' : /linux|x11|bsd/i.test(platform + ' ' + ua) ? 'linux' : 'windows'
-        const $ = (id) => document.getElementById(id)
-        const main = $('dl-main'), other = $('dl-other'), label = $('dl-label'), sys = $('dl-sys')
-        const icon = (name) => { for (const n of ['windows', 'linux', 'any']) $('dl-icon-' + n).toggleAttribute('hidden', n !== name) }
-        if (os === 'linux') {
-          ;[main.href, other.href] = [other.href, main.href]
-          label.textContent = 'Download for Linux'
-          sys.textContent = 'x86-64 · .tar.gz · glibc 2.39+'
-          other.textContent = 'Windows x64'
-          icon('linux')
-        } else if (os === 'other') {
-          main.href = 'https://github.com/sachahjkl/wren/releases/latest'
-          label.textContent = 'Download'
-          sys.textContent = 'Windows or Linux · x64'
-          $('dl-also').remove()
-          other.replaceWith('Windows and Linux')
-          icon('any')
-        }
-      })()
-    </script>
+    <p class="fine">Research browser in beta · v<!-- latest -->0.19.0<!-- /latest --> · <a href="https://github.com/sachahjkl/wren">Source on GitHub</a> · <a href="https://github.com/sachahjkl/wren/releases">Other versions</a> · PolyForm Strict license</p>
+    <p class="fine" id="mac-install">Mac: macOS 13 or later. Open the DMG and drag Wren to Applications. <a href="https://github.com/sachahjkl/wren/releases/download/v0.19.0/wren-0.19.0-macos-arm64.dmg.sha256">DMG checksum (SHA-256)</a><br>
+      Apple has not notarized this locally signed app. macOS can block the first launch. <a href="https://support.apple.com/102445">Apple’s security guidance</a></p>
 
     <div class="shot-stage">
       <input class="shot-radio" type="radio" name="shot" id="shot-1" checked>
@@ -134,7 +127,7 @@
 <section class="section alt" id="features">
   <div class="wrap">
     <h2>Features</h2>
-    <div class="split">
+    <div class="feature-columns">
       <div class="card">
         <h3>Engine</h3>
         <ul class="list yes">
@@ -150,7 +143,7 @@
           <li>Cascade layers, container queries, subgrid, CSS Color 4</li>
           <li><code>filter</code>, <code>backdrop-filter</code>, blend modes, masks</li>
           <li>Drawn on the GPU at the display's refresh rate</li>
-          <li>Windows 10 / 11 and Linux, x86-64</li>
+          <li>Windows 10 / 11 and Linux on x86-64, macOS 13 or later on Apple Silicon</li>
         </ul>
       </div>
     </div>
@@ -161,7 +154,7 @@
 <section class="section" id="status">
   <div class="wrap">
     <h2>Status</h2>
-    <div class="split">
+    <div class="feature-columns">
       <div class="card">
         <h3>Works</h3>
         <ul class="list yes">

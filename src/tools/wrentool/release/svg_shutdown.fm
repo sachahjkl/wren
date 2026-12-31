@@ -1,0 +1,173 @@
+#module release
+
+#import "base:target"
+#import "std:collections"
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "wb:remote/api"
+#import "wb:tools/wrentool/bench"
+
+SVG_ARTICLE :: "examples/site/zoom_article.html"
+SVG_PROOF_DIR :: "build/svg-shutdown-proof"
+SVG_PROOF_PNG :: SVG_PROOF_DIR + "/diagram.png"
+
+run_svg_shutdown :: proc(args: []string) -> int {
+	if len(args) != 1 {
+		_ = os.write_standard_error("wrentool svg-shutdown <wren executable>\n")
+		return EXIT_USAGE
+	}
+	if os.make_directory_all(SVG_PROOF_DIR) != .None do return 1
+	if os.exists(SVG_PROOF_PNG) && os.remove(SVG_PROOF_PNG) != .None do return 1
+	early := true
+	#if target.OS == .Windows {
+		early = svg_shutdown_case(args[0], true)
+	} else {
+		_ = os.write_standard_output("SVG font-walk check requires Windows.\n")
+	}
+	painted := svg_shutdown_case(args[0], false)
+	return early && painted ?0: 1
+}
+
+@(private)
+svg_shutdown_case :: proc(exe: string, early: bool) -> bool {
+	// Keep the first diagram in the initial viewport, including with Windows font metrics.
+	SVG_WINDOW_SIZE :: [1280, 1200]
+	// Aim for the next file boundary even with warm file caches. Child exit also wakes this bounded wait.
+	SVG_PHASE_POLL_MS :: 2
+	SVG_FONT_LOADED :: "WREN_SVG_FONTS first_file\n"
+	SVG_FONT_COMPLETE :: "WREN_SVG_FONTS complete\n"
+	SVG_FONT_CANCELLED :: "WREN_SVG_FONTS cancelled\n"
+	name := early ?"SVG early quit": "SVG painted quit"
+	env  := collections.array_make(string, len(bench.QUIET_ENV) + 1, context.temp_allocator)
+	_     = collections.append_slice(&env, bench.QUIET_ENV)
+	_     = collections.append(&env, early ?"WREN_PHASES=1": "WREN_PHASES=")
+	// Windows redirects stderr so the package cannot write page diagnostics to the workflow log.
+	child, launch_error := api.launch({.exe, window = .Headless, dpi = api.DPI_ONE, start = {env = collections.to_slice(&env), stderr = {pipe = target.OS == .Windows}}})
+	session: api.Session
+	if launch_error != "" {
+		// Launch can fail after allocating the profile.
+		if child.temp do api.remove_folder_of(&child.process, child.profile)
+		return svg_check(name, launch_error)
+	}
+	defer {
+		if api.process_alive(&child.process) {
+			api.process_kill(&child.process)
+			if !api.process_wait(&child.process, api.KILL_WAIT_MS) do _ = svg_check(name, "cannot collect the browser after failure")
+		}
+		_, _ = api.finish(&session, &child, false, wait_ms = 0)
+	}
+
+	if api.connect_launched(&session, &child, bench.START_WAIT_MS) != .None do return svg_check(name, "remote channel did not open")
+	session.timeout_ms = api.CLOSE_ANSWER_MS
+	if _, err := api.set_window(&session, { size = SVG_WINDOW_SIZE }); err != .None do return svg_check(name, "cannot size the headless window")
+
+	phases: strings.Builder = strings.builder_make(0, context.temp_allocator)
+	if early {
+		svg_read_phases(&child.process, &phases)
+		if strings.contains(strings.to_string(&phases), SVG_FONT_LOADED) do return svg_check(name, "font discovery started before navigation")
+	}
+
+	article := bench.file_url(SVG_ARTICLE)
+	if api.navigate(&session, article, early ? .None: .Load) != .None do return svg_check(name, "cannot navigate to the fixture")
+	if early {
+		end := time.monotonic_advance(time.monotonic_now(), api.DEFAULT_DEADLINE)
+
+		for {
+			svg_read_phases(&child.process, &phases)
+			if strings.contains(strings.to_string(&phases), SVG_FONT_LOADED) do break
+			if time.monotonic_since(end) >= 0 || api.process_wait(&child.process, SVG_PHASE_POLL_MS) {
+				return svg_check(name, "first font walk was not observed")
+			}
+		}
+	} else {
+		shot := fmt.temp("{}/diagram.png", child.profile)
+		if !svg_wait_glyphs(&session, shot) do return svg_check(name, "both labels did not paint")
+		if os.copy_file(shot, SVG_PROOF_PNG) != .None do return svg_check(name, "cannot save the diagram PNG")
+	}
+
+	accepted := api.browser_close(&session) == .None
+	api.close_session(&session)
+	if !api.process_wait(&child.process, api.CLOSE_WAIT_MS) do return svg_check(name, "owned process did not exit before deadline")
+	exit_code := api.process_exit_code(&child.process)
+	_ = os.write_standard_output(fmt.temp("{}: owned process exit {}.\n", name, exit_code))
+	if early {
+		svg_read_phases(&child.process, &phases)
+		markers := strings.to_string(&phases)
+		if strings.contains(markers, SVG_FONT_COMPLETE) do return svg_check(name, "font discovery finished before shutdown could interrupt it")
+		if strings.count(markers, SVG_FONT_LOADED) != 1 || strings.count(markers, SVG_FONT_CANCELLED) != 1 ||
+		strings.index_string(markers, SVG_FONT_CANCELLED) < strings.index_string(markers, SVG_FONT_LOADED) {
+			return svg_check(name, "expected cancellation after the first font file")
+		}
+		_ = os.write_standard_output("SVG font discovery stopped after loading at least one file.\n")
+	}
+	if !accepted || exit_code != 0 do return svg_check(name, "quit was not acknowledged or exit was not clean")
+	return true
+}
+
+@(private)
+svg_check :: proc(name, failure: string) -> bool {
+	_ = os.write_standard_output(fmt.temp("{}: {}.\n", name, failure))
+	return false
+}
+
+@(private)
+svg_read_phases :: proc(child: ^api.Process, phases: ^strings.Builder) {
+	_, stderr := api.process_output(child)
+	_, _       = strings.builder_write_string(phases, stderr)
+}
+
+@(private)
+svg_wait_glyphs :: proc(session: ^api.Session, shot: string) -> bool {
+	end   := time.monotonic_advance(time.monotonic_now(), api.DEFAULT_DEADLINE)
+	frame := memory.growing_arena_make(context.allocator)
+	defer memory.destroy(&frame)
+
+	for time.monotonic_since(end) < 0 {
+		memory.free_all(memory.allocator(&frame))
+		frame_context := context
+		frame_context.temp_allocator = memory.allocator(&frame)
+		context = frame_context
+		// A selector capture scrolls to the first diagram and waits for a new frame.
+		if _, err := api.screenshot(session, shot, { target = .Selector, selector = "svg" }); err != .None do return false
+		image := api.load_image(shot) or_return
+		if svg_has_glyphs(image) do return true
+	}
+
+	return false
+}
+
+@(private)
+svg_has_glyphs :: proc(image: api.Image) -> bool {
+	// Use the fixture viewBox. Allow two pixels of rounding in the cropped height.
+	VIEW_WIDTH :: 600
+	VIEW_HEIGHT :: 80
+	CROP_ROUNDING :: 2
+	if abs(image.width * VIEW_HEIGHT - image.height * VIEW_WIDTH) > CROP_ROUNDING * VIEW_WIDTH do return false
+	// These strips lie wholly inside the three rectangles and miss all lines and borders.
+	// Only the first two have text. Allow for antialiasing and font differences.
+	LABEL_STRIPS := [3][2]int {{24, 162}, {240, 382}, {458, 582}}
+	STRIP_TOP :: 26
+	STRIP_BOTTOM :: 51
+	// Black glyphs fall below this limit. The cream page background stays well above it.
+	DARK_CHANNEL_LIMIT :: 96
+	// Reject isolated dark pixels without depending on the exact glyph shape.
+	MIN_LABEL_INK :: 12
+
+	for strip, index in LABEL_STRIPS {
+		dark := 0
+
+		for y in STRIP_TOP * image.height / VIEW_HEIGHT..<STRIP_BOTTOM * image.height / VIEW_HEIGHT {
+			for x in strip[0] * image.width / VIEW_WIDTH..<strip[1] * image.width / VIEW_WIDTH {
+				pixel := api.pixel(image, x, y)
+				if max(pixel.r, max(pixel.g, pixel.b)) < DARK_CHANNEL_LIMIT do dark += 1
+			}
+		}
+
+		if index < len(LABEL_STRIPS) - 1 ?dark < MIN_LABEL_INK: dark != 0 do return false
+	}
+
+	return true
+}

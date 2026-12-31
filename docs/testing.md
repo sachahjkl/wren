@@ -13,6 +13,12 @@ After that `build\test_all.exe` (`build/test_all` on Linux) is the program: a co
 
 ## The commands of a working day
 
+The manual Windows package workflow runs `wrentool svg-shutdown <wren executable>` on the same verified copy as
+the home capture. It opens `examples/site/zoom_article.html` in two fresh headless profiles. It requests the first
+quit after the first font file loads. The test fails if the worker finishes discovery instead of cancelling it.
+It requests the second quit after both diagram labels paint. Both processes must exit with code 0. The test saves only the first diagram as
+`build/svg-shutdown-proof/diagram.png`. On Linux, the command runs the painted case only.
+
 | What you want | Command |
 |---|---|
 | Everything a commit should pass (nothing runs twice: see below) | `build\test_all.exe -Quick` |

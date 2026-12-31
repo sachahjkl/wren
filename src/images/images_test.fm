@@ -27,6 +27,65 @@ read :: proc(t: ^testing.T, name: string) -> []byte {
 @(private = "file")
 opts :: proc() -> Decode_Options { return Decode_Options { limits = LIMITS_DEFAULT, downscale_below = 0.5 } }
 
+@(test)
+cancelled_svg_parse_can_retry_the_same_blob :: proc(t: ^testing.T) {
+	blob := blob_make(read(t, "drawing.svg"))
+	defer blob_release(blob)
+
+	stopping, withdrawn: Atomic(bool)
+	withdrawn.store(true, .Release)
+	cancellation    := Svg_Cancellation {stopping = &stopping, withdrawn = &withdrawn}
+	_, _, cancelled := run_blob(nil, blob, opts(), true, &cancellation)
+	testing.expect_value(t, cancelled, Error.Cancelled)
+	testing.expect(t, blob.svg_doc.load(.Acquire) == nil)
+	testing.expect_value(t, Error(blob.svg_err.load(.Acquire)), Error.None)
+
+	// A synchronous caller can reuse this blob even while the old pool's stop signal is set.
+	withdrawn.store(false, .Release)
+	stopping.store(true, .Release)
+	_, _, stopped := run_blob(nil, blob, opts(), true, &cancellation)
+	testing.expect_value(t, stopped, Error.Cancelled)
+	_, info, err := run_blob(nil, blob, opts(), true, nil)
+	testing.expect_value(t, err, Error.None)
+	testing.expect_value(t, info.format, Format.Svg)
+	testing.expect(t, blob.svg_doc.load(.Acquire) != nil)
+}
+
+@(test)
+cancelled_svg_decode_can_retry_the_cached_document :: proc(t: ^testing.T) {
+	blob := blob_make(read(t, "drawing.svg"))
+	defer blob_release(blob)
+
+	options := opts()
+	_, info, probe_error := run_blob(nil, blob, options, true, nil)
+	testing.expect_value(t, probe_error, Error.None)
+	document := blob.svg_doc.load(.Acquire)
+	testing.expect(t, document != nil)
+
+	stopping, withdrawn: Atomic(bool)
+	cancellation := Svg_Cancellation {stopping = &stopping, withdrawn = &withdrawn}
+	signals      := []^Atomic(bool) {&withdrawn, &stopping}
+
+	for signal in signals {
+		signal.store(true, .Release)
+		image, _, error := run_blob(nil, blob, options, false, &cancellation)
+		testing.expect(t, image == nil)
+		if image != nil { image_destroy(image) }
+		testing.expect_value(t, error, Error.Cancelled)
+		signal.store(false, .Release)
+	}
+
+	image, _, error := run_blob(nil, blob, options, false, &cancellation)
+	defer if image != nil { image_destroy(image) }
+	testing.expect_value(t, error, Error.None)
+	testing.expect(t, image != nil)
+	if image != nil {
+		testing.expect_value(t, image.width, info.width)
+		testing.expect_value(t, image.height, info.height)
+	}
+	testing.expect(t, blob.svg_doc.load(.Acquire) == document)
+}
+
 @(private = "file")
 pixel :: proc(img: ^Image, frame, x, y: int) -> [4]u8 {
 	p := img.frames[frame].pixels[y * img.stride + x * 4:]

@@ -79,38 +79,43 @@ document_pixels :: proc(picture: cdp.Picture) -> bool {
 Home_Palette :: struct { page, field, accent: Pixel }
 
 // In HOME_TEMPLATE these are the HTML background, the input background and the
-// development accent shared by the W and the button. Order: dark, then light.
+// release accent shared by the W and the button. Order: dark, then light.
 @(private = "file") HOME_PALETTES :: [2]Home_Palette {
-	{{13, 16, 23, 255}, {19, 24, 36, 255}, {127, 178, 255, 255}},
-	{{245, 246, 250, 255}, {255, 255, 255, 255}, {29, 90, 168, 255}},
+	{{13, 16, 23, 255}, {19, 24, 36, 255}, {255, 184, 77, 255}},
+	{{245, 246, 250, 255}, {255, 255, 255, 255}, {148, 75, 0, 255}},
 }
 
-// The development icon has a white bird and perch on a blue grid in both themes.
+@(private = "file") HOME_LOGO_HALF_WIDTH :: 39 // Half the 78px mark in HOME_TEMPLATE.
+
+// The release icon has a white bird and perch on an amber tile in both themes.
+// Return the horizontal probe position to keep the wordmark search clear of the tile.
 @(private = "file")
-home_logo_pixels :: proc(picture: cdp.Picture, scale, button_y: int) -> bool {
-	BLUE :: Pixel {32, 86, 164, 255}
+home_logo_centre :: proc(picture: cdp.Picture, scale, button_y: int) -> (int, bool) {
+	AMBER :: Pixel {219, 123, 29, 255} // Sample at the height of the bird's body in the release PNG.
 	WHITE :: Pixel {255, 255, 255, 255}
-	BLUE\  _TOLERANCE :: 36 // Include the grid lines and the darker lower half.
+	AMBER\ _TOLERANCE :: 36 // Allow the tile's gradient and capture conversion.
 	WHITE\ _TOLERANCE :: 8 // Keep the white interior distinct from the light page background.
 	// Half the wordmark width and half the flex gap separate the icon and window centres.
 	MIN_LEFT :: 60
 	MAX_LEFT :: 88
-	RISE :: 96 // Half the 78px icon, the 32px gap and half the 50px input.
+	FORM_GAP :: 32 // HOME_TEMPLATE separates the wordmark and the form by 32 CSS pixels.
+	FIELD_HALF_HEIGHT :: 25 // The centre of the 50px input aligns with the button.
+	RISE :: HOME_LOGO_HALF_WIDTH + FORM_GAP + FIELD_HALF_HEIGHT
 	ROW_SLACK :: 12 // The button probe can match above or below the centre.
-	SIDE :: 22 // Inside the blue tile on both sides of the bird.
+	SIDE :: 22 // Inside the amber tile on both sides of the bird.
 	PERCH :: 22 // The white baseline is near row 200 of the 256px asset.
 	centre_y := button_y - RISE * scale
 
 	for y := centre_y - ROW_SLACK * scale; y <= centre_y + ROW_SLACK * scale; y += scale {
 		for x := picture.width / 2 - MAX_LEFT * scale; x <= picture.width / 2 - MIN_LEFT * scale; x += scale {
-			if solid_colour(picture, x - SIDE * scale, y, scale, BLUE, BLUE_TOLERANCE) &&
-			solid_colour(picture, x + SIDE * scale, y, scale, BLUE, BLUE_TOLERANCE) &&
+			if solid_colour(picture, x - SIDE * scale, y, scale, AMBER, AMBER_TOLERANCE) &&
+			solid_colour(picture, x + SIDE * scale, y, scale, AMBER, AMBER_TOLERANCE) &&
 			solid_colour(picture, x, y, scale, WHITE, WHITE_TOLERANCE) &&
-			solid_colour(picture, x, y + PERCH * scale, scale, WHITE, WHITE_TOLERANCE) do return true
+			solid_colour(picture, x, y + PERCH * scale, scale, WHITE, WHITE_TOLERANCE) do return x, true
 		}
 	}
 
-	return false
+	return 0, false
 }
 
 @(private = "file")
@@ -122,7 +127,7 @@ home_pixels :: proc(picture: cdp.Picture, scale: int) -> bool {
 	BUTTON_ARROW_CLEARANCE :: 9 // Shift left of the centred arrow.
 	BUTTON_PROBE_RADIUS :: 7 // Check a solid patch without reaching the rounded left corners.
 	NEUTRAL\ _TOLERANCE :: 9 // Allow capture conversion but keep the dark input distinct from the page.
-	ACCENT\  _TOLERANCE :: 22 // Allow conversion and antialiasing while keeping the blue distinct from the neutrals.
+	ACCENT\  _TOLERANCE :: 22 // Allow conversion and antialiasing while keeping the accent distinct from the neutrals.
 	// The search row follows the 14vh top padding, the 78px hero and its 32px gap.
 	// Search the middle band of the window, clear of the browser chrome and lower page links.
 	SEARCH_START :: 1
@@ -144,9 +149,9 @@ home_pixels :: proc(picture: cdp.Picture, scale: int) -> bool {
 			// The middle of the body gutter stays outside the input and the rounded window edge.
 			if !solid_colour(picture, BODY_PADDING * scale / 2, y, scale, palette.page, NEUTRAL_TOLERANCE) do continue
 
-			if !home_logo_pixels(picture, scale, y) do continue
-			// The coloured W is near the centre, above the search form. Reject a lone button in a blank page.
-			wordmark_left  := centre - WORDMARK_HALF_SPAN * scale
+			logo_x := home_logo_centre(picture, scale, y) or_continue
+			// The logo's amber edge can match the light wordmark accent.
+			wordmark_left  := max(centre - WORDMARK_HALF_SPAN * scale, logo_x + HOME_LOGO_HALF_WIDTH * scale)
 			wordmark_right := centre + WORDMARK_HALF_SPAN * scale
 
 			for wordmark_y := max(0, y - WORDMARK_MAX_RISE * scale); wordmark_y < y - WORDMARK_MIN_RISE * scale; wordmark_y += scale {

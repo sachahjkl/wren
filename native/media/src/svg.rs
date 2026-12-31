@@ -11,12 +11,19 @@
 //! scaled to the requested size, checked before drawing. Recursion depth (usvg and resvg recurse per nesting level and
 //! per `<use>`) is bounded by the same depth limit, so the decoding thread's stack is enough.
 
-use crate::{check_size, scale, Info, Limits, ERR_CORRUPT, ERR_TOO_COMPLEX, ERR_TOO_MUCH_MEMORY, ERR_UNSUPPORTED};
+use crate::{
+    check_size, scale, Info, Limits, ERR_CANCELLED, ERR_CORRUPT, ERR_TOO_COMPLEX, ERR_TOO_MUCH_MEMORY,
+    ERR_UNSUPPORTED,
+};
 use resvg::tiny_skia::{PixmapMut, Transform};
 use resvg::usvg::{self, fontdb, roxmltree, ImageHrefResolver, ImageKind, Node, Options, Tree};
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+
+#[cfg(any(test, target_os = "windows"))]
+#[path = "svg_fonts_windows.rs"]
+mod windows_fonts;
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
@@ -41,23 +48,41 @@ const _: fn() = || {
     sync::<Doc>();
 };
 
-static FONTS: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
 static NO_FONTS: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
 
 /// The system's fonts, loaded once (on the first document with text), shared by every document.
-fn system_fonts() -> Arc<fontdb::Database> {
-    FONTS
-        .get_or_init(|| {
+fn system_fonts(cancelled: &dyn Fn(bool) -> bool) -> Result<Arc<fontdb::Database>, i32> {
+    let configure = |mut db: fontdb::Database| {
+        db.set_serif_family(generic_family("serif", "Times New Roman"));
+        db.set_sans_serif_family(generic_family("sans-serif", "Arial"));
+        db.set_monospace_family(generic_family("monospace", "Consolas"));
+        db.set_cursive_family(generic_family("cursive", "Comic Sans MS"));
+        db.set_fantasy_family(generic_family("fantasy", "Impact"));
+        db
+    };
+    #[cfg(target_os = "windows")]
+    {
+        static FONTS: windows_fonts::FontCache = windows_fonts::FontCache::new();
+        FONTS.get(cancelled, || {
             let mut db = fontdb::Database::new();
-            db.load_system_fonts();
-            db.set_serif_family(generic_family("serif", "Times New Roman"));
-            db.set_sans_serif_family(generic_family("sans-serif", "Arial"));
-            db.set_monospace_family(generic_family("monospace", "Consolas"));
-            db.set_cursive_family(generic_family("cursive", "Comic Sans MS"));
-            db.set_fantasy_family(generic_family("fantasy", "Impact"));
-            Arc::new(db)
+            windows_fonts::load_system_fonts(&mut db, || cancelled(true))?;
+            Ok(configure(db))
         })
-        .clone()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        static FONTS: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
+        if cancelled(false) {
+            return Err(ERR_CANCELLED);
+        }
+        Ok(FONTS
+            .get_or_init(|| {
+                let mut db = fontdb::Database::new();
+                db.load_system_fonts();
+                Arc::new(configure(db))
+            })
+            .clone())
+    }
 }
 
 /// The family of a generic name: on Linux the one the system's configuration picks (fc-match monospace), as the page's
@@ -119,10 +144,6 @@ mod fontconfig {
             out
         }
     }
-}
-
-thread_local! {
-    static NESTED: Cell<u32> = const { Cell::new(0) };
 }
 
 ////////////////////////////////
@@ -469,13 +490,23 @@ fn raster_size(d: &[u8]) -> Option<(u64, u64)> {
     None
 }
 
-fn options(l: Limits, text: bool) -> Options<'static> {
+type FontSource<'a> = dyn Fn() -> Result<Arc<fontdb::Database>, i32> + Sync + 'a;
+type Cancellation<'a> = dyn Fn(bool) -> bool + Sync + 'a;
+
+fn options<'a>(
+    l: Limits,
+    fontdb: Arc<fontdb::Database>,
+    allow_nested: bool,
+    fonts: &'a FontSource<'a>,
+    cancelled: &'a Cancellation<'a>,
+    nested_cancelled: &'a AtomicBool,
+) -> Options<'a> {
     let mut o = Options::default();
     o.font_size = 16.0;   // CSS "medium"
-    o.fontdb = if text { system_fonts() } else { NO_FONTS.get_or_init(|| Arc::new(fontdb::Database::new())).clone() };
+    o.fontdb = fontdb;
     o.image_href_resolver = ImageHrefResolver {
         resolve_data: Box::new(move |mime: &str, data: Arc<Vec<u8>>, _opts: &Options| {
-            if l.svg_data_images == 0 {
+            if l.svg_data_images == 0 || nested_cancelled.load(Ordering::Relaxed) {
                 return None;
             }
             if let Some((w, h)) = raster_size(&data) {
@@ -488,13 +519,19 @@ fn options(l: Limits, text: bool) -> Options<'static> {
                 });
             }
             let is_svg = mime == "image/svg+xml" || data.iter().take(512).any(|&b| b == b'<');
-            if !is_svg || NESTED.with(|n| n.get()) > 0 {
+            if !is_svg || !allow_nested {
                 return None;   // one level of SVG in SVG, as an image of an image
             }
-            NESTED.with(|n| n.set(n.get() + 1));
-            let r = std::str::from_utf8(&data).ok().and_then(|t| build(t, &l).ok()).map(|(t, _)| ImageKind::SVG(t));
-            NESTED.with(|n| n.set(n.get() - 1));
-            r
+            let text = std::str::from_utf8(&data).ok()?;
+            match build(text, &l, false, fonts, cancelled) {
+                Ok((tree, _)) => Some(ImageKind::SVG(tree)),
+                // usvg can omit an invalid image, but cancellation invalidates the whole parse.
+                Err(ERR_CANCELLED) => {
+                    nested_cancelled.store(true, Ordering::Relaxed);
+                    None
+                }
+                Err(_) => None,
+            }
         }),
         // anything that is not a data: URL is an external resource: never loaded in an image
         resolve_string: Box::new(|_, _| None),
@@ -503,7 +540,13 @@ fn options(l: Limits, text: bool) -> Options<'static> {
 }
 
 /// Every check, then usvg's tree, and the root element (for the natural size).
-fn build(text: &str, l: &Limits) -> Result<(Tree, RootAttrs), i32> {
+fn build(
+    text: &str,
+    l: &Limits,
+    allow_nested: bool,
+    fonts: &FontSource<'_>,
+    cancelled: &Cancellation<'_>,
+) -> Result<(Tree, RootAttrs), i32> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     check_entities(text, l.svg_max_expansion)?;
     scan_depth(text, l.svg_max_depth)?;
@@ -525,8 +568,25 @@ fn build(text: &str, l: &Limits) -> Result<(Tree, RootAttrs), i32> {
         par: parse_par(root.attribute("preserveAspectRatio")),
     };
     let has_text = l.svg_text != 0 && doc.descendants().any(|n| n.is_element() && matches!(n.tag_name().name(), "text" | "textPath" | "tspan"));
-    let opt = options(*l, has_text);
-    let tree = Tree::from_xmltree(&doc, &opt).map_err(|e| match e {
+    let fontdb = if has_text {
+        let database = fonts()?;
+        // Discovery can finish for other requests after this request has been withdrawn.
+        if cancelled(false) {
+            return Err(ERR_CANCELLED);
+        }
+        database
+    } else {
+        NO_FONTS
+            .get_or_init(|| Arc::new(fontdb::Database::new()))
+            .clone()
+    };
+    let nested_cancelled = AtomicBool::new(false);
+    let opt = options(*l, fontdb, allow_nested, fonts, cancelled, &nested_cancelled);
+    let tree = Tree::from_xmltree(&doc, &opt);
+    if nested_cancelled.load(Ordering::Relaxed) {
+        return Err(ERR_CANCELLED);
+    }
+    let tree = tree.map_err(|e| match e {
         usvg::Error::ElementsLimitReached => ERR_TOO_COMPLEX,
         _ => ERR_CORRUPT,
     })?;
@@ -611,12 +671,20 @@ fn cost(tree: &Tree) -> (f64, u64) {
 
 ////////////////////////////////
 
-pub fn parse(bytes: &[u8], l: &Limits, info: &mut Info) -> Result<Doc, i32> {
+pub fn parse(
+    bytes: &[u8],
+    l: &Limits,
+    info: &mut Info,
+    cancelled: &Cancellation<'_>,
+) -> Result<Doc, i32> {
+    if cancelled(false) {
+        return Err(ERR_CANCELLED);
+    }
     if bytes.starts_with(&[0x1f, 0x8b]) {
         return Err(ERR_UNSUPPORTED);   // gzip without Content-Encoding: browsers refuse it too
     }
     let text = std::str::from_utf8(bytes).map_err(|_| ERR_CORRUPT)?;
-    let (tree, a) = build(text, l)?;
+    let (tree, a) = build(text, l, true, &|| system_fonts(cancelled), cancelled)?;
     let (c, nodes) = cost(&tree);
     if nodes > l.svg_max_nodes as u64 {
         return Err(ERR_TOO_COMPLEX);
@@ -651,6 +719,7 @@ pub fn parse(bytes: &[u8], l: &Limits, info: &mut Info) -> Result<Doc, i32> {
     };
     info.width = (w.ceil() as u32).max(1);
     info.height = (h.ceil() as u32).max(1);
+    // The caller can cache the validated document even if it skips rasterization.
     Ok(Doc { tree, view_box: a.view_box, par: a.par, size, cost: c })
 }
 
@@ -673,7 +742,7 @@ pub fn render(d: &Doc, l: &Limits, w: u32, h: u32, out: &mut [u8]) -> Result<(),
     Ok(())
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -685,15 +754,91 @@ mod tests {
         }
     }
 
+    // The outer document has no text, so only the embedded document asks for fonts.
+    // A one-pixel rectangle keeps the image non-empty even without fonts.
+    const EMBEDDED_SVG: &str = concat!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">"#,
+        r#"<image id="embedded" width="1" height="1" href="data:image/svg+xml,"#,
+        "%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='1'%20height='1'%3E",
+        "%3Crect%20width='1'%20height='1'/%3E",
+        "%3Ctext%20id='label'%20font-family='Roboto'%3Ea%3C/text%3E%3C/svg%3E",
+        r#""/></svg>"#,
+    );
+
+    #[test]
+    fn nested_svg_cancellation_reaches_the_outer_parse() {
+        let mut limits = limits();
+        limits.svg_data_images = 1;
+        let result = build(EMBEDDED_SVG, &limits, true, &|| Err(ERR_CANCELLED), &|_| false);
+        assert!(matches!(result, Err(ERR_CANCELLED)));
+    }
+
+    #[test]
+    fn withdrawn_svg_leaves_the_complete_font_database_for_the_next_request() {
+        let text_svg = concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">"#,
+            r#"<text id="label" font-family="Roboto">a</text></svg>"#,
+        );
+        let mut limits = limits();
+        limits.svg_data_images = 1;
+        for (svg, embedded) in [(text_svg, false), (EMBEDDED_SVG, true)] {
+            let cache = windows_fonts::FontCache::new();
+            let withdrawn = AtomicBool::new(false);
+            let cancelled = |collecting: bool| !collecting && withdrawn.load(Ordering::Relaxed);
+            let discover = || {
+                cache.get(&cancelled, || {
+                    let mut database = fontdb::Database::new();
+                    database.load_font_data(include_bytes!("../tests/fonts/roboto.ttf").to_vec());
+                    // Finish shared discovery even though this request no longer needs it.
+                    withdrawn.store(true, Ordering::Relaxed);
+                    assert!(!cancelled(true));
+                    Ok(database)
+                })
+            };
+            let result = build(svg, &limits, true, &discover, &cancelled);
+            assert!(matches!(result, Err(ERR_CANCELLED)), "embedded: {embedded}");
+            let reused = || cache.get(&|_| false, || panic!("reload after publication"));
+            let (tree, _) = build(svg, &limits, true, &reused, &|_| false).unwrap();
+            let text_tree = if embedded {
+                let Some(Node::Group(group)) = tree.node_by_id("embedded") else {
+                    panic!("missing embedded image group");
+                };
+                let [Node::Image(image)] = group.children() else {
+                    panic!("missing embedded image");
+                };
+                let ImageKind::SVG(nested_tree) = image.kind() else {
+                    panic!("embedded image is not SVG");
+                };
+                nested_tree
+            } else {
+                &tree
+            };
+            assert!(matches!(text_tree.node_by_id("label"), Some(Node::Text(_))));
+        }
+    }
+
+    #[test]
+    fn complete_svg_can_be_kept_when_the_request_is_withdrawn() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>"#;
+        let withdrawn = AtomicBool::new(false);
+        // Withdraw directly after admission. This document has no shared font acquisition.
+        let cancelled = |_| withdrawn.swap(true, Ordering::Relaxed);
+        let mut info = Info::default();
+        let document = parse(svg, &limits(), &mut info, &cancelled);
+        assert!(withdrawn.load(Ordering::Relaxed));
+        assert!(document.is_ok(), "keep the validated document for later requests");
+    }
+
     // A generic family is the one the system configures (fontconfig), not a Windows font that Linux does not have: text
     // in monospace, sans-serif or serif is drawn. (Diagrams that name Consolas, Menlo and then monospace had no text.)
     #[test]
+    #[cfg(target_os = "linux")]
     fn text_in_a_generic_family_is_drawn() {
         for family in ["monospace", "sans-serif", "serif", "Consolas, Menlo, monospace"] {
             let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40"><text x="4" y="30" font-size="24" font-family="{family}" fill="black">Wren 0:00</text></svg>"#);
             let l = limits();
             let mut info = Info::default();
-            let d = parse(svg.as_bytes(), &l, &mut info).expect("parses");
+            let d = parse(svg.as_bytes(), &l, &mut info, &|_| false).expect("parses");
             let mut px = vec![0u8; 200 * 40 * 4];
             render(&d, &l, 200, 40, &mut px).expect("renders");
             let inked = px.chunks(4).filter(|p| p[3] > 0).count();

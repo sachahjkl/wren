@@ -337,6 +337,11 @@ ask for less of it while you work, which tools tell you where the time goes, and
 <div class="code"><pre><code>odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/trame/src -keep-executable -out:build/test_all.exe -- -Quick</code></pre></div>
 <p>After that <code>build\test_all.exe</code> (<code>build/test_all</code> on Linux) is the program: a compile less, and no second process waiting for it.</p>
 <h2 id="the-commands-of-a-working-day"><a class="anchor" href="#the-commands-of-a-working-day" aria-hidden="true">#</a>The commands of a working day</h2>
+<p>The manual Windows package workflow runs <code>wrentool svg-shutdown &lt;wren executable&gt;</code> on the same verified copy as
+the home capture. It opens <code>examples/site/zoom_article.html</code> in two fresh headless profiles. It requests the first
+quit after the first font file loads. The test fails if the worker finishes discovery instead of cancelling it.
+It requests the second quit after both diagram labels paint. Both processes must exit with code 0. The test saves only the first diagram as
+<code>build/svg-shutdown-proof/diagram.png</code>. On Linux, the command runs the painted case only.</p>
 <div class="table-box"><table>
 <thead><tr><th>What you want</th><th>Command</th></tr></thead>
 <tbody>

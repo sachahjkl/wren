@@ -4,6 +4,28 @@
 #import "wb:installedlaunch"
 
 @(test)
+darwin_installed_release_requires_the_public_channel_and_checkout :: proc(test: ^testing.T) {
+	// Keep the fixture independent of the current release and the length of Git's short hash.
+	VERSION :: "1.2.3"
+	REVISION :: "123abcd, 2026-01-01"
+	RELEASE :: "Wren 1.2.3 (123abcd, 2026-01-01)\nbuild: release\n"
+	testing.expect(test, installed_release_matches(RELEASE, VERSION, REVISION))
+
+	for rejected in ([]string {
+			"Wren 1.2.3 (123abcd, 2026-01-01)\nbuild: dev\n",
+			"Wren 1.2.3 (123abcd, 2026-01-01)\nbuild: dev debug\n",
+			"Wren 1.2.3-preview (123abcd, 2026-01-01)\nbuild: release\n",
+			"Wren 1.2.3 (123abcd+, 2026-01-01)\nbuild: release\n",
+			RELEASE + "build: dev\n",
+		}) {
+		testing.expect(test, !installed_release_matches(rejected, VERSION, REVISION))
+	}
+
+	testing.expect(test, !installed_release_matches(RELEASE, "1.2.4", REVISION))
+	testing.expect(test, !installed_release_matches(RELEASE, VERSION, "123abce, 2026-01-01"))
+}
+
+@(test)
 darwin_installed_launch_requires_one_startup_tab :: proc(test: ^testing.T) {
 	// Start with an independent report for one protected document in a fresh profile.
 	clean := installedlaunch.Report {

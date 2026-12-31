@@ -632,6 +632,10 @@ windows_table :: proc(cfg: ^Config) -> []Step {
 				actions = actions_join(tool_build_actions("src/tools/wrentool", exe("build/wrentool_step"), target_os = "windows"), slice_of(Command {argv = strs(exe("build/wrentool_step"), "bench", "cadence")})), marks = {.Ui_Only}, needs = COMMON_NEEDS + {.Browser}, inputs = .Tree})
 		if !cfg.no_asan { asan_steps(&t, cfg) }
 	}
+	if long_run {
+		nasm_path := fmt.to_string("PATH={};{}", here(NASM_DIR), os.get_env("PATH", context.allocator))
+		_ = collections.append(&t, native_svg_test_step(cfg, "build/native/target", {.Native}, strs(nasm_path)))
+	}
 	if !cfg.quick {
 		#if target.OS != .Darwin {
 			_ = collections.append(&t, Step {name = "network stress", actions = slice_of(Task {"fetch.exe against the server", task_net_stress, ""}), needs = {.Fetch, .Test_Server}, inputs = .Tree, packages = strs("src/tools/fetch")})
@@ -653,6 +657,21 @@ windows_table :: proc(cfg: ^Config) -> []Step {
 		_ = os.write_standard_output("perf: skipped, run with -Perf (test_all -Perf, or WREN_PERF=1): remote control, the browser closes within 8 s with every core busy\n")
 	}
 	return collections.to_slice(&t)
+}
+
+native_svg_test_step :: proc(cfg: ^Config, target_dir: string, needs: Products = {}, env: []string = nil) -> Step {
+	return Step {
+		name = "native SVG tests",
+		actions = slice_of(Command {
+				argv = strs("cargo", "test", "--profile", "quick", "--locked", "--manifest-path", "native/Cargo.toml",
+					"--target-dir", target_dir, "-p", "wren_media", "--lib", "svg::"),
+				.env,
+			}),
+		.needs,
+		inputs = .Tree,
+		limit  = build_limit(cfg),
+		group  = .Other,
+	}
 }
 
 // The fuzzer of the parsers (src/md/features/fuzzing.md): every target, a fixed count of inputs from seed 1, so that each run

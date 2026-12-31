@@ -104,6 +104,9 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 				env = strs("FORMULA_TEST_FILTER=windows_media_source_step_runs_once_with_the_web_leak_check")),
 		})
 	// (the native libraries are made by hand on Linux, as the header says: no step to wait for)
+	if cfg.ci || !cfg.quick {
+		_ = collections.append(&t, native_svg_test_step(cfg, "build/native-linux/target"))
+	}
 	fuzz_step(&t, cfg, {})
 	return collections.to_slice(&t)
 }

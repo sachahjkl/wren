@@ -169,6 +169,7 @@ PACKAGES :: []Package {
 			{"darwin_contract_", 3},
 			{"darwin_window_pixels_", 5},
 			{"darwin_installed_launch_requires_one_startup_tab", 1},
+			{"darwin_installed_release_", 1},
 		}},
 	{source = "src/tools/wrentool/deps", executable = "wrentool_deps", selections = {
 			{"darwin_cargo_uses_the_apple_silicon_target_directory", 1},

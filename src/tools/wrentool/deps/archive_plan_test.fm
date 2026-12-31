@@ -26,6 +26,10 @@ darwin_cargo_uses_the_apple_silicon_target_directory :: proc(test: ^testing.T) {
 	testing.expect_value(test, limit, DARWIN_NATIVE_CARGO_LIMIT)
 	testing.expect_value(test, archive, cache + "/aarch64-apple-darwin/quick/libwren_native.a")
 	testing.expect(test, native_stamp("quick", "text", {}, triple) != native_stamp("quick", "text", {}))
+	release, library, _, _ := native_cargo_plan("release", "text", "build/staged", cache, triple)
+	testing.expect(test, slice.contains(release, "release"))
+	testing.expect_value(test, library, cache + "/aarch64-apple-darwin/release/libwren_native.a")
+	testing.expect(test, native_stamp("release", "text", {}, triple) != native_stamp("quick", "text", {}, triple))
 }
 
 @(test)

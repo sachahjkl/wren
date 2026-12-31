@@ -25,7 +25,7 @@ jobs:
         run: build/wrentool.exe build release
       - name: Check the changelog and Vault pin and package the release
         run: build/wrentool.exe package
-      - name: Open the home page with the packaged executable
+      - name: Check home capture and SVG shutdown in the packaged executable
         id: capture
         env:
           WREN_NETWORK_LOOPBACK_ONLY: '1'
@@ -59,6 +59,10 @@ jobs:
             $failure = 'The packaged executable failed the home capture check.'
             build/wrentool.exe capture -Exe $captureExe -Url about:home -Out build/windows-home.png `
               -Stderr $stderrPath -RequireElement 'form.search[action=about\:home] input[name=q]' *> $null
+            if ($LASTEXITCODE -ne 0) { throw $failure }
+
+            $failure = 'The packaged executable failed the SVG shutdown check.'
+            build/wrentool.exe svg-shutdown $captureExe 2>$null
             if ($LASTEXITCODE -ne 0) { throw $failure }
           } catch {
             throw $failure
@@ -125,5 +129,11 @@ jobs:
         with:
           name: wren-windows-home
           path: build/windows-home.png
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wren-windows-svg-diagram
+          path: build/svg-shutdown-proof/diagram.png
           if-no-files-found: error
           retention-days: 7
