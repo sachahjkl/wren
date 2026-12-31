@@ -16,6 +16,7 @@ Semantic Versioning, since a patch version can add or remove features.
 - **Download Wren for Apple Silicon.** Both home pages link to the DMG and its SHA-256 checksum. Wren requires macOS 13 or later.
 
 ### Fixed
+- **Editing preferences.** Wren no longer stops when you change network, page, history, new tab art or frame settings in Settings or about:config.
 - **Close Wren during SVG font discovery.** On Windows, closing Wren stops the search for SVG fonts after the current font file.
 On all platforms, an SVG decode that sees cancellation before rasterization skips that work.
 
