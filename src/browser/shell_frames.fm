@@ -198,13 +198,14 @@ Shell_Frames :: struct {
 	actions:        collections.Array(Shell_Action),
 	pending_scroll: draw.Vec2, // scroll taken by chrome frames for the current tab's document (the wheel, the bar's thumb, the keys; device px)
 	pending_tab:    u64,
-	boxes:    collections.Array(Box_Scroll), // the containers of that tab's document chrome frames scrolled (the wheel, a bar's thumb: shell_shown.odin)
-	snaps:    collections.Array(Page_Snapshot),
-	frame_no: u64,
-	frames:   u64, // chrome frames made (statistics)
-	captured: u64, // pictures kept (statistics)
-	skipped:  u64, // preemptions that found the screen not ready for a frame
-	started:  bool, // shell_frames_init ran: preference changes update the preempt hooks
+	boxes:       collections.Array(Box_Scroll), // the containers of that tab's document chrome frames scrolled (the wheel, a bar's thumb: shell_shown.odin)
+	snaps:       collections.Array(Page_Snapshot),
+	frame_no:    u64,
+	entries:     u64, // The control API includes the frame whose poll is in progress.
+	submissions: u64, // A deferred draw can take several entries to submit once.
+	captured:    u64, // pictures kept (statistics)
+	skipped:     u64, // preemptions that found the screen not ready for a frame
+	started:     bool, // shell_frames_init ran: preference changes update the preempt hooks
 }
 
 shell_frames_init :: proc(app: ^App) {
@@ -443,6 +444,8 @@ shell_chrome_frame :: proc(app: ^App) {
 		if !render.wait_frame_slot(&app.r, wnd.win, 0) { app.chrome_frames.skipped += 1; return }
 		wnd.pacer.slot_held = true
 	}
+	// A native callback inside poll_events can inspect this entry and start another chrome frame.
+	app.chrome_frames.entries += 1
 	was_nested := app.chrome_frames.nested // (a modal loop of the system may have begun inside a chrome frame: window_frame)
 	app.chrome_frames.nested = true
 	defer app.chrome_frames.nested = was_nested
@@ -505,8 +508,8 @@ shell_chrome_frame :: proc(app: ^App) {
 	remote_capture_arm(app) // remote_shell.odin: a capture of this window
 	busy_input_arm(app)
 	if !picture_submit(&app.r, !pacer_at_once(app)) do return
-	wnd.chrome_pending        = false
-	app.chrome_frames.frames += 1
+	wnd.chrome_pending = false
+	app.chrome_frames.submissions += 1
 	frame_log_presented(app, pacer_at_once(app))
 	pacer_end_frame(app)
 	latency_probe_presented(app, 1)

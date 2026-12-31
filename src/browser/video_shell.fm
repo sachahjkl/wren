@@ -277,7 +277,7 @@ video_paint_subtitles :: proc(dc: ^draw.Context, app: ^App, p: ^page.Page, node:
 video_shell_report :: proc(sb: ^strings.Builder, freq: f64) {
 	#if !PROFILE { return }
 	#if PROFILE {
-		fmt.write(sb, "\n-- video: {} pictures converted, {} painted | chrome frames made under scripts {}, skipped {}\n", the_app.vshell.converted, the_app.vshell.painted, the_app.chrome_frames.frames, the_app.chrome_frames.skipped)
+		fmt.write(sb, "\n-- video: {} pictures converted, {} painted | chrome frames made under scripts {}, skipped {}\n", the_app.vshell.converted, the_app.vshell.painted, the_app.chrome_frames.submissions, the_app.chrome_frames.skipped)
 
 		for _me0 in the_app.vshell.targets.entries { if _me0.state != .Occupied do continue; key := _me0.key; t := _me0.value;
 			p        := page.page_by_id(key.page)

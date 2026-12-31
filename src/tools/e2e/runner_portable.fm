@@ -22,6 +22,7 @@ e2e_register_portable :: proc(out: ^collections.Array(E2e_Test)) {
 	_ = collections.append(out, E2e_Test {name = "the_caret_blinks_while_the_page_is_busy", run = the_caret_blinks_while_the_page_is_busy})
 	_ = collections.append(out, E2e_Test {name = "the_caret_blinks_while_a_native_keeps_the_thread", run = the_caret_blinks_while_a_native_keeps_the_thread})
 	_ = collections.append(out, E2e_Test {name = "chrome_address_bar_suggestions", run = chrome_address_bar_suggestions})
+	_ = collections.append(out, E2e_Test {name = "chrome_entry_precedes_submission", run = chrome_entry_precedes_submission})
 	_ = collections.append(out, E2e_Test {name = "input_held_for_a_tab_stays_off_the_next_one", run = input_held_for_a_tab_stays_off_the_next_one})
 	_ = collections.append(out, E2e_Test {name = "input_held_in_a_window_goes_to_its_page", run = input_held_in_a_window_goes_to_its_page})
 	_ = collections.append(out, E2e_Test {name = "the_picture_kept_has_the_hover", run = the_picture_kept_has_the_hover})

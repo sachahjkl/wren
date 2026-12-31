@@ -5,6 +5,15 @@ that scope after it returns. Keep event collection and layout feedback outside t
 pass adds instance and channel notices. A shell refresh or a test frame must not deliver them again.
 Detached windows build the current view tree with their own state and input.
 
+The control counters describe entry into a frame. A native poll can run a window callback before any
+pixels reach the renderer. That callback must already see the current chrome frame in `chromeFrames`,
+just as `fullFrames` includes the enclosing page phase. Count entry after gate admission and the pacing
+slot check, before polling. A refused slot does not start a chrome frame.
+
+Diagnostics and video statistics count successful chrome submissions. A wait for a drawable can span
+several entries. Only the entry that submits the picture advances that count. Never undo an entry:
+a nested poll can already have observed it.
+
 Prepare the Windows title icon before either chrome build. Browser windows share the renderer's
 textures, with one icon per pixel size. A new graphics device keeps the handles but loses the
 pixels, so upload them again before the build can use them. The build only reads the prepared icon.

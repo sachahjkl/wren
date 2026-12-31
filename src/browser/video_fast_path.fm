@@ -132,8 +132,9 @@ video_fast_path_overlay :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: dra
 // overlaid region — left as a hook the lead can extend once the feature is validated.
 @(private = "file")
 video_fast_verify :: proc(app: ^App, r: ^Video_Fast_Record, dst: draw.Rect) {
-	// one line per recomposition, rate-limited to the start of a freeze so the console is not flooded
-	if app.chrome_frames.frames % 60 != 0 do return
+	// Target one line per second at 60 fps. The interval follows submissions, not elapsed time.
+	LOG_PERIOD_SUBMISSIONS :: 60
+	if app.chrome_frames.submissions % LOG_PERIOD_SUBMISSIONS != 0 do return
 	_ = os.write_standard_output(fmt.temp("[video.fast_path verify] recomposed video node {} over the page's last frame at {:.0f},{:.0f} {:.0f}x{:.0f} (fast path active; compare with browser.video.fast_path=off)\n", u64(r.node), dst.min.x, dst.min.y, dst.max.x - dst.min.x, dst.max.y - dst.min.y))
 }
 

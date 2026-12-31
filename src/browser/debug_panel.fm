@@ -127,7 +127,7 @@ debug_state :: proc(app: ^App) -> (st: Debug_State) {
 	st.frames = {
 		measured = app.phase_clock.on, fps = n.fps, cpu_ms = n.cpu_mean, cpu_p95_ms = n.cpu_p95, gpu_ms = n.gpu_mean,
 		over_budget = n.over, budget_ms = n.budget, hz = w.pacer.hz, live_hz = w.pacer.live_hz,
-		chrome_frames = app.chrome_frames.frames, chrome_skipped = app.chrome_frames.skipped,
+		chrome_frames = app.chrome_frames.submissions, chrome_skipped = app.chrome_frames.skipped,
 	}
 	st.memory = {working_set = n.working_set, private_bytes = n.private_bytes, trims = memory_trim_count(app)}
 	return

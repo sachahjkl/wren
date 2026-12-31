@@ -80,12 +80,13 @@ In_The_Poll :: struct {
 }
 
 @(private = "file")
-Gate_Numbers :: struct { begun, nested, deferred, paints, chrome_frames, full_frames: int }
+Gate_Numbers :: struct { begun, nested, deferred, paints, chrome_frames, full_frames, submissions, depth: int }
 
 @(private = "file")
 numbers :: proc(s: ^e2e.Session) -> Gate_Numbers {
 	st := e2e.stats(s)
-	return {st.frame_gate.begun, st.frame_gate.nested, st.frame_gate.deferred, st.paint_frames, st.chrome_frames, st.full_frames}
+	return {st.frame_gate.begun, st.frame_gate.nested, st.frame_gate.deferred, st.paint_frames, st.chrome_frames, st.full_frames,
+		int(s.app.chrome_frames.submissions), platform.frame_gate().depth}
 }
 
 @(private = "file") in_poll: In_The_Poll
@@ -157,12 +158,23 @@ window.hold = () => setTimeout(() => {{
 
 	testing.expect_value(t, e2e.eval(s, "String(window.released)"), "true") // the script was held until the window had its new size
 	testing.expect(t, in_poll.reached, "a chrome frame polled under the script")
-	testing.expectf(t, in_poll.at_poll.nested > before.nested && in_poll.at_poll.chrome_frames > before.chrome_frames, "the chrome frame is inside the full frame: {}, then {}", "<Gate_Numbers>", "<Gate_Numbers>")
 	a, b, n, c := in_poll.at_poll, in_poll.after_loop, in_poll.after_next, in_poll.after_deferred
-	testing.expectf(t, b.paints == a.paints + 1 && b.chrome_frames == a.chrome_frames + 1 && b.nested == a.nested + 1, "the paint of the loop is a chrome frame: {}, then {}", "<Gate_Numbers>", "<Gate_Numbers>")
-	testing.expectf(t, n.paints == b.paints + 1 && n.chrome_frames == b.chrome_frames + 1 && n.nested == b.nested + 1, "the paint of its next step is one too: {}, then {}", "<Gate_Numbers>", "<Gate_Numbers>")
+	testing.expectf(t, a.nested > before.nested && a.chrome_frames > before.chrome_frames,
+		"At the chrome poll: nested {} -> {}, chrome entries {} -> {}", before.nested, a.nested, before.chrome_frames, a.chrome_frames)
+	// Each earlier preemption has already submitted. Only the current poll has an entry without a submission.
+	testing.expectf(t, a.depth > 1 && a.chrome_frames == a.submissions + 1,
+		"Expected one open chrome frame inside the full frame: depth {}, entries {}, submissions {}", a.depth, a.chrome_frames, a.submissions)
+	testing.expectf(t, b.paints == a.paints + 1 && b.chrome_frames == a.chrome_frames + 1 && b.nested == a.nested + 1,
+		"First paint: paints {} -> {}, chrome entries {} -> {}, nested {} -> {}", a.paints, b.paints, a.chrome_frames, b.chrome_frames, a.nested, b.nested)
+	testing.expect_value(t, b.submissions, a.submissions + 1)
+	testing.expectf(t, n.paints == b.paints + 1 && n.chrome_frames == b.chrome_frames + 1 && n.nested == b.nested + 1,
+		"Next paint: paints {} -> {}, chrome entries {} -> {}, nested {} -> {}", b.paints, n.paints, b.chrome_frames, n.chrome_frames, b.nested, n.nested)
+	testing.expect_value(t, n.submissions, b.submissions + 1)
 	testing.expect_value(t, n.full_frames, a.full_frames) // never a full frame under the script
-	testing.expectf(t, c.deferred == n.deferred + 1 && c.begun == n.begun && c.paints == n.paints, "where no frame may begin it is deferred, not nested: {}, then {}", "<Gate_Numbers>", "<Gate_Numbers>")
+	testing.expectf(t, c.deferred == n.deferred + 1 && c.begun == n.begun && c.paints == n.paints,
+		"Deferred paint: deferred {} -> {}, begun {} -> {}, paints {} -> {}", n.deferred, c.deferred, n.begun, c.begun, n.paints, c.paints)
+	testing.expect_value(t, c.chrome_frames, n.chrome_frames)
+	testing.expect_value(t, c.submissions, n.submissions)
 	testing.expect_value(t, c.full_frames, a.full_frames)
 	st := e2e.stats(s)
 	testing.expectf(t, st.frame_gate.violations == 0, "no violation of the gate: {}", st.frame_gate.last_violation)
