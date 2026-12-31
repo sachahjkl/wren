@@ -119,7 +119,7 @@ home_logo_centre :: proc(picture: cdp.Picture, scale, button_y: int) -> (int, bo
 }
 
 @(private = "file")
-home_pixels :: proc(picture: cdp.Picture, scale: int) -> bool {
+home_pixels :: proc(picture: cdp.Picture, scale: int) -> (page_seen, wrong_wordmark: bool) {
 	FIELD_HALF_WIDTH :: 340 // The form is up to 680 CSS pixels wide.
 	BODY_PADDING :: 20 // The body keeps this gutter even when the form narrows.
 	BUTTON_CENTRE_INSET :: 25 // The 6px right inset plus half the 38px button.
@@ -137,9 +137,13 @@ home_pixels :: proc(picture: cdp.Picture, scale: int) -> bool {
 	WORDMARK_MIN_RISE :: 50
 	WORDMARK_MAX_RISE :: 112
 	WORDMARK_HALF_SPAN :: 35 // The W is near the viewport centre, to the right of the separate logo image.
-	centre := picture.width / 2
-	right  := centre + min(FIELD_HALF_WIDTH * scale, centre - BODY_PADDING * scale)
-	button := right - BUTTON_CENTRE_INSET * scale
+	LOGO_CLEARANCE :: 6 // Use half the CSS flex gap to clear the tile when its probe is off centre.
+	WORDMARK_STROKES :: 4 // A horizontal cut through the W crosses four strokes.
+	MIN_STROKE_WIDTH :: 3 // Use the original solid-colour probe's width at 1x, in logical pixels.
+	centre        := picture.width / 2
+	right         := centre + min(FIELD_HALF_WIDTH * scale, centre - BODY_PADDING * scale)
+	button        := right - BUTTON_CENTRE_INSET * scale
+	wordmark_seen := false
 
 	for palette in HOME_PALETTES {
 		for y := picture.height * SEARCH_START / SEARCH_DENOMINATOR; y < picture.height * SEARCH_END / SEARCH_DENOMINATOR; y += scale {
@@ -151,18 +155,34 @@ home_pixels :: proc(picture: cdp.Picture, scale: int) -> bool {
 
 			logo_x := home_logo_centre(picture, scale, y) or_continue
 			// The logo's amber edge can match the light wordmark accent.
-			wordmark_left  := max(centre - WORDMARK_HALF_SPAN * scale, logo_x + HOME_LOGO_HALF_WIDTH * scale)
+			wordmark_left  := max(centre - WORDMARK_HALF_SPAN * scale, logo_x + (HOME_LOGO_HALF_WIDTH + LOGO_CLEARANCE) * scale)
 			wordmark_right := centre + WORDMARK_HALF_SPAN * scale
+			solid_wordmark := false
+			four_strokes   := false
 
-			for wordmark_y := max(0, y - WORDMARK_MAX_RISE * scale); wordmark_y < y - WORDMARK_MIN_RISE * scale; wordmark_y += scale {
-				for x := wordmark_left; x < wordmark_right; x += scale {
-					if solid_colour(picture, x, wordmark_y, scale, palette.accent, ACCENT_TOLERANCE) do return true
+			for wordmark_y := max(0, y - WORDMARK_MAX_RISE * scale); wordmark_y < y - WORDMARK_MIN_RISE * scale; wordmark_y += 1 {
+				stroke_width, strokes := 0, 0
+
+				for x := wordmark_left; x < wordmark_right; x += 1 {
+					if !near_colour(pixel_at(picture, x, wordmark_y), palette.accent, ACCENT_TOLERANCE) {
+						stroke_width = 0
+						continue
+					}
+
+					stroke_width += 1
+					if stroke_width == MIN_STROKE_WIDTH * scale do strokes += 1
+					if !solid_wordmark do solid_wordmark = solid_colour(picture, x, wordmark_y, scale, palette.accent, ACCENT_TOLERANCE)
 				}
+
+				four_strokes = four_strokes || strokes == WORDMARK_STROKES
+				if four_strokes && solid_wordmark do return true, false
 			}
+
+			wordmark_seen = wordmark_seen || solid_wordmark
 		}
 	}
 
-	return false
+	return false, wordmark_seen
 }
 
 @(private = "file") Caption_Colours :: [3]Pixel
@@ -232,6 +252,7 @@ address_text_bands :: proc(picture: cdp.Picture, scale: int) -> int {
 @(private = "file")
 Scale_Check :: struct {
 	page_seen:       bool,
+	wrong_wordmark:  bool,
 	caption_matches: int,
 	address_bands:   int,
 }
@@ -253,7 +274,11 @@ window_pixel_error :: proc(picture: cdp.Picture, page: Window_Page) -> string {
 
 	for scale, index in CAPTURE_SCALES {
 		check := &checks[index]
-		check.page_seen = home_pixels(picture, scale) if page == .Home else document_seen
+		if page == .Home {
+			check.page_seen, check.wrong_wordmark = home_pixels(picture, scale)
+		} else {
+			check.page_seen = document_seen
+		}
 
 		for colours in CAPTION_PALETTES {
 			check.caption_matches = max(check.caption_matches, caption_buttons(picture, scale, colours))
@@ -268,6 +293,7 @@ window_pixel_error :: proc(picture: cdp.Picture, page: Window_Page) -> string {
 	one, two := checks[0], checks[1]
 	if !one.page_seen && !two.page_seen {
 		reason = "about:home search, wordmark or logo is missing" if page == .Home else "scripted page colours are missing"
+		if one.wrong_wordmark || two.wrong_wordmark do reason = "about:home wordmark font or weight is incorrect"
 	}
 	return fmt.temp("{} in the WindowServer capture ({}x{} pixels; " +
 		"1x: page={}, ordered caption buttons={}/{}, address text bands={}; " +

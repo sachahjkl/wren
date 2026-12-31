@@ -78,11 +78,15 @@ paint_logo :: proc(picture, logo: cdp.Picture, rectangle: Fixture_Rect, scale: i
 
 @(test)
 darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing.T) {
-	// Match the form and the 78px hero in the reference viewport. The wordmark
-	// uses a single coloured stroke so the test needs no system font.
+	// Match the form and the 78px hero in the reference viewport.
 	INPUT :: Fixture_Rect {160, 283, 840, 333}
 	BUTTON :: Fixture_Rect {796, 289, 834, 327}
-	WORDMARK_STROKE :: Fixture_Rect {488, 198, 493, 233}
+	WORDMARK :: Fixture_Rect {487, 198, 533, 233}
+	// Keep the four stroke interiors independent of system fonts.
+	STROKES :: [4]Fixture_Rect {{487, 198, 495, 233}, {499, 198, 502, 233}, {511, 198, 518, 233}, {525, 198, 532, 233}}
+	// The serif fallback has four strokes, but two are thin.
+	THIN_EDGES :: [2]Fixture_Rect {{500, 198, 502, 233}, {527, 198, 532, 233}}
+	WORDMARK_ERROR :: "about:home wordmark font or weight is incorrect"
 	// Put the logo near the wordmark search band, as with a narrow font.
 	LOGO :: Fixture_Rect {400, 173, 478, 251}
 	// Cover the bird above the perch. Keep the amber at its sides and the white perch visible.
@@ -111,7 +115,9 @@ darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing
 			paint_rectangle(picture, {0, FIXTURE_PAGE_TOP, FIXTURE_WIDTH, FIXTURE_HEIGHT}, theme.page, scale)
 			paint_rectangle(picture, INPUT, theme.field, scale)
 			paint_rectangle(picture, BUTTON, theme.accent, scale)
-			paint_rectangle(picture, WORDMARK_STROKE, theme.accent, scale)
+
+			for stroke in STROKES do paint_rectangle(picture, stroke, theme.accent, scale)
+
 			paint_rectangle(picture, LOGO, LOADING, scale)
 			missing := window_pixel_error(picture, .Home)
 			testing.expect(test, strings.contains(missing, "about:home search, wordmark or logo is missing"))
@@ -121,20 +127,37 @@ darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing
 			paint_logo(picture, dev_logo, LOGO, scale)
 			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject the development logo with release accents")
 			paint_rectangle(picture, BUTTON, theme.dev_accent, scale)
-			paint_rectangle(picture, WORDMARK_STROKE, theme.dev_accent, scale)
+
+			for stroke in STROKES do paint_rectangle(picture, stroke, theme.dev_accent, scale)
+
 			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject the development home page")
 
 			paint_logo(picture, release_logo, LOGO, scale)
 			paint_rectangle(picture, BUTTON, theme.accent, scale)
 			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject the development wordmark accent")
-			paint_rectangle(picture, WORDMARK_STROKE, theme.accent, scale)
+
+			for stroke in STROKES do paint_rectangle(picture, stroke, theme.accent, scale)
+
 			testing.expect_value(test, window_pixel_error(picture, .Home), "")
+
+			for edge in THIN_EDGES do paint_rectangle(picture, edge, theme.page, scale)
+
+			testing.expect(test, strings.contains(window_pixel_error(picture, .Home), WORDMARK_ERROR), "reject a W with thin strokes")
+
+			for index in 1..<len(STROKES) do paint_rectangle(picture, STROKES[index], theme.page, scale)
+
+			testing.expect(test, strings.contains(window_pixel_error(picture, .Home), WORDMARK_ERROR), "reject a single stroke")
+
+			for stroke in STROKES do paint_rectangle(picture, stroke, theme.accent, scale)
+
 			paint_rectangle(picture, BIRD, AMBER, scale)
 			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject the logo without its bird")
 			paint_logo(picture, release_logo, LOGO, scale)
-			paint_rectangle(picture, WORDMARK_STROKE, theme.page, scale)
+			paint_rectangle(picture, WORDMARK, theme.page, scale)
 			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject a missing wordmark")
-			paint_rectangle(picture, WORDMARK_STROKE, theme.accent, scale)
+
+			for stroke in STROKES do paint_rectangle(picture, stroke, theme.accent, scale)
+
 			paint_rectangle(picture, BUTTON, theme.dev_accent, scale)
 			testing.expect(test, window_pixel_error(picture, .Home) != "", "reject the development button accent")
 			paint_rectangle(picture, BUTTON, theme.field, scale)

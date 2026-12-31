@@ -72,3 +72,12 @@ run after the browser and its resources build, even if a test fails. Never ignor
 Require the same bundle, Finder, installed window, pixel and exit checks for every image.
 Only a successful suite can publish `wren-darwin-arm64`. Keep an image from a failed suite under a distinct name
 for one day. A cancellation or a failed installation leaves no downloadable image.
+
+## Check the installed home wordmark
+
+Use the search row and the logo to locate the accent-coloured W. Read a band clear of the separate logo image.
+Require four distinct accent runs on one row, each at least three logical pixels wide. This is the width of
+the original solid-colour probe at 1x. Count full-resolution runs with the existing colour tolerance so
+the scan allows edge antialiasing and does not depend on the logical-pixel grid.
+One row is sufficient: the fallback's thin strokes do not meet the width threshold on any row.
+The installed capture checks the shape and weight. The native font test checks the face.
