@@ -330,6 +330,10 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   A new design goes in this folder.
 - **Keep Trame imports independent of the checkout path.** Formula resolves `trame:` and `vendor:` through
   their collections. Wren's own packages use the `wb:` collection.
+- **Publish both platforms together.** The Windows updater follows GitHub's latest release. Keep the previous release
+  current until both packages pass their checks. Linux archive names omit build labels, so check the extracted
+  browser's version and build type. Verify the archive again after transfer and publish all six files together.
+  The manual Windows check uses the release name. A preview label skips the changelog and Vault pin checks.
 
 ## File Index
 

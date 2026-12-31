@@ -11,8 +11,6 @@ jobs:
     if: github.ref == 'refs/heads/master'
     runs-on: windows-2025
     timeout-minutes: 90
-    env:
-      WREN_VERSION_LABEL: preview-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,8 +23,8 @@ jobs:
           need-testserver: 'false'
       - name: Build the release executable
         run: build/wrentool.exe build release
-      - name: Package the current revision
-        run: build/wrentool.exe package -AllowUnreleased
+      - name: Check the changelog and Vault pin and package the release
+        run: build/wrentool.exe package
       - name: Open the home page with the packaged executable
         id: capture
         env:
@@ -41,8 +39,8 @@ jobs:
             if ($packages.Count -ne 1) { throw $failure }
             $package = $packages[0]
             $checksumPattern = '^[0-9a-f]{64}  ' + [regex]::Escape($package.Name) + '$'
-            $checksums = @(Get-Content -LiteralPath 'build/dist/SHA256SUMS.txt' | Where-Object { $_ -match $checksumPattern })
-            if ($checksums.Count -ne 1) { throw $failure }
+            $checksums = @(Get-Content -LiteralPath 'build/dist/SHA256SUMS.txt')
+            if ($checksums.Count -ne 1 -or $checksums[0] -cnotmatch $checksumPattern) { throw $failure }
 
             $failure = 'The Direct3D test runtime from setup does not match the Trame pins.'
             build/trame.exe fetch_d3d12 -dest:build -check *> $null

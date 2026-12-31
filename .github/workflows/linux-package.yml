@@ -5,10 +5,6 @@ name: Linux package
 on:
   workflow_dispatch:
   workflow_call:
-    inputs:
-      version:
-        type: string
-        required: false
 
 permissions:
   contents: read
@@ -25,6 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          persist-credentials: false
       - uses: ./.github/actions/setup-linux
 
       - name: Install Ubuntu build and smoke dependencies
@@ -45,16 +42,10 @@ jobs:
 
       # (it puts the pinned wren-vault beside wren, fetched from its release and checked against vault.version: src/md/features/vault-helper-delivery.md)
       - name: Package
-        env:
-          PACKAGE_VERSION: ${{ inputs.version }}
         run: |
           export PATH=/usr/bin:/bin
           unset LD_LIBRARY_PATH LIBRARY_PATH
-          args=()
-          if [[ -n "$PACKAGE_VERSION" ]]; then
-            args=(-Version "$PACKAGE_VERSION")
-          fi
-          ./build/wrentool package "${args[@]}"
+          ./build/wrentool package
 
       - name: The packaged executable end to end (wrentool smoke)
         env:
@@ -69,10 +60,16 @@ jobs:
           export HOME="$work/home" XDG_RUNTIME_DIR="$work/runtime"
           install -d -m 700 "$HOME" "$XDG_RUNTIME_DIR"
           mkdir "$work/unpacked"
-          tar -xzf build/dist/wren-*-linux-x64.tar.gz -C "$work/unpacked"
+          archives=(build/dist/wren-*-linux-x64.tar.gz)
+          test "${#archives[@]}" -eq 1
+          archive=${archives[0]}
+          [[ $archive =~ ^build/dist/wren-([0-9]+\.[0-9]+\.[0-9]+)-linux-x64\.tar\.gz$ ]]
+          version=${BASH_REMATCH[1]}
+          tar -xzf "$archive" -C "$work/unpacked"
           packages=("$work"/unpacked/wren-*-linux-x64)
           test "${#packages[@]}" -eq 1
-          package="${packages[0]}"
+          package=${packages[0]}
+          test "$package" = "$work/unpacked/wren-$version-linux-x64"
           for executable in "$package/wren" "$package/wren-vault"; do
             readelf --program-headers --wide "$executable" \
               | grep -F '[Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]'
@@ -86,8 +83,15 @@ jobs:
             if grep -E 'not found|/nix/store/' <<< "$dependencies"; then
               exit 1
             fi
-            "$executable" --version
           done
+          "$package/wren-vault" --version
+          # The Linux packager omits labels from the archive name.
+          identity=$("$package/wren" --version)
+          printf '%s\n' "$identity"
+          if [[ $identity != "Wren $version ("*")"$'\nbuild: release' ]]; then
+            echo "Expected an unlabelled release build of Wren $version" >&2
+            exit 1
+          fi
           test -s "$package/wren-vault-LICENSE.txt"
           test -s "$package/wren-vault-SOURCE.txt"
           drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
