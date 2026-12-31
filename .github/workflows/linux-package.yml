@@ -118,6 +118,17 @@ jobs:
           test -f "${drivers[0]}"
           export VK_DRIVER_FILES="${drivers[0]}"
           xvfb-run -a ./build/wrentool smoke "$package/wren"
+          xvfb-run -a ./build/wrentool capture -Exe "$package/wren" -Url about:home \
+            -Out build/linux-home.png -RequireReleaseHome \
+            -RequireElement 'form.search[action=about\:home] input[name=q]'
+
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('build/linux-home.png') != ''
+        with:
+          name: wren-linux-home
+          path: build/linux-home.png
+          if-no-files-found: error
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         with:

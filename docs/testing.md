@@ -311,6 +311,12 @@ build\wrentool shots -Site http://wren.localhost/site/ -Only css-grid
 
 `-Site` makes the `site:` pages of `wrentool shots` and `wrentool capture` come from that address, so the address bar of a screenshot says `wren.localhost/site/grid.html` and not the path of a checkout. The names of `.localhost` only reach this computer. The default stays the files of `examples\site`.
 
+Use `wrentool capture -Url about:home -Out home.png -RequireReleaseHome` to check a full-window capture of
+the release home. This checks the search form, orange bird icon and four bold strokes of the W.
+Linux and Windows package checks use this option. The installed macOS check uses the same home page probe
+and also requires the address text and active AppKit buttons at the same scale.
+If the pixel check fails, the command keeps the PNG and exits with an error.
+
 ## Freed memory made loud
 
 A read of freed memory is silent on Windows: the heap and the arenas hand the same addresses out again, the bytes stay readable. `-define:WREN_POISON_MEMORY=true` makes it loud (`src/base/poison.odin`). `build.bat check` (`build\wren_check.exe`), `./build.sh wren-check` and `build\e2e_test.exe` have it; a normal build has nothing of it: `base.Arena` and its calls are then `core:mem/virtual`'s own names.

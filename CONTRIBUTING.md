@@ -2,7 +2,7 @@
 
 ## Build on Apple Silicon
 
-The development build targets macOS 13 or later. The [Apple Silicon workflow](.github/workflows/darwin.yml) uses macOS 26.
+Wren targets macOS 13 or later. The [Apple Silicon workflow](.github/workflows/darwin.yml) uses macOS 26.
 The public disk image uses the release channel. It does not include OpenH264.
 Wren [downloads OpenH264 from Cisco](docs/portability.md#h264-playback) only on request.
 Use Xcode and the Formula compiler from the pinned Trame revision. Initialise the Git submodules.
@@ -168,6 +168,7 @@ and the reference tests of the folders that have them, counted apart ([docs/conf
    The highlights precede the changelog section and the first-parent history since the previous version tag.
 5. Push the commit to `master`. Wait for [CI](.github/workflows/ci.yml) to pass on that commit.
    Verify the packages with the [Windows](.github/workflows/windows-package.yml) and [Linux](.github/workflows/linux-package.yml) workflows.
+   Compare both home page captures. Check the bold Wren title and the regular text in the search field and shortcuts.
    On Windows, check both SVG shutdown results and the diagram in the package artifacts.
 6. Wait for the latest [Apple Silicon workflow](.github/workflows/darwin.yml) master push run for that commit to succeed.
    Review `finder.png`, `window.png` and `document.png` in its `wren-window` artifact. Check font rendering in the installed windows.

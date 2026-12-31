@@ -512,10 +512,13 @@ replace one. Known limits:
 
 ## Releases
 
-After both packages pass their checks, the [release workflow](.github/workflows/release.yml) publishes the Windows executable
-and Linux archive in one [release](https://github.com/sachahjkl/wren/releases).
-Use `SHA256SUMS.txt` for Windows and `SHA256SUMS-linux.txt` for Linux.
-The same release provides the Apple Silicon DMG and its separate `.dmg.sha256` file.
+After all three packages pass their checks, the [release workflow](.github/workflows/release.yml) publishes them in one [release](https://github.com/sachahjkl/wren/releases).
+Use the checksum file for your download:
+
+- Apple Silicon DMG: `wren-<version>-macos-arm64.dmg.sha256`
+- Linux x64 archive: `SHA256SUMS-linux.txt`
+- Windows x64 executable: `SHA256SUMS.txt`
+
 Wren verifies the signature of the [Windows update manifest](docs/updates.md) before it installs an update.
 See the [changelog](CHANGELOG.md) and [release instructions](CONTRIBUTING.md#making-a-release).
 

@@ -143,7 +143,8 @@ initializes its suffix table and pulls Lexbor into the tool that must build it.
 The page changes its title in JavaScript. Check the centre pixel independently on each page through Metal readback.
 This tests document delivery, navigation, script execution and painting without writing a browser association.
 Keep the second page capture as `finder.png`. It records the content of the private debugging window.
-Trame replaces the private executable with an optimised development build before it creates the disk image.
+Trame replaces the private executable with the release build before it creates the disk image.
+Both builds use the same native archive and JavaScript image. Only the private build accepts the debugging connection.
 Only the installed copy supplies the WindowServer capture `window.png` and the final exit status.
 
 ## Open a scripted page in the installed copy

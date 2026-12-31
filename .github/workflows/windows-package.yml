@@ -58,7 +58,7 @@ jobs:
 
             $failure = 'The packaged executable failed the home capture check.'
             build/wrentool.exe capture -Exe $captureExe -Url about:home -Out build/windows-home.png `
-              -Stderr $stderrPath -RequireElement 'form.search[action=about\:home] input[name=q]' *> $null
+              -Stderr $stderrPath -RequireReleaseHome -RequireElement 'form.search[action=about\:home] input[name=q]' *> $null
             if ($LASTEXITCODE -ne 0) { throw $failure }
 
             $failure = 'The packaged executable failed the SVG shutdown check.'

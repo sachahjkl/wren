@@ -2,15 +2,13 @@
 
 cdp :: #import "trame:cdp"
 fmt :: #import "std:format"
+#import "wb:tools/wrentool/homecheck"
 
 Window_Page :: enum { Home, Document }
 
-@(private = "file") Pixel :: [4]u8
-@(private = "file") PIXEL_BYTES :: size_of(Pixel)
-
 // The script paints four distinct sRGB colours over the neutral initial page.
 // Keep them in viewport order: top left, top right, bottom left, bottom right.
-@(private = "file") DOCUMENT_COLOURS :: [4]Pixel {
+@(private = "file") DOCUMENT_COLOURS :: [4]homecheck.Pixel {
 	{235, 27, 128, 255}, {12, 207, 165, 255}, {112, 46, 234, 255}, {238, 165, 22, 255},
 }
 
@@ -22,33 +20,6 @@ window_capture_error :: proc(path: string, page: Window_Page) -> string {
 	picture := cdp.png_read(path, context.allocator) or { return "cannot decode the WindowServer PNG" }
 	defer cdp.picture_destroy(&picture)
 	return window_pixel_error(picture, page)
-}
-
-@(private = "file")
-pixel_at :: proc(picture: cdp.Picture, x, y: int) -> Pixel {
-	offset := (y * picture.width + x) * PIXEL_BYTES
-	return {picture.pixels[offset], picture.pixels[offset + 1], picture.pixels[offset + 2], picture.pixels[offset + 3]}
-}
-
-@(private = "file")
-near_colour :: proc(actual, expected: Pixel, tolerance: int) -> bool {
-	for channel in 0..<len(actual) {
-		if abs(int(actual[channel]) - int(expected[channel])) > tolerance do return false
-	}
-
-	return true
-}
-
-// Five solid samples in a cross reject isolated matching pixels and tolerate colour conversion.
-@(private = "file")
-solid_colour :: proc(picture: cdp.Picture, x, y, radius: int, expected: Pixel, tolerance: int) -> bool {
-	if x < radius || y < radius || x + radius >= picture.width || y + radius >= picture.height do return false
-
-	for offset in ([5][2]int { { 0, 0 }, { -radius, 0 }, { radius, 0 }, { 0, -radius }, { 0, radius } }) {
-		if !near_colour(pixel_at(picture, x + offset.x, y + offset.y), expected, tolerance) do return false
-	}
-
-	return true
 }
 
 @(private = "file")
@@ -68,124 +39,14 @@ document_pixels :: proc(picture: cdp.Picture) -> bool {
 	for colour, index in DOCUMENT_COLOURS {
 		column := FIRST_COLUMN if index % TILES_PER_ROW == 0 else SECOND_COLUMN
 		row    := UPPER_ROW if index < TILES_PER_ROW else LOWER_ROW
-		if !solid_colour(picture, picture.width * column / COLUMN_DENOMINATOR, picture.height * row / ROW_DENOMINATOR,
+		if !homecheck.solid_colour(picture, picture.width * column / COLUMN_DENOMINATOR, picture.height * row / ROW_DENOMINATOR,
 			picture.width / PROBE_WIDTH_DIVISOR, colour, COLOUR_TOLERANCE) do return false
 	}
 
 	return true
 }
 
-@(private = "file")
-Home_Palette :: struct { page, field, accent: Pixel }
-
-// In HOME_TEMPLATE these are the HTML background, the input background and the
-// release accent shared by the W and the button. Order: dark, then light.
-@(private = "file") HOME_PALETTES :: [2]Home_Palette {
-	{{13, 16, 23, 255}, {19, 24, 36, 255}, {255, 184, 77, 255}},
-	{{245, 246, 250, 255}, {255, 255, 255, 255}, {148, 75, 0, 255}},
-}
-
-@(private = "file") HOME_LOGO_HALF_WIDTH :: 39 // Half the 78px mark in HOME_TEMPLATE.
-
-// The release icon has a white bird and perch on an amber tile in both themes.
-// Return the horizontal probe position to keep the wordmark search clear of the tile.
-@(private = "file")
-home_logo_centre :: proc(picture: cdp.Picture, scale, button_y: int) -> (int, bool) {
-	AMBER :: Pixel {219, 123, 29, 255} // Sample at the height of the bird's body in the release PNG.
-	WHITE :: Pixel {255, 255, 255, 255}
-	AMBER\ _TOLERANCE :: 36 // Allow the tile's gradient and capture conversion.
-	WHITE\ _TOLERANCE :: 8 // Keep the white interior distinct from the light page background.
-	// Half the wordmark width and half the flex gap separate the icon and window centres.
-	MIN_LEFT :: 60
-	MAX_LEFT :: 88
-	FORM_GAP :: 32 // HOME_TEMPLATE separates the wordmark and the form by 32 CSS pixels.
-	FIELD_HALF_HEIGHT :: 25 // The centre of the 50px input aligns with the button.
-	RISE :: HOME_LOGO_HALF_WIDTH + FORM_GAP + FIELD_HALF_HEIGHT
-	ROW_SLACK :: 12 // The button probe can match above or below the centre.
-	SIDE :: 22 // Inside the amber tile on both sides of the bird.
-	PERCH :: 22 // The white baseline is near row 200 of the 256px asset.
-	centre_y := button_y - RISE * scale
-
-	for y := centre_y - ROW_SLACK * scale; y <= centre_y + ROW_SLACK * scale; y += scale {
-		for x := picture.width / 2 - MAX_LEFT * scale; x <= picture.width / 2 - MIN_LEFT * scale; x += scale {
-			if solid_colour(picture, x - SIDE * scale, y, scale, AMBER, AMBER_TOLERANCE) &&
-			solid_colour(picture, x + SIDE * scale, y, scale, AMBER, AMBER_TOLERANCE) &&
-			solid_colour(picture, x, y, scale, WHITE, WHITE_TOLERANCE) &&
-			solid_colour(picture, x, y + PERCH * scale, scale, WHITE, WHITE_TOLERANCE) do return x, true
-		}
-	}
-
-	return 0, false
-}
-
-@(private = "file")
-home_pixels :: proc(picture: cdp.Picture, scale: int) -> (page_seen, wrong_wordmark: bool) {
-	FIELD_HALF_WIDTH :: 340 // The form is up to 680 CSS pixels wide.
-	BODY_PADDING :: 20 // The body keeps this gutter even when the form narrows.
-	BUTTON_CENTRE_INSET :: 25 // The 6px right inset plus half the 38px button.
-	FIELD_SAMPLE_GAP :: 44 // Sample the input to the left of the search button and right of the placeholder.
-	BUTTON_ARROW_CLEARANCE :: 9 // Shift left of the centred arrow.
-	BUTTON_PROBE_RADIUS :: 7 // Check a solid patch without reaching the rounded left corners.
-	NEUTRAL\ _TOLERANCE :: 9 // Allow capture conversion but keep the dark input distinct from the page.
-	ACCENT\  _TOLERANCE :: 22 // Allow conversion and antialiasing while keeping the accent distinct from the neutrals.
-	// The search row follows the 14vh top padding, the 78px hero and its 32px gap.
-	// Search the middle band of the window, clear of the browser chrome and lower page links.
-	SEARCH_START :: 1
-	SEARCH_END :: 3
-	SEARCH_DENOMINATOR :: 5
-	// The 32px gap and the button centre below it put the W about 50–112px above the sample.
-	WORDMARK_MIN_RISE :: 50
-	WORDMARK_MAX_RISE :: 112
-	WORDMARK_HALF_SPAN :: 35 // The W is near the viewport centre, to the right of the separate logo image.
-	LOGO_CLEARANCE :: 6 // Use half the CSS flex gap to clear the tile when its probe is off centre.
-	WORDMARK_STROKES :: 4 // A horizontal cut through the W crosses four strokes.
-	MIN_STROKE_WIDTH :: 3 // Use the original solid-colour probe's width at 1x, in logical pixels.
-	centre        := picture.width / 2
-	right         := centre + min(FIELD_HALF_WIDTH * scale, centre - BODY_PADDING * scale)
-	button        := right - BUTTON_CENTRE_INSET * scale
-	wordmark_seen := false
-
-	for palette in HOME_PALETTES {
-		for y := picture.height * SEARCH_START / SEARCH_DENOMINATOR; y < picture.height * SEARCH_END / SEARCH_DENOMINATOR; y += scale {
-			// The arrow occupies the centre. Probe the solid left section of the rounded button.
-			if !solid_colour(picture, button - BUTTON_ARROW_CLEARANCE * scale, y, BUTTON_PROBE_RADIUS * scale, palette.accent, ACCENT_TOLERANCE) do continue
-			if !solid_colour(picture, button - FIELD_SAMPLE_GAP * scale, y, scale, palette.field, NEUTRAL_TOLERANCE) do continue
-			// The middle of the body gutter stays outside the input and the rounded window edge.
-			if !solid_colour(picture, BODY_PADDING * scale / 2, y, scale, palette.page, NEUTRAL_TOLERANCE) do continue
-
-			logo_x := home_logo_centre(picture, scale, y) or_continue
-			// The logo's amber edge can match the light wordmark accent.
-			wordmark_left  := max(centre - WORDMARK_HALF_SPAN * scale, logo_x + (HOME_LOGO_HALF_WIDTH + LOGO_CLEARANCE) * scale)
-			wordmark_right := centre + WORDMARK_HALF_SPAN * scale
-			solid_wordmark := false
-			four_strokes   := false
-
-			for wordmark_y := max(0, y - WORDMARK_MAX_RISE * scale); wordmark_y < y - WORDMARK_MIN_RISE * scale; wordmark_y += 1 {
-				stroke_width, strokes := 0, 0
-
-				for x := wordmark_left; x < wordmark_right; x += 1 {
-					if !near_colour(pixel_at(picture, x, wordmark_y), palette.accent, ACCENT_TOLERANCE) {
-						stroke_width = 0
-						continue
-					}
-
-					stroke_width += 1
-					if stroke_width == MIN_STROKE_WIDTH * scale do strokes += 1
-					if !solid_wordmark do solid_wordmark = solid_colour(picture, x, wordmark_y, scale, palette.accent, ACCENT_TOLERANCE)
-				}
-
-				four_strokes = four_strokes || strokes == WORDMARK_STROKES
-				if four_strokes && solid_wordmark do return true, false
-			}
-
-			wordmark_seen = wordmark_seen || solid_wordmark
-		}
-	}
-
-	return false, wordmark_seen
-}
-
-@(private = "file") Caption_Colours :: [3]Pixel
+@(private = "file") Caption_Colours :: [3]homecheck.Pixel
 
 // Keep separate palettes because macOS 26 renders the minimise interior with no blue.
 @(private = "file") CAPTION_PALETTES :: [2]Caption_Colours {
@@ -216,7 +77,7 @@ caption_buttons :: proc(picture: cdp.Picture, scale: int, colours: Caption_Colou
 			found := false
 
 			for x := first; x <= last; x += scale {
-				if !solid_colour(picture, x, y, BUTTON_INTERIOR_RADIUS * scale, colour, COLOUR_TOLERANCE) do continue
+				if !homecheck.solid_colour(picture, x, y, BUTTON_INTERIOR_RADIUS * scale, colour, COLOUR_TOLERANCE) do continue
 				previous, found = x, true
 				break
 			}
@@ -252,30 +113,26 @@ address_text_bands :: proc(picture: cdp.Picture, scale: int) -> int {
 @(private = "file")
 Scale_Check :: struct {
 	page_seen:       bool,
-	wrong_wordmark:  bool,
 	caption_matches: int,
 	address_bands:   int,
 }
 
 @(private)
 window_pixel_error :: proc(picture: cdp.Picture, page: Window_Page) -> string {
-	MIN_WIDTH :: 360 // Leave a band between the leading and trailing toolbar controls.
-	MIN_HEIGHT :: 320 // Leave page space below the toolbar for both document probes.
-	if picture.width < MIN_WIDTH || picture.height < MIN_HEIGHT ||
-	len(picture.pixels) % PIXEL_BYTES != 0 || len(picture.pixels) / PIXEL_BYTES % picture.width != 0 ||
-	len(picture.pixels) / PIXEL_BYTES / picture.width != picture.height {
+	if !homecheck.valid_picture(picture) {
 		return fmt.temp("invalid WindowServer capture dimensions: {}x{} pixels", picture.width, picture.height)
 	}
 
-	CAPTURE_SCALES :: [1, 2] // WindowServer can return one or two pixels per logical point.
 	CAPTION_BUTTON_COUNT :: len(Caption_Colours)
 	document_seen := page == .Document && document_pixels(picture)
-	checks: [len(CAPTURE_SCALES)]Scale_Check
+	checks: [len(homecheck.CAPTURE_SCALES)]Scale_Check
+	home: homecheck.Page_Checks
+	if page == .Home do home, _ = homecheck.check_picture(picture)
 
-	for scale, index in CAPTURE_SCALES {
+	for scale, index in homecheck.CAPTURE_SCALES {
 		check := &checks[index]
 		if page == .Home {
-			check.page_seen, check.wrong_wordmark = home_pixels(picture, scale)
+			check.page_seen = home[index] == .Seen
 		} else {
 			check.page_seen = document_seen
 		}
@@ -292,8 +149,7 @@ window_pixel_error :: proc(picture: cdp.Picture, page: Window_Page) -> string {
 	reason   := "no candidate scale shows the page, all active caption buttons and address text together"
 	one, two := checks[0], checks[1]
 	if !one.page_seen && !two.page_seen {
-		reason = "about:home search, wordmark or logo is missing" if page == .Home else "scripted page colours are missing"
-		if one.wrong_wordmark || two.wrong_wordmark do reason = "about:home wordmark font or weight is incorrect"
+		reason = homecheck.page_error(home) if page == .Home else "scripted page colours are missing"
 	}
 	return fmt.temp("{} in the WindowServer capture ({}x{} pixels; " +
 		"1x: page={}, ordered caption buttons={}/{}, address text bands={}; " +

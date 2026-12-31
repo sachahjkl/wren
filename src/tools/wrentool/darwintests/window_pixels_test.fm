@@ -6,6 +6,7 @@
 fmt :: #import "std:format"
 cdp :: #import "trame:cdp"
 #import "wb:base"
+#import "wb:tools/wrentool/homecheck"
 
 // The logical size of the reference offscreen capture; Retina doubles both axes.
 @(private = "file") FIXTURE_WIDTH :: 1000
@@ -83,9 +84,11 @@ darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing
 	BUTTON :: Fixture_Rect {796, 289, 834, 327}
 	WORDMARK :: Fixture_Rect {487, 198, 533, 233}
 	// Keep the four stroke interiors independent of system fonts.
-	STROKES :: [4]Fixture_Rect {{487, 198, 495, 233}, {499, 198, 502, 233}, {511, 198, 518, 233}, {525, 198, 532, 233}}
+	STROKES :: [4]Fixture_Rect {{487, 198, 495, 233}, {499, 198, 505, 233}, {511, 198, 518, 233}, {525, 198, 532, 233}}
 	// The serif fallback has four strokes, but two are thin.
-	THIN_EDGES :: [2]Fixture_Rect {{500, 198, 502, 233}, {527, 198, 532, 233}}
+	THIN_EDGES :: [2]Fixture_Rect {{500, 198, 505, 233}, {527, 198, 532, 233}}
+	// Only the first stroke keeps the width of the bold face.
+	MIXED_WEIGHT_EDGES :: [3]Fixture_Rect {{502, 198, 505, 233}, {514, 198, 518, 233}, {528, 198, 532, 233}}
 	WORDMARK_ERROR :: "about:home wordmark font or weight is incorrect"
 	// Put the logo near the wordmark search band, as with a narrow font.
 	LOGO :: Fixture_Rect {400, 173, 478, 251}
@@ -140,6 +143,12 @@ darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing
 
 			testing.expect_value(test, window_pixel_error(picture, .Home), "")
 
+			for edge in MIXED_WEIGHT_EDGES do paint_rectangle(picture, edge, theme.page, scale)
+
+			testing.expect(test, strings.contains(window_pixel_error(picture, .Home), WORDMARK_ERROR), "reject one bold stroke and three thin strokes")
+
+			for stroke in STROKES do paint_rectangle(picture, stroke, theme.accent, scale)
+
 			for edge in THIN_EDGES do paint_rectangle(picture, edge, theme.page, scale)
 
 			testing.expect(test, strings.contains(window_pixel_error(picture, .Home), WORDMARK_ERROR), "reject a W with thin strokes")
@@ -173,6 +182,10 @@ darwin_window_pixels_home_requires_both_page_and_controls :: proc(test: ^testing
 		paint_rectangle(picture, FIXTURE_ZOOM, FIXTURE_CHROME, scale)
 		why = window_pixel_error(picture, .Home)
 		testing.expect(test, strings.contains(why, fmt.temp("{}x: page=true, ordered caption buttons=2/3, address text bands=1", scale)))
+		paint_rectangle(picture, {0, 0, FIXTURE_WIDTH, FIXTURE_PAGE_TOP}, FIXTURE_CHROME, scale)
+		home, valid := homecheck.check_picture(picture)
+		testing.expect(test, valid)
+		testing.expect_value(test, homecheck.page_error(home), "")
 	}
 }
 
@@ -293,7 +306,8 @@ darwin_window_pixels_rejects_impossible_dimensions :: proc(test: ^testing.T) {
 	OVERFLOWING_DIMENSION :: 1 << 32 // Two such dimensions overflow a 64-bit pixel count.
 	picture := synthetic_window(1)
 
-	for invalid in ([6]cdp.Picture {
+	for invalid in ([7]cdp.Picture {
+			{1, 1, picture.pixels[:size_of(Fixture_Colour)]},
 			{0, picture.height, picture.pixels},
 			{picture.width, -1, picture.pixels},
 			{OVERFLOWING_DIMENSION, OVERFLOWING_DIMENSION, picture.pixels},
@@ -303,5 +317,7 @@ darwin_window_pixels_rejects_impossible_dimensions :: proc(test: ^testing.T) {
 		}) {
 		testing.expect_value(test, window_pixel_error(invalid, .Document),
 			fmt.temp("{}: {}x{} pixels", INVALID_DIMENSIONS, invalid.width, invalid.height))
+		_, valid := homecheck.check_picture(invalid)
+		testing.expect(test, !valid)
 	}
 }

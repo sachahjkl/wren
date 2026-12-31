@@ -1,5 +1,5 @@
 // Package capture: pictures of Wren, each the browser's real render read from its frame, in a headless Wren: no window of the system, nothing to cover it, nothing of the machine's taken.
-//   wrentool capture -Url u -Out shot.png [-Width n] [-Height n] [-Actions "key:Ctrl+F; type:x; click:600,695"] [-Exe path] [-Pref a=b] [-Page] [-Site url] [-Stderr path] [-RequireElement selector]
+//   wrentool capture -Url u -Out shot.png [-Width n] [-Height n] [-Actions "key:Ctrl+F; type:x; click:600,695"] [-Exe path] [-Pref a=b] [-Page] [-Site url] [-Stderr path] [-RequireElement selector] [-RequireReleaseHome]
 //   wrentool shots [-Only home,css-grid] [-Width n] [-Height n] [-NoConvert] [-Exe path] [-Site url]     the README's (docs/screenshots) and the site's (site/img, through ImageMagick)
 //   wrentool compare ...                                                                     Wren against Edge (compare.odin)
 #module capture
@@ -14,6 +14,7 @@ cdp :: #import "trame:cdp"
 #import "wb:remote/api"
 #import "wb:tools/tooling"
 #import "wb:tools/wrentool/bench"
+#import "wb:tools/wrentool/homecheck"
 #import "std:collections"
 
 RAW_DIR :: "build/shots"
@@ -131,14 +132,21 @@ take :: proc(s: ^api.Session, path: string, o: api.Shot_Options = api.Shot_Optio
 }
 
 run_capture :: proc(args: []string) -> int {
-	f, ok    := tooling.parse_flags(args, "-Url= -Out= -Width= -Height= -Actions= -Exe= -Pref= -Page -Site= -Stderr= -RequireElement=")
+	f, ok    := tooling.parse_flags(args, "-Url= -Out= -Width= -Height= -Actions= -Exe= -Pref= -Page -Site= -Stderr= -RequireElement= -RequireReleaseHome")
 	site_base = tooling.flag(f, "-Site")
-	if !ok || !tooling.flag_has(f, "-Url") || !tooling.flag_has(f, "-Out") { _ = os.write_standard_error("wrentool capture -Url u -Out shot.png [-Width n] [-Height n] [-Actions a] [-Exe path] [-Pref a=b] [-Page] [-Site url] [-Stderr path] [-RequireElement selector]\n"); return EXIT_USAGE }
+	if !ok || !tooling.flag_has(f, "-Url") || !tooling.flag_has(f, "-Out") { _ = os.write_standard_error("wrentool capture -Url u -Out shot.png [-Width n] [-Height n] [-Actions a] [-Exe path] [-Pref a=b] [-Page] [-Site url] [-Stderr path] [-RequireElement selector] [-RequireReleaseHome]\n"); return EXIT_USAGE }
 	selector := tooling.flag(f, "-RequireElement")
 	if tooling.flag_has(f, "-RequireElement") && selector == "" {
 		_ = os.write_standard_error("-RequireElement needs a CSS selector\n")
 		return EXIT_USAGE
 	}
+	require_home := tooling.flag_has(f, "-RequireReleaseHome")
+	page_only    := tooling.flag_has(f, "-Page")
+	if require_home && page_only {
+		_ = os.write_standard_error("-RequireReleaseHome needs a full window capture\n")
+		return EXIT_USAGE
+	}
+	output := tooling.flag(f, "-Out")
 	w: bench.Wren
 	if !bench.start(&w, {
 			exe    = tooling.flag(f, "-Exe", bench.WREN_EXE),
@@ -150,7 +158,7 @@ run_capture :: proc(args: []string) -> int {
 	defer bench.stop(&w)
 	_ = at_rest(&w.session)
 	if !run_actions(&w.session, tooling.flag(f, "-Actions")) do return 1
-	if !take(&w.session, tooling.flag(f, "-Out"), { target = tooling.flag_has(f, "-Page") ? .Page: .Window }) { return 1 }
+	if !take(&w.session, output, { target = page_only ? .Page: .Window }) { return 1 }
 	if selector != "" {
 		element, failure := api.box_model(&w.session, selector)
 		if failure != .None {
@@ -162,7 +170,13 @@ run_capture :: proc(args: []string) -> int {
 			return 1
 		}
 	}
-	_ = os.write_standard_output(fmt.to_string("{}\n", tooling.flag(f, "-Out")))
+	if require_home {
+		if reason := homecheck.capture_error(output); reason != "" {
+			_ = os.write_standard_error(fmt.temp("capture home check: {}\n", reason))
+			return 1
+		}
+	}
+	_ = os.write_standard_output(fmt.to_string("{}\n", output))
 	return 0
 }
 
