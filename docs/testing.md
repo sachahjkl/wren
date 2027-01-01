@@ -119,6 +119,34 @@ What a cache cannot see: a test that passes one time in two has passed. That is 
 - **the CI never takes a result on master** (a pull request does: `.github/workflows/ci.yml`, by that pull request's earlier runs);
 - a full run, `-Perf` and `-NoCache` take none; `WREN_TEST_CACHE=0` is `-NoCache` for a whole session.
 
+## Check a Trame candidate
+
+Trame detects `tools/trame_check/main.fm` and runs the adapter from an isolated Wren checkout.
+Trame prepares `ext/lexbor` and `ext/trame` before the check. The adapter leaves both pins unchanged.
+It takes a mode and the absolute path to the candidate Trame checkout.
+
+| Mode | Wren command | Run `test_all -Quick -NoCache` |
+| --- | --- | --- |
+| `views` | `wrentool build deps` | Yes |
+| `coordinate` | `wrentool build` | Yes |
+| `test` | `wrentool build` | Yes |
+| `build-only` | `wrentool build` | No |
+
+Every mode requires a nonempty `build/js/wren_js.wasm` and builds `test_all`.
+The adapter disables UI, performance and fuzz tests. On failure it reads and prints only the last 2 KiB of each `build/logs/deps_*.log`.
+This keeps the final diagnostics in the report without loading large logs into memory.
+In `coordinate` mode, Trame supplies an absolute `FORMULA_BIN` inside the locked development shell.
+Other modes use `formula` from `PATH`.
+
+To check the command plans on Linux, enter `nix develop`. Set `kit` to the absolute Trame path.
+
+```sh
+mkdir -p build
+formula build --test --emit obj --collection trame="$kit/src" --collection vendor="$kit/vendor" tools/trame_check -o build/check_tests.o
+cc -no-pie build/check_tests.o -lm -ldl -lpthread -o build/check_tests
+./build/check_tests
+```
+
 ## The shared code of test processes
 
 The JavaScript engine's image compiles in 5 s of CPU, once in each process, and a run starts hundreds of them, each

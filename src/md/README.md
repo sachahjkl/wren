@@ -366,6 +366,11 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   A new design goes in this folder.
 - **Keep Trame imports independent of the checkout path.** Formula resolves `trame:` and `vendor:` through
   their collections. Wren's own packages use the `wb:` collection.
+- **Validate Trame candidates in an isolated checkout.** Trame prepares the checkout and selects the compiler.
+  Wren owns the build and test commands because they depend on its collections and JavaScript image.
+  Require a nonempty image even for a build check. Without it, the Linux runner silently skips engine suites.
+  The checkout disappears after a failure. Read only the last 2 KiB of each dependency log before cleanup.
+  This keeps the final diagnostics in the shared report and bounds memory and I/O even for large compiler logs.
 - **Publish all three platforms together.** Windows and Apple Silicon follow GitHub's latest release. Keep the previous
   release current until all ten assets are ready. See [release publication](infrastructure/release-publication.md).
 - **Keep all three downloads available.** Both home pages use the same release for the DMG, its checksum and the other downloads.

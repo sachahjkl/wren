@@ -1,0 +1,68 @@
+#module trame_check
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:slice"
+#import "std:strings"
+#import "std:testing"
+toolbox :: #import "trame:toolbox"
+
+@(test)
+consumer_modes :: proc(t: ^testing.T) {
+	root, _   := os.absolute_path(".", context.temp_allocator)
+	pinned, _ := os.absolute_path("bin/formula", context.temp_allocator)
+
+	for mode in ([]string { "views", "coordinate", "test", "build-only" }) {
+		plan, ok := check_plan(mode, root, pinned)
+		testing.expect(t, ok)
+		testing.expect(t, plan.compiler == (mode == "coordinate" ?pinned: "formula"))
+		testing.expect(t, plan.build_only == (mode == "build-only"))
+		expected := []string {"build/wrentool" + toolbox.EXE_SUFFIX, "build", "deps"}
+		if mode != "views" do expected = expected[:2]
+		testing.expect(t, slice.equal(plan.build, expected))
+		testing.expect(t, slice.equal(plan.tests, []string {"build/test_all" + toolbox.EXE_SUFFIX, "-Quick", "-NoCache"}))
+	}
+
+	_, relative := check_plan("test", "ext/trame", pinned)
+	_, unpinned := check_plan("coordinate", root, "formula")
+	_, unknown  := check_plan("quick", root, pinned)
+	testing.expect(t, !relative && !unpinned && !unknown)
+}
+
+@(test)
+log_tail_boundaries :: proc(t: ^testing.T) {
+	dir, err := os.make_directory_temp("", "wren-trame-check-", context.temp_allocator)
+	testing.expect(t, err == .None)
+	if err != .None do return
+	defer _ = os.remove_all(dir)
+	name := fmt.temp("{}/deps_test.log", dir)
+	testing.expect(t, LOG_TAIL_BYTES == 2048)
+	buffer: [LOG_TAIL_BYTES]u8
+	_, found := log_tail(name, buffer)
+	testing.expect(t, !found)
+	data: [LOG_TAIL_BYTES + 1]u8
+	data[0] = 'a'
+	data[1] = 'b'
+	data[LOG_TAIL_BYTES] = 'z'
+
+	for size in ([]int { 0, 1, LOG_TAIL_BYTES - 1, LOG_TAIL_BYTES, LOG_TAIL_BYTES + 1 }) {
+		testing.expect(t, os.write_entire_file(name, data[:size]) == .None)
+		text, ok := log_tail(name, buffer)
+		testing.expect(t, ok && text == string(data[max(0, size - LOG_TAIL_BYTES):size]))
+	}
+}
+
+@(test)
+consumer_environment :: proc(t: ^testing.T) {
+	env := check_environment("/candidate", "/pinned")
+
+	for value in ([]string { "TRAME=/candidate", "WREN_TOOLKIT=/candidate", "FORMULA_BIN=/pinned", "WREN_FORMULA=/pinned" }) {
+		testing.expect(t, slice.contains(env, value))
+	}
+
+	for entry in env {
+		for prefix in ([]string { "WREN_REPO=", "WREN_UI_TESTS=", "WREN_PERF=", "WREN_FUZZ=", "WREN_FORMULA_EXTRA=" }) {
+			testing.expect(t, !strings.has_prefix(entry, prefix))
+		}
+	}
+}

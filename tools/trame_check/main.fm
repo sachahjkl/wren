@@ -1,0 +1,109 @@
+#module trame_check
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:path"
+#import "std:slice"
+#import "std:strings"
+toolbox :: #import "trame:toolbox"
+tooling :: #import "../../src/tools/tooling"
+
+Check :: struct {
+	compiler:   string,
+	build:      []string,
+	tests:      []string,
+	build_only: bool,
+}
+
+check_plan :: proc(mode, root, pinned: string) -> (Check, bool) {
+	if !path.is_absolute(root) do return {}, false
+	plan := Check {
+		compiler = "formula",
+		build    = slice.clone([]string {"build/wrentool" + toolbox.EXE_SUFFIX, "build", "deps"}, context.temp_allocator) or_else nil,
+		tests    = slice.clone([]string {"build/test_all" + toolbox.EXE_SUFFIX, "-Quick", "-NoCache"}, context.temp_allocator) or_else nil,
+	}
+	if len(plan.build) == 0 || len(plan.tests) == 0 do return {}, false
+	switch mode {
+	case "views": return plan, true
+	case "coordinate":
+		if !path.is_absolute(pinned) do return {}, false
+		plan.compiler = pinned
+	case "build-only": plan.build_only = true
+	case "test":
+	case: return {}, false
+	}
+	plan.build = plan.build[:2]
+	return plan, true
+}
+
+check_environment :: proc(root, compiler: string) -> []string {
+	lvp    := os.get_env("TRAME_TEST_LAVAPIPE", context.temp_allocator)
+	driver := lvp == "" ?"": fmt.temp("VK_DRIVER_FILES={}", lvp)
+	return toolbox.env_with({"DISPLAY", "WAYLAND_DISPLAY", "VK_ICD_FILENAMES", "FORMULA_TEST_FILTER", "TRAME_TEST_NAMES",
+			"WREN_REPO", "WREN_UI_TESTS", "WREN_PERF", "WREN_FUZZ", "WREN_FORMULA_EXTRA"},
+		fmt.temp("TRAME={}", root), fmt.temp("WREN_TOOLKIT={}", root), driver,
+		fmt.temp("FORMULA_BIN={}", compiler), fmt.temp("WREN_FORMULA={}", compiler))
+}
+
+// Two KiB keeps the last few compiler diagnostics without flooding the shared report for each dependency.
+LOG_TAIL_BYTES :: 2 * 1024
+
+log_tail :: proc(name: string, buffer: []u8) -> (string, bool) {
+	file := os.open(name) or { return "", false }
+	defer _ = os.close(file)
+	size  := os.file_size(file) or { return "", false }
+	count := int(min(size, i64(len(buffer))))
+	start := size - i64(count)
+	done  := 0
+
+	for done < count {
+		n := os.read_at(file, buffer[done:count], start + i64(done)) or { return "", false }
+		if n == 0 do return "", false
+		done += n
+	}
+
+	return string(buffer[:count]), true
+}
+
+report_logs :: proc() {
+	entries, _ := os.read_directory("build/logs", context.temp_allocator)
+	buffer: [LOG_TAIL_BYTES]u8
+
+	for entry in entries {
+		if !strings.has_prefix(entry.name, "deps_") || !strings.has_suffix(entry.name, ".log") { continue }
+		text := log_tail(entry.fullpath, buffer) or_continue
+		_     = os.write_standard_error(fmt.temp("{}:\n{}\n", entry.name, text))
+	}
+}
+
+validate :: proc(plan: Check, root: string) -> string {
+	if os.make_directory_all("build") != .None { return "cannot create build directory" }
+	env := check_environment(root, plan.compiler)
+	if len(env) == 0 do return "cannot prepare Wren environment"
+	run := toolbox.Run_Options {echo = true, .env}
+	// Toolbox selects the compiler in this process before it starts a child.
+	if os.set_env("FORMULA_BIN", plan.compiler) != .None { return "cannot select Formula compiler" }
+	cols := tooling.wren_collections(root)
+	if !toolbox.formula_build_exe({ pkg = "src/tools/wrentool", out = plan.build[0], .root, collections = cols }, run) { return "cannot build wrentool" }
+	if !toolbox.run(plan.build, run) do return "wrentool build failed"
+	image, err := os.stat("build/js/wren_js.wasm", context.temp_allocator)
+	if err != .None || image.size == 0 { return "missing or empty build/js/wren_js.wasm" }
+	if !toolbox.formula_build_exe({ pkg = "src/tools/test_all", out = plan.tests[0], .root, collections = cols }, run) { return "cannot build test_all" }
+	if !plan.build_only && !toolbox.run(plan.tests, run) { return "Wren tests failed" }
+	return ""
+}
+
+main :: proc() {
+	if len(os.args) == 3 {
+		plan, ok := check_plan(os.args[1], os.args[2], os.get_env("FORMULA_BIN", context.temp_allocator))
+		if ok {
+			why := validate(plan, os.args[2])
+			if why == "" do return
+			report_logs()
+			_ = os.write_standard_error(fmt.temp("trame_check: {}\n", why))
+			os.exit(1)
+		}
+	}
+	_ = os.write_standard_error("usage: trame_check <views|coordinate|test|build-only> <absolute Trame root> (coordinate requires absolute FORMULA_BIN)\n")
+	os.exit(2)
+}
