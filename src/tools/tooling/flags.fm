@@ -6,6 +6,9 @@ fmt :: #import "std:format"
 #import "std:collections"
 #import "std:os"
 
+// Private argument from trame_check to its uncached test_all child.
+TRAME_CANDIDATE_FLAG :: "-trame-candidate"
+
 // A command's flags, as test_all reads its own: `-Name` or `-Name value`, the case does not matter; what does not begin with a dash is a positional argument.
 Flags :: struct {
 	values: collections.Map(string, string), // by lower-case name, with its dash; a switch has ""

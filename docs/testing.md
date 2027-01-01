@@ -122,8 +122,8 @@ What a cache cannot see: a test that passes one time in two has passed. That is 
 ## Check a Trame candidate
 
 Trame detects `tools/trame_check/main.fm` and runs the adapter from an isolated Wren checkout.
-Trame prepares `ext/lexbor` and `ext/trame` before the check. The adapter leaves both pins unchanged.
-It takes a mode and the absolute path to the candidate Trame checkout.
+Trame prepares `ext/lexbor` and `ext/trame` before the check. The adapter leaves the pins unchanged.
+It takes a mode and the absolute path to the Trame checkout to use for the build.
 
 | Mode | Wren command | Run `test_all -Quick -NoCache` |
 | --- | --- | --- |
@@ -137,6 +137,11 @@ The adapter disables UI, performance and fuzz tests. On failure it reads and pri
 This keeps the final diagnostics in the report without loading large logs into memory.
 In `coordinate` mode, Trame supplies an absolute `FORMULA_BIN` inside the locked development shell.
 Other modes use `formula` from `PATH`.
+
+In `test` mode, Trame replaces the `ext/trame` checkout and retains Wren's gitlink and `flake.lock`.
+The adapter records the candidate commit before building and passes it to `test_all`.
+The lint checks that `flake.lock` matches Wren's gitlink and that `ext/trame` matches the candidate commit.
+Ordinary, CI, `views` and `coordinate` runs compare `flake.lock` with the `ext/trame` checkout.
 
 To check the command plans on Linux, enter `nix develop`. Set `kit` to the absolute Trame path.
 

@@ -1,0 +1,40 @@
+#module test_all
+
+#import "std:testing"
+
+@(private = "file")
+RECORDED_COMMIT :: "0123456789abcdef0123456789abcdef01234567"
+@(private = "file")
+CANDIDATE_COMMIT :: "89abcdef0123456789abcdef0123456789abcdef"
+
+@(test)
+lint_flake_accepts_a_distinct_candidate :: proc(t: ^testing.T) {
+	entry :: "160000 " + RECORDED_COMMIT + "\n"
+	testing.expect_value(t, downstream_flake_toolkit_problem(
+			RECORDED_COMMIT, CANDIDATE_COMMIT, CANDIDATE_COMMIT, entry), "")
+}
+
+@(test)
+lint_flake_rejects_the_wrong_candidate :: proc(t: ^testing.T) {
+	entry :: "160000 " + RECORDED_COMMIT + "\n"
+	testing.expect_value(t, downstream_flake_toolkit_problem(
+			RECORDED_COMMIT, RECORDED_COMMIT, CANDIDATE_COMMIT, entry),
+		"ext/trame is at " + RECORDED_COMMIT + ", but the Trame candidate is " + CANDIDATE_COMMIT)
+}
+
+@(test)
+lint_flake_rejects_a_stale_lock_even_if_it_matches_the_candidate :: proc(t: ^testing.T) {
+	entry :: "160000 " + RECORDED_COMMIT + "\n"
+	testing.expect_value(t, downstream_flake_toolkit_problem(
+			CANDIDATE_COMMIT, CANDIDATE_COMMIT, CANDIDATE_COMMIT, entry),
+		"flake.lock pins Trame at " + CANDIDATE_COMMIT + ", but Wren's ext/trame gitlink is " + RECORDED_COMMIT)
+}
+
+@(test)
+lint_flake_rejects_invalid_gitlinks :: proc(t: ^testing.T) {
+	for entry in ([]string { "", "160000 invalid\n", "100644 " + RECORDED_COMMIT + "\n" }) {
+		testing.expect_value(t, downstream_flake_toolkit_problem(
+				RECORDED_COMMIT, CANDIDATE_COMMIT, CANDIDATE_COMMIT, entry),
+			"Wren HEAD has no valid ext/trame gitlink")
+	}
+}

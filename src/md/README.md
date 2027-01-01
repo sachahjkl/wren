@@ -368,6 +368,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   their collections. Wren's own packages use the `wb:` collection.
 - **Validate Trame candidates in an isolated checkout.** Trame prepares the checkout and selects the compiler.
   Wren owns the build and test commands because they depend on its collections and JavaScript image.
+  For downstream tests, the adapter captures the candidate commit before building and passes it only to `test_all`.
+  The lint compares the lock with Wren's recorded gitlink and checks the toolkit checkout against that candidate.
+  Ordinary, CI, views and coordinate runs compare the lock with the toolkit checkout.
   Require a nonempty image even for a build check. Without it, the Linux runner silently skips engine suites.
   The checkout disappears after a failure. Read only the last 2 KiB of each dependency log before cleanup.
   This keeps the final diagnostics in the shared report and bounds memory and I/O even for large compiler logs.

@@ -17,6 +17,7 @@ consumer_modes :: proc(t: ^testing.T) {
 		testing.expect(t, ok)
 		testing.expect(t, plan.compiler == (mode == "coordinate" ?pinned: "formula"))
 		testing.expect(t, plan.build_only == (mode == "build-only"))
+		testing.expect(t, plan.test_candidate == (mode == "test"))
 		expected := []string {"build/wrentool" + toolbox.EXE_SUFFIX, "build", "deps"}
 		if mode != "views" do expected = expected[:2]
 		testing.expect(t, slice.equal(plan.build, expected))
@@ -30,13 +31,40 @@ consumer_modes :: proc(t: ^testing.T) {
 }
 
 @(test)
+candidate_test_command :: proc(t: ^testing.T) {
+	dir, err := os.make_directory_temp("", "wren-trame-candidate-", context.temp_allocator)
+	testing.expect(t, err == .None)
+	if err != .None do return
+	defer _ = os.remove_all(dir)
+
+	pinned       := fmt.temp("{}/formula", dir)
+	test_plan, _ := check_plan("test", dir, pinned)
+	coordinate_plan, _ := check_plan("coordinate", dir, pinned)
+	_, missing         := test_command(test_plan, dir)
+	testing.expect(t, strings.has_prefix(missing, "cannot read the Trame candidate commit"))
+	strict, problem := test_command(coordinate_plan, dir)
+	testing.expect(t, problem == "" && slice.equal(strict, coordinate_plan.tests))
+
+	git_dir := fmt.temp("{}/.git", dir)
+	revision :: "0123456789abcdef0123456789abcdef01234567"
+	testing.expect(t, os.make_directory_all(git_dir) == .None)
+	testing.expect(t, os.write_entire_file(fmt.temp("{}/HEAD", git_dir), transmute([]u8) revision) == .None)
+	command, candidate_problem := test_command(test_plan, dir)
+	testing.expect(t, candidate_problem == "" && slice.equal(command, []string {
+				"build/test_all" + toolbox.EXE_SUFFIX, "-Quick", "-NoCache", "-trame-candidate", revision,
+			}))
+}
+
+@(test)
 log_tail_boundaries :: proc(t: ^testing.T) {
 	dir, err := os.make_directory_temp("", "wren-trame-check-", context.temp_allocator)
 	testing.expect(t, err == .None)
 	if err != .None do return
 	defer _ = os.remove_all(dir)
 	name := fmt.temp("{}/deps_test.log", dir)
-	testing.expect(t, LOG_TAIL_BYTES == 2048)
+	// Keep the documented 2 KiB log budget under test.
+	expected_tail_bytes :: 2 * 1024
+	testing.expect_value(t, LOG_TAIL_BYTES, expected_tail_bytes)
 	buffer: [LOG_TAIL_BYTES]u8
 	_, found := log_tail(name, buffer)
 	testing.expect(t, !found)

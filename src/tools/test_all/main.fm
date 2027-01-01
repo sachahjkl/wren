@@ -10,6 +10,7 @@
 
 fmt :: #import "std:format"
 #import "std:memory"
+#import "std:net/git"
 #import "std:os"
 #import "std:text/strconv"
 #import "std:strings"
@@ -43,6 +44,7 @@ Config :: struct {
 	group:       Group, // -Group: only the steps of this group (and what they need)
 	by_group:    bool,
 	only, except, base: string,
+	trame_candidate:    string,
 	slow:      int, // what the limits of what waits are multiplied by
 	use_cache: bool, // results are read and kept in this run
 	on_ci:     bool, // -CI, or the CI variable
@@ -133,6 +135,10 @@ main :: proc() {
 			case "-except": cfg.except = need(args, &i)
 			case "-base": cfg.base = need(args, &i)
 			case "-formula": formula_override = need(args, &i)
+			case tooling.TRAME_CANDIDATE_FLAG:
+				revision := need(args, &i)
+				if cfg.trame_candidate != "" || !git.object_id_valid(revision) { usage() }
+				cfg.trame_candidate = revision
 			case "-profilereport": report_of = need(args, &i)
 			case "-profilecompare": compare_a = need(args, &i); compare_b = need(args, &i)
 			case "-globals": globals_list = true
@@ -145,6 +151,8 @@ main :: proc() {
 			case: _ = os.write_standard_error(fmt.to_string("unknown flag {}\n", args[i])); usage()
 			}
 		}
+
+		if cfg.trame_candidate != "" && !cfg.no_cache { usage() }
 
 		root := tooling.repo_root()
 		if os.change_directory(root) != .None { _ = os.write_standard_error(fmt.to_string("test_all: cannot work in {}\n", root)); os.exit(EXIT_USAGE) }

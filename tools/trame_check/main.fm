@@ -1,6 +1,8 @@
 #module trame_check
 
 fmt :: #import "std:format"
+#import "std:collections"
+#import "std:net/git"
 #import "std:os"
 #import "std:path"
 #import "std:slice"
@@ -13,6 +15,7 @@ Check :: struct {
 	build:      []string,
 	tests:      []string,
 	build_only: bool,
+	test_candidate: bool,
 }
 
 check_plan :: proc(mode, root, pinned: string) -> (Check, bool) {
@@ -29,7 +32,7 @@ check_plan :: proc(mode, root, pinned: string) -> (Check, bool) {
 		if !path.is_absolute(pinned) do return {}, false
 		plan.compiler = pinned
 	case "build-only": plan.build_only = true
-	case "test":
+	case "test": plan.test_candidate = true
 	case: return {}, false
 	}
 	plan.build = plan.build[:2]
@@ -76,7 +79,22 @@ report_logs :: proc() {
 	}
 }
 
+test_command :: proc(plan: Check, root: string) -> (command: []string, problem: string) {
+	if !plan.test_candidate do return plan.tests, ""
+	revision, ok := toolbox.checkout_head(root)
+	if !ok || !git.object_id_valid(revision) { return nil, fmt.temp("cannot read the Trame candidate commit at {}", root) }
+	args := collections.array_make(string, len(plan.tests) + 2, context.temp_allocator)
+	if collections.append_slice(&args, plan.tests) != .None ||
+	collections.append_slice(&args, []string {tooling.TRAME_CANDIDATE_FLAG, revision}) != .None {
+		return nil, "cannot prepare Wren test command"
+	}
+	return collections.to_slice(&args), ""
+}
+
 validate :: proc(plan: Check, root: string) -> string {
+	// Capture the candidate before the build so the lint can detect a change during the build.
+	tests, problem := test_command(plan, root)
+	if problem != "" do return problem
 	if os.make_directory_all("build") != .None { return "cannot create build directory" }
 	env := check_environment(root, plan.compiler)
 	if len(env) == 0 do return "cannot prepare Wren environment"
@@ -89,7 +107,7 @@ validate :: proc(plan: Check, root: string) -> string {
 	image, err := os.stat("build/js/wren_js.wasm", context.temp_allocator)
 	if err != .None || image.size == 0 { return "missing or empty build/js/wren_js.wasm" }
 	if !toolbox.formula_build_exe({ pkg = "src/tools/test_all", out = plan.tests[0], .root, collections = cols }, run) { return "cannot build test_all" }
-	if !plan.build_only && !toolbox.run(plan.tests, run) { return "Wren tests failed" }
+	if !plan.build_only && !toolbox.run(tests, run) do return "Wren tests failed"
 	return ""
 }
 

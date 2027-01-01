@@ -1,22 +1,45 @@
 #module test_all
 
-// The flake's toolkit is the submodule's: flake.nix takes trame from an input pinned to a commit (a flake fetched
-// from GitHub is a tarball without submodules), so a bump of ext/trame that leaves flake.lock behind builds the
-// Nix package against the old toolkit. Nothing else says so before `nix build` fails (trame docs/toolbox.md,
-// "The flake's toolkit").
+// A GitHub flake fetch lacks submodules. Keep its Trame input in sync so Nix builds against the intended toolkit.
 
 fmt :: #import "std:format"
+#import "std:net/git"
 #import "std:os"
+#import "std:strings"
 toolbox :: #import "trame:toolbox"
 #import "wb:tools/tooling"
 
-task_lint_flake_toolkit :: proc(t: ^Task_Run) -> bool {
-	lock, err := os.read_entire_file("flake.lock", context.temp_allocator)
-	if err != .None do return true // (no flake: nothing to agree with)
+flake_toolkit_problem :: proc(candidate: string) -> string {
+	toolkit :: "ext/trame"
+	lock, err := os.read_entire_file(toolbox.FLAKE_LOCK, context.temp_allocator)
+	if err != .None do return fmt.temp("cannot read flake.lock: {}", err)
 	pin, pinned := toolbox.flake_pin(string(lock), toolbox.FLAKE_TOOLKIT_INPUT)
-	if !pinned do return true
-	head, _ := toolbox.checkout_head("ext/trame")
-	if why := toolbox.flake_toolkit_says(pin, head); why != "" {
+	if !pinned do return "cannot read the Trame pin in flake.lock"
+	head, ok := toolbox.checkout_head(toolkit)
+	if !ok || !git.object_id_valid(head) do return "cannot read the ext/trame checkout commit"
+	if candidate == "" do return toolbox.flake_toolkit_says(pin, head)
+
+	// Downstream replaces the checkout and leaves Wren's tree and lock pinned to the original commit.
+	entry, code := toolbox.capture({"git", "ls-tree", "--format=%(objectmode) %(objectname)", "HEAD", "--", toolkit})
+	if code != 0 do return "cannot read Wren's ext/trame gitlink from HEAD"
+	return downstream_flake_toolkit_problem(pin, head, candidate, entry)
+}
+
+downstream_flake_toolkit_problem :: proc(pin, head, candidate, entry: string) -> string {
+	// Git records submodules with the octal mode 160000.
+	gitlink_mode :: "160000 "
+	line := strings.trim_space(entry)
+	if !strings.has_prefix(line, gitlink_mode) || !git.object_id_valid(line[len(gitlink_mode):]) {
+		return "Wren HEAD has no valid ext/trame gitlink"
+	}
+	gitlink := line[len(gitlink_mode):]
+	if pin != gitlink do return fmt.temp("flake.lock pins Trame at {}, but Wren's ext/trame gitlink is {}", pin, gitlink)
+	if head != candidate do return fmt.temp("ext/trame is at {}, but the Trame candidate is {}", head, candidate)
+	return ""
+}
+
+task_lint_flake_toolkit :: proc(t: ^Task_Run) -> bool {
+	if why := flake_toolkit_problem(t.cfg.trame_candidate); why != "" {
 		tooling.append_text(t.log, fmt.temp("error: {}\n", why))
 		return false
 	}
