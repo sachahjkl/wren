@@ -383,6 +383,11 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Reserve `.split` for the download control. Reusing the class for the feature columns also styles their links as buttons.
   After publication, rebuild from the current master so a delayed notification cannot restore an older page.
 
+## Mac installation
+
+Keep the birds at sunrise in the Wren repository. The image contains the product name and installation text.
+Trame supplies the Finder layout. Keep the artwork outside the signed application.
+
 ## File Index
 
 - [features/appearance-caches.md](features/appearance-caches.md): system colours and the browser theme across window updates.

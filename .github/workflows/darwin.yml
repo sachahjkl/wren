@@ -390,6 +390,7 @@ jobs:
           id: software.froment.wren
           version: ${{ steps.browser.outputs.version }}
           icon: assets/logo.png
+          dmg-background: packaging/dmg-background.png
           documents: assets/documents.plist
           resources: build/darwin-resources
           finder-test: build/wrentool
