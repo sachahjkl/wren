@@ -392,6 +392,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 Keep the birds at sunrise in the Wren repository. The image contains the product name and installation text.
 Trame supplies the Finder layout. Keep the artwork outside the signed application.
 
+The licence worker accepts both the old receipt page and the Froment origin during the move to `/wren/`.
+Browsers omit the product path from the origin.
+
 ## File Index
 
 - [features/appearance-caches.md](features/appearance-caches.md): system colours and the browser theme across window updates.

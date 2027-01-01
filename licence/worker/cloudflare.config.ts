@@ -11,7 +11,7 @@ const settings = {
 	production: {
 		name: "wren-licence",
 		PADDLE_API_BASE: "https://api.paddle.com",
-		ALLOWED_ORIGIN: "https://wren.froment.software,https://sachahjkl.github.io",
+		ALLOWED_ORIGIN: "https://wren.froment.software,https://froment.software,https://sachahjkl.github.io",
 		LICENSE_PUBLIC_KEY: "6vZ2PkrA6JVQvH9T9O9wffaz_SmFcChOaHcMW61LoqI",   // the production pair's public key (src/license/public_key.odin); the private half is in secrets/production.yaml
 		MAIL_FROM: "Wren <license@mail.froment.software>",   // a domain onboarded in Email Sending (mail.froment.software)
 		PRICE_SUPPORTER: "pri_01m6kfkhzrwvx28tr378f8ztr3",   // live: product "Wren User Licence" pro_01m6kfkhr4b032d7r1wz4sk62y, 29 EUR once
@@ -19,7 +19,7 @@ const settings = {
 	sandbox: {
 		name: "wren-licence-sandbox",
 		PADDLE_API_BASE: "https://sandbox-api.paddle.com",
-		ALLOWED_ORIGIN: "https://wren.froment.software,https://sachahjkl.github.io,http://localhost:8765",
+		ALLOWED_ORIGIN: "https://wren.froment.software,https://froment.software,https://sachahjkl.github.io,http://localhost:8765",
 		LICENSE_PUBLIC_KEY: "NLbdwv2jpoDIMu5pVxyjYBUMEu2Lvfd8StzxR0PGqs8",   // the development pair (src/license/dev_keys.odin): public on purpose, signs nothing real
 		MAIL_FROM: "Wren <license-sandbox@mail.froment.software>",
 		PRICE_SUPPORTER: "pri_01m6kd3nvpkemxgwamft6z2fjw",   // sandbox: product "Wren User Licence" pro_01m6kd3nk27p1jhyjcd913ny45, 29 EUR once
