@@ -1,0 +1,78 @@
+#module browser
+
+#import "std:temporal"
+#import "std:testing"
+#import "std:threads"
+#import "trame:font"
+#import "trame:platform"
+#import "trame:ui"
+
+@(test)
+secondary_windows_share_prepared_faces_on_first_build :: proc(t: ^testing.T) {
+	// Fit the address field and the detached view without opening a native window.
+	VIEWPORT :: [2]int {640, 480}
+	ADDRESS :: "https://example.test/first-build"
+	VIEW :: "first_build_field"
+	FIRST_BUILD :: 1 // The first completed build has no earlier font result for its field.
+	FONT_WAIT :: 2 * temporal.Second // Bound publication if a previous test already marked this thread as an interface thread.
+
+	app         := test_app(t)
+	app.headless = true
+	_ = app_prefs_init(app, {"browser.profile.persist=off"})
+	app_fonts_init(app)
+	face, loaded := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, loaded, "Load the address font.") do return
+	app.ui_font = face
+	win        := platform.open_window_offscreen("First window", VIEWPORT)
+	if !testing.expect(t, win != nil) do return
+	source := window_adopt_primary(app, win)
+	app_ui_init(app)
+	params := ui.Build_Params {window_size = {f32(VIEWPORT.x), f32(VIEWPORT.y)}, window = win, base = chrome_frame_style(app)}
+	ui.begin_build(source.ui, params)
+	ui.end_build()
+
+	started := temporal.monotonic_now()
+
+	for source.ui.widget_icon_font == 0 && temporal.monotonic_since(started) < FONT_WAIT {
+		_ = ui.drain_posts(source.ui)
+		threads.yield()
+	}
+
+	prepared := source.ui.widget_icon_font
+	if !testing.expect(t, prepared != 0, "The first window prepares its own faces.") do return
+
+	_      = tab_new_bare(app, source)
+	tab   := tab_new_bare(app, source, ADDRESS)
+	child := tab_detach(app, tab, at = [2]int {}, focus = false)
+	if !testing.expect(t, child != nil, "Detach a tab into a new browser window.") do return
+	window_activate(app, child)
+	params.window = child.win
+	browser_build_frame(app, child, params, proc(app: ^App) { address_bar(app, current_tab(app), ui.fill()) })
+	testing.expect_value(t, child.ui.build_index, FIRST_BUILD)
+	testing.expect_value(t, ui.line_edit_string(&child.address), ADDRESS)
+	testing.expect(t, child.ui.widget_icon_font == prepared, "The address window takes the prepared face before its first build.")
+
+	View_Field :: struct {
+		edit:  ui.Line_Edit,
+		built: bool,
+		face:  font.Font_Id,
+	}
+	field: View_Field
+	defer ui.line_edit_destroy(&field.edit)
+	ui.line_edit_set(&field.edit, ADDRESS)
+	ui.view_register(&app.views, VIEW, proc(_: ^ui.View, field: ^View_Field) {
+			field.built = ui.line_edit("###first_build_field", &field.edit).box != nil
+			// Read the view's own face. widget_icons can fall back to the owner after style follow.
+			field.face = ui.current_state().widget_icon_font
+		}, {title = "First build field", home = .Panel})
+	// Use a prepared owner even when the new browser window fails its own check.
+	window_activate(app, source)
+	ui.view_open(&app.views, VIEW, &field, owner = source.ui)
+	ui.view_present(&app.views, VIEW, .External)
+	view_windows_after(app, source, false)
+	if !testing.expect(t, app.view_windows.count == 1, "Wren opens the detached view.") do return
+	view := app.view_windows.data[0]
+	testing.expect_value(t, view.state.build_index, FIRST_BUILD)
+	testing.expect(t, field.built, "The detached view builds its field.")
+	testing.expect(t, field.face == prepared, "The detached view takes the prepared face before its first build.")
+}

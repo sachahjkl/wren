@@ -15,6 +15,10 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Keep the address distinct from commands. The page owns its own fonts and colours.
   Preload Trame's embedded monospace face with the other interface fonts. Give it to the standard settings as the
   default for every window, including the status bar and developer tools, so an explicit preference still wins.
+  The first window starts without a source state. A new browser window takes prepared face IDs from a live browser
+  window. A detached view takes them from its owner. All use the same font registry, which keeps the faces alive.
+  Pass the source only during initialization so the first build can use the DirectWrite preview face. Trame prepares
+  missing faces on a worker once the interface thread has started building.
   Group tab settings by placement, closing and recovery. Preview a fixed sample of related tabs
   with the same typed settings as the tab bar. This keeps the preview in sync without reading real titles or walking the tab list.
 

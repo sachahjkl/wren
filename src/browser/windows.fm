@@ -738,7 +738,10 @@ window_open :: proc(app: ^App, size: [2]int, at: Maybe([2]int) = nil, show: bool
 	bw.loop_wake_target  = loop_wake_target_make(nw)
 	bw.opened = time.monotonic_now()
 	nw.user   = bw
-	ui.init(bw.ui, &app.fonts, &app.theme)
+	// The oldest live window can share its prepared faces even while no window is active.
+	face_source: ^ui.State
+	if app.windows.count > 0 { face_source = app.windows.data[0].ui }
+	ui.init(bw.ui, &app.fonts, &app.theme, share_faces_from = face_source)
 	palette_open_memory(app, bw)
 	chrome_a11y_init(bw.ui) // (the caption buttons' names are each interface state's)
 	bw.ui.icon_font      = app.lucide
