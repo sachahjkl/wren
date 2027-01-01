@@ -10,6 +10,20 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.19.3] - 2027-01-01
+
+### Added
+- **Seven-day trial.** The Licence page shows the time left. You can still save your work and close the application after the trial ends.
+- **Check Wren against a Trame candidate.** Trame can build and test Wren in an isolated checkout.
+The tests verify Wren's recorded toolkit pin and the candidate checkout separately.
+
+### Changed
+- **Mac installation.** Finder shows Wren beside the Applications folder. The background shows where to drag the app.
+
+### Fixed
+- **Single-line fields.** Text stays visible as you type. On Windows, the caret and selection stay aligned with the text while fonts load.
+- **Text in new windows:** The address bar and detached view fields can use the prepared fonts on their first frame.
+
 ## [0.19.2] - 2027-01-01
 
 ### Added
@@ -2055,7 +2069,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.19.2...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.19.3...HEAD
+[0.19.3]: https://github.com/sachahjkl/wren/compare/v0.19.2...v0.19.3
 [0.19.2]: https://github.com/sachahjkl/wren/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/sachahjkl/wren/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/sachahjkl/wren/compare/v0.18.0...v0.19.0
