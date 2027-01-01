@@ -1,5 +1,6 @@
 #module browser
 
+#import "base:target"
 #import "std:temporal"
 #import "std:testing"
 #import "std:threads"
@@ -7,13 +8,17 @@
 #import "trame:platform"
 #import "trame:ui"
 
+@(private = "file")
+expect_first_build :: proc(t: ^testing.T, state: ^ui.State) {
+	FIRST_BUILD :: 1 // The first completed build cannot use a result from an earlier build of this field.
+	testing.expect_value(t, state.build_index, FIRST_BUILD)
+}
+
 @(test)
 secondary_windows_share_prepared_faces_on_first_build :: proc(t: ^testing.T) {
 	// Fit the address field and the detached view without opening a native window.
 	VIEWPORT :: [2]int {640, 480}
 	ADDRESS :: "https://example.test/first-build"
-	VIEW :: "first_build_field"
-	FIRST_BUILD :: 1 // The first completed build has no earlier font result for its field.
 	FONT_WAIT :: 2 * temporal.Second // Bound publication if a previous test already marked this thread as an interface thread.
 
 	app         := test_app(t)
@@ -23,7 +28,15 @@ secondary_windows_share_prepared_faces_on_first_build :: proc(t: ^testing.T) {
 	face, loaded := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
 	if !testing.expect(t, loaded, "Load the address font.") do return
 	app.ui_font = face
-	win        := platform.open_window_offscreen("First window", VIEWPORT)
+	#if target.OS == .Windows {
+		if !testing.expect(t, font.backend(&app.fonts) == .Dwrite, "The Windows browser test uses DirectWrite.") do return
+		// A cascade represents a resolved family list and cannot serve as a resident DirectWrite face.
+		// Restrict the entry to printable ASCII to keep the cascade distinct from its sole face.
+		PRINTABLE_ASCII :: font.Range {' ', '~'}
+		app.ui_font = font.cascade(&app.fonts, {{font = face, ranges = {PRINTABLE_ASCII}}})
+		if !testing.expect(t, app.ui_font != 0 && app.ui_font != face, "Use a cascade as the chrome font.") do return
+	}
+	win := platform.open_window_offscreen("First window", VIEWPORT)
 	if !testing.expect(t, win != nil) do return
 	source := window_adopt_primary(app, win)
 	app_ui_init(app)
@@ -47,23 +60,46 @@ secondary_windows_share_prepared_faces_on_first_build :: proc(t: ^testing.T) {
 	if !testing.expect(t, child != nil, "Detach a tab into a new browser window.") do return
 	window_activate(app, child)
 	params.window = child.win
-	browser_build_frame(app, child, params, proc(app: ^App) { address_bar(app, current_tab(app), ui.fill()) })
-	testing.expect_value(t, child.ui.build_index, FIRST_BUILD)
+	Address_Field :: struct {
+		app:       ^App,
+		test:      ^testing.T,
+		reference: font.Font_Id,
+	}
+	ui.build_frame(child.ui, params, Address_Field { app, t, face }, proc(field: Address_Field) {
+			app := field.app
+			address_bar(app, current_tab(app), ui.fill())
+			box := ui.box_from_key(window_own(app).address_key)
+			expect_first_field_glyphs(field.test, &app.fonts, box, app.ui_font, field.reference, ADDRESS, "Address bar")
+		})
+	expect_first_build(t, child.ui)
 	testing.expect_value(t, ui.line_edit_string(&child.address), ADDRESS)
 	testing.expect(t, child.ui.widget_icon_font == prepared, "The address window takes the prepared face before its first build.")
 
+	expect_detached_field_on_first_build(t, app, source, prepared, face)
+}
+
+@(private = "file")
+expect_detached_field_on_first_build :: proc(t: ^testing.T, app: ^App, source: ^Browser_Window, prepared, reference: font.Font_Id) {
+	VIEW :: "first_build_field"
+	PANEL_VALUE :: "Detached-42" // A distinct ASCII value, so the address glyphs cannot satisfy the panel check.
 	View_Field :: struct {
-		edit:  ui.Line_Edit,
-		built: bool,
-		face:  font.Font_Id,
+		edit:      ui.Line_Edit,
+		built:     bool,
+		face:      font.Font_Id,
+		app:       ^App,
+		test:      ^testing.T,
+		reference: font.Font_Id,
 	}
-	field: View_Field
+	field := View_Field {.app, test = t, .reference}
 	defer ui.line_edit_destroy(&field.edit)
-	ui.line_edit_set(&field.edit, ADDRESS)
+	ui.line_edit_set(&field.edit, PANEL_VALUE)
 	ui.view_register(&app.views, VIEW, proc(_: ^ui.View, field: ^View_Field) {
-			field.built = ui.line_edit("###first_build_field", &field.edit).box != nil
+			box        := ui.line_edit("###first_build_field", &field.edit).box
+			field.built = box != nil
 			// Read the view's own face. widget_icons can fall back to the owner after style follow.
 			field.face = ui.current_state().widget_icon_font
+			app       := field.app
+			expect_first_field_glyphs(field.test, &app.fonts, box, app.ui_font, field.reference, PANEL_VALUE, "Detached field")
 		}, {title = "First build field", home = .Panel})
 	// Use a prepared owner even when the new browser window fails its own check.
 	window_activate(app, source)
@@ -72,7 +108,39 @@ secondary_windows_share_prepared_faces_on_first_build :: proc(t: ^testing.T) {
 	view_windows_after(app, source, false)
 	if !testing.expect(t, app.view_windows.count == 1, "Wren opens the detached view.") do return
 	view := app.view_windows.data[0]
-	testing.expect_value(t, view.state.build_index, FIRST_BUILD)
+	expect_first_build(t, &view.state)
 	testing.expect(t, field.built, "The detached view builds its field.")
 	testing.expect(t, field.face == prepared, "The detached view takes the prepared face before its first build.")
+}
+
+@(private = "file")
+expect_first_field_glyphs :: proc(t: ^testing.T, fonts: ^font.State, box: ^ui.Box, chrome_face, reference: font.Font_Id,
+	value, field: string) {
+	// Read the line edit's draw data inside its build, before end_build can submit the exact shape.
+	if !testing.expectf(t, box != nil && .Text_Input in box.flags && box.custom != nil && box.custom_user != nil,
+		"{} has line edit draw data.", field) do return
+	drawing := (^ui.Line_Edit_Draw)(box.custom_user)
+	testing.expectf(t, drawing.text == value, "{} draws the current value.", field)
+	if !testing.expectf(t, len(drawing.glyphs) > 0, "{} has glyphs in the first build.", field) do return
+	#if target.OS == .Windows {
+		testing.expectf(t, box.font == chrome_face && box.font != reference, "{} requests the chrome cascade.", field)
+		// Trame loads its preview separately. Compare the face's glyphs and metrics without assuming equal font IDs.
+		preview := drawing.glyphs[0].face
+		testing.expectf(t, preview != box.font && font.face_embedded(fonts, preview) &&
+			font.family_of(fonts, preview) == font.family_of(fonts, reference), "{} uses the embedded preview family.", field)
+		expected, available := font.shape_memory(fonts, reference, box.font_size, value, context.temp_allocator)
+		if !testing.expectf(t, available && len(expected.glyphs) == len(value), "{} can preview every ASCII byte.", field) do return
+		if !testing.expectf(t, len(drawing.glyphs) == len(expected.glyphs), "{} draws every preview glyph.", field) do return
+
+		for glyph, index in drawing.glyphs {
+			nominal := expected.glyphs[index]
+			testing.expectf(t, glyph.face == preview && glyph.id != 0 && glyph.id == nominal.id &&
+				glyph.cluster == i32(index) && glyph.advance == nominal.advance && glyph.advance > 0,
+				"{} draws the resident preview glyph for byte {}.", field, index)
+		}
+	} else {
+		for glyph in drawing.glyphs {
+			testing.expectf(t, glyph.face != 0 && glyph.id != 0, "{} draws a glyph from a loaded face.", field)
+		}
+	}
 }
