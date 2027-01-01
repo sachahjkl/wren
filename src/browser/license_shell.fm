@@ -2,6 +2,8 @@
 
 #import "std:strings"
 prefs_page :: #import "trame:prefs_page"
+#import "trame:trial"
+#import "trame:platform"
 #import "wb:base"
 config :: #import "trame:config"
 #import "wb:fetch"
@@ -76,12 +78,18 @@ license_path :: proc(app: ^App) -> string {
 	return (strings.concatenate([]string {app.profile_dir, "/license", license.WREN.file_extension}, context.temp_allocator) or_else "")
 }
 
+license_trial :: proc(app: ^App) -> trial.Config {
+	if app.headless || app.hidden || app.portable || app.private || !app.cfg.persist_profile || app.profile_dir == "" do return {}
+	return {program = APP_FOLDER, days = 7}
+}
+
 // The store and its first read, once the first window's toolkit state exists (app_ui_init): the page's tasks answer in
 // that State, whichever window shows the settings.
 licence_start :: proc(app: ^App) {
 	w    := active_window(app)
 	path := license_path(app)
 	prefs_page.licence_init(&app.licence, w.ui, {
+			trial = {} if platform.is_offscreen(w.win) else license_trial(app),
 			store = {
 				product = license.WREN,
 				.path, memory = path == "",

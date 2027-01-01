@@ -5,6 +5,9 @@ Wren's licence is the toolkit's `prefs_page.Licence` (`ext/trame/src/prefs_page/
 on tasks, the key field, *Choose a licence file…*, *Remove the licence*, and the card `ui.licence_card`. Wren is a thin
 layer over it (`src/browser/license_shell.odin`).
 
+Trame tracks one seven-day trial under APP_FOLDER across persistent profiles. Each profile keeps its own activation path.
+Portable, private, nonpersistent, hidden and offscreen sessions skip the trial. Expiry leaves profile writes and shutdown unchanged.
+
 ## What Wren gives
 
 - **The store's options**: the product `license.WREN`, the file (`license_path`: the profile's `license.wrenlicense`, or

@@ -621,6 +621,38 @@ browser_shutdown_worker_refuses_launch_after_deadline :: proc(t: ^testing.T) {
 }
 
 @(test)
+trial_is_shared_only_by_persistent_profiles :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)
+	app.cfg.persist_profile = true
+	app.profile_dir         = "first"
+	first := license_trial(app)
+	key   := license_path(app)
+	app.profile_dir = "second"
+	second         := license_trial(app)
+	testing.expect(t, first.program == APP_FOLDER && first.days == 7)
+	testing.expect(t, first.program == second.program && second.days == 7 && key != license_path(app))
+
+	app.private = true
+	testing.expect(t, license_trial(app).program == "")
+	app.private  = false
+	app.headless = true
+	testing.expect(t, license_trial(app).program == "")
+	app.headless = false
+	app.hidden   = true
+	testing.expect(t, license_trial(app).program == "")
+	app.hidden   = false
+	app.portable = true
+	testing.expect(t, license_trial(app).program == "")
+	app.portable = false
+	app.cfg.persist_profile = false
+	app.license_cfg.path    = "custom"
+	testing.expect(t, license_trial(app).program == "" && license_path(app) == "custom")
+	app.license_cfg.path = ""
+	app.profile_dir      = ""
+}
+
+@(test)
 browser_shutdown_failed_profile_write_prevents_relaunch :: proc(t: ^testing.T) {
 	for retry in ([]bool { false, true }) {
 		folder, error := os.make_directory_temp("", "wren-final-profile-*", context.temp_allocator)
@@ -634,6 +666,7 @@ browser_shutdown_failed_profile_write_prevents_relaunch :: proc(t: ^testing.T) {
 
 		app.profile_dir = folder
 		recovery_start(app, true)
+		app.licence.trial = {ready = true, status = {state = .Expired}}
 		recovery_ready(app)
 		recovery_stop_updates(app)
 		marker := path.join(folder, MARKER_FILE, allocator = context.temp_allocator)
