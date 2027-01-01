@@ -418,8 +418,10 @@ without the shell (<code>src/tools/headless</code>, the web tests, <code>apiconf
 <p>What the Apps of the process share is set up by the first App to start and let go of by the last to end
 (<code>src/browser/process_share.odin</code>: one atomic word, the Apps that use it or a busy mark while the first sets it up or the
 last lets it go; whoever starts or ends meanwhile waits on it): the Wasm engine and its host functions, the bytecode cache,
-the image decoders, the layout threads, the decoded web fonts, the crash session (<code>page.process_shutdown</code>). The first App's
-preferences and profile configure them.</p>
+the image decoders, the layout threads and the decoded web fonts (<code>page.process_shutdown</code>). The first App's preferences
+and profile configure them.</p>
+<p>The standalone browser owns the process log, crash session and settings source. An embedded App does not claim
+these diagnostics. A process cannot switch between standalone and embedded starts.</p>
 <p><code>src/tools/e2e/two_apps.odin</code> runs two Apps, each on a thread of its own, at once: each sees only its own tabs, pages,
 storage, channel messages and frame, and nothing of either is left once both have stopped. The toolkit keeps the
 interface state it draws with in one variable of the process (<code>ext/trame/src/ui/state.odin</code>, <code>g</code>): until it is the

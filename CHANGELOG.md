@@ -10,6 +10,39 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.19.2] - 2027-01-01
+
+### Added
+- **Site footer.** The modern and classic sites show “Developed in France” with a French flag.
+- **Update Wren on Apple Silicon.** Check for updates in System settings. Wren verifies the signed update and replaces the whole app. Restart when ready.
+
+### Changed
+- **Simultaneous downloads.** Windows, Linux and Apple Silicon downloads appear together in each release.
+The signed release tag identifies the exact Apple Silicon disk image that passed review.
+
+### Fixed
+- **Settings across windows.** Each window keeps its own pending edits, file choices and imports.
+Leaving settings in that window saves its pending edits and cancels its file choices and remaining import rows.
+A moved tab opens its linked category. Open settings also refresh after edits in about:config.
+- **Keep browser diagnostics with their profile.** Embedded browsers do not share the standalone crash session or its journal. A private window cannot put its log lines in the original profile.
+- **Wake the current window for preference saves.** Wren retries a pending change or reports a save error while idle, including after the first window closes.
+- **Close browser windows promptly.** Wren withdraws both browser windows and detached views before it waits for shutdown work.
+- **Keep the owning profile's log in crash reports.** A late crash can include its last complete log lines after the writer closes.
+- **Keep crash report preferences consistent.** The report uses the owning profile's startup preferences until the first successful save. A save in progress cannot mix old and new settings in the report.
+- **Save preferences without blocking the interface.** Wren keeps the previous preferences if export fails. If the final save fails, Wren does not restart.
+- **Keep the latest session on restart.** Wren waits for the final session write, including a retry. If an old crash snapshot still takes precedence, Wren does not restart.
+- **Apply the shutdown deadline to native window cleanup.** A stuck window destructor or final worker cannot hold Wren open past the shutdown deadline.
+- **Refresh Web page layout when the configured emoji font is ready.** Line breaks and caret positions no longer keep the initial fallback font's measurements.
+- **Close all Wren windows promptly on macOS.** Detached views disappear with the browser. A restart waits for the final profile writes and does not start after the shutdown deadline.
+- **Window close**: Wren releases a closed window's wake resources after the last worker finishes using them.
+- **Closing windows**: Other browser windows stay responsive while a browser window or detached developer tools window finishes its font work.
+- **Keep native cleanup responsive while Wren quits.** Wren waits for accepted local work and skips automatic restart if the profile cannot be saved.
+- **Window closing:** Closing a window while background work finishes no longer risks a browser crash.
+- **Keep the window responsive when a profile write cannot start.** Wren keeps the latest changes for retry and skips automatic restart if the final save fails.
+- **Keep the selected profile and policy after a macOS update.** Restarting Wren from the updater now keeps these selections. Tabs follow the profile's session settings, and private mode starts a fresh session.
+If the restart request fails, Wren asks you to open the installed app again.
+- **System UI fonts.** The home page and sites that use CSS `system-ui` use the system interface font in regular and bold.
+
 ## [0.19.1] - 2026-12-31
 
 ### Added
@@ -2022,7 +2055,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.19.1...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.19.2...HEAD
+[0.19.2]: https://github.com/sachahjkl/wren/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/sachahjkl/wren/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/sachahjkl/wren/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/sachahjkl/wren/compare/v0.17.4...v0.18.0
