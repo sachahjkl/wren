@@ -8,8 +8,11 @@
 // "unclean-<date>-<time>-<pid>.txt". (test_all builds build\crashmodes.exe; the names of a release's frames: the toolkit's toolbox crash_symbolize tests.)
 
 fmt :: #import "std:format"
+#import "std:collections"
 #import "std:os"
 #import "std:strings"
+#import "std:text/strconv"
+#import "std:sys/windows"
 #import "std:testing"
 #import "wb:e2e"
 crash :: #import "trame:crash"
@@ -66,17 +69,83 @@ an_end_of_its_own_leaves_a_report_with_the_stack_that_asked_for_it :: proc(t: ^t
 }
 
 @(private = "file")
-Poison_Mode :: struct { name, cause, said: string }
+Poison_Mode :: struct { name, cause, stderr_message: string }
 
 // (crashmodes_poison: the build with freed memory poisoned, base/poison.odin; trame:crash does not look for the poison in the registers: a read
 // through a freed pointer is an access violation in the report, the poison is in its address)
 @(private = "file") POISON_MODES := [4]Poison_Mode {
 	{"freed_read", "access violation", ""}, {"arena_read", "access violation", ""},
-	{"double_free", "illegal instruction", "memory: fatal: double free"}, {"freed_write", "illegal instruction", "memory: fatal: a write to freed memory"},
+	{"double_free", "", ""}, {"freed_write", "illegal instruction", "memory: fatal: a write to freed memory"},
+}
+
+@(private = "file")
+double_free_report_error :: proc(text: string) -> string {
+	report, parsed := crash.report_parse(text, context.temp_allocator)
+	defer crash.report_destroy(&report)
+	if !parsed || report.format != crash.FORMAT_VERSION do return "invalid crash report format"
+	if !report.complete || !strings.has_suffix(strings.trim_right(text, "\r\n"), "\n[end]") do return "missing final [end] marker"
+	expected_code := fmt.temp("0x{:08X}", windows.EXCEPTION_ILLEGAL_INSTRUCTION)
+	if report.kind != crash.KIND_EXCEPTION || report.code != expected_code do return "expected an illegal-instruction exception"
+	if report.thread == 0 || report.pc == 0 do return "missing faulting thread or instruction address"
+
+	has_faulting_frame := false
+
+	for thread in collections.to_slice(&report.threads) {
+		if thread.crashed && thread.id == report.thread && thread.frames.count > 0 && thread.frames.data[0].pc == report.pc {
+			has_faulting_frame = true
+			break
+		}
+	}
+
+	if !has_faulting_frame do return "missing frame at the faulting instruction"
+
+	MESSAGE_PREFIX :: "memory: fatal: double free: "
+	ADDRESS_PREFIX :: "0x"
+	HEX_BASE :: 16
+	has_double_free_line := false
+
+	for line in collections.to_slice(&report.log) {
+		if !strings.has_prefix(line, MESSAGE_PREFIX) do continue
+		has_double_free_line = true
+		address_text        := line[len(MESSAGE_PREFIX):]
+		if !strings.has_prefix(address_text, ADDRESS_PREFIX) do continue
+		address, valid := strconv.parse_u64(address_text[len(ADDRESS_PREFIX):], HEX_BASE)
+		if valid && address != 0 do return ""
+	}
+
+	return has_double_free_line ?"invalid double-free address in [log]": "missing double-free line in [log]"
+}
+
+@(private = "file")
+check_double_free_report_matcher :: proc(t: ^testing.T) {
+	// Use a synthetic thread and instruction address. The allocation address is distinct and contains mixed-case hex digits.
+	HEAD :: "trame-crash-report: 1\nkind: exception\ncode: 0xC000001D\npc: 0xA1\nthread: 42\n"
+	STACK :: "[thread 42]\n  crashed: yes\n  #00\t0xA1\tcrashmodes_poison.exe\t0xA1\t?\n"
+	LOG :: "[log]\n  memory: fatal: double free: "
+	ADDRESS :: "0x1aB\n"
+	END :: "[end]\n"
+	testing.expect_value(t, double_free_report_error(HEAD + STACK + LOG + ADDRESS + END), "")
+	testing.expect_value(t, double_free_report_error("not a report\n" + END), "invalid crash report format")
+	testing.expect_value(t, double_free_report_error(HEAD + STACK + LOG + ADDRESS), "missing final [end] marker")
+	testing.expect_value(t, double_free_report_error(HEAD + STACK + END + LOG + ADDRESS), "missing final [end] marker")
+	testing.expect_value(t, double_free_report_error("trame-crash-report: 1\nkind: exception\ncode: 0xC0000005\npc: 0xA1\nthread: 42\n" + STACK + LOG + ADDRESS + END), "expected an illegal-instruction exception")
+	testing.expect_value(t, double_free_report_error(HEAD + LOG + ADDRESS + END), "missing frame at the faulting instruction")
+	testing.expect_value(t, double_free_report_error(HEAD + "[thread 41]\n  crashed: yes\n  #00\t0xA1\timage\t0xA1\t?\n" + LOG + ADDRESS + END), "missing frame at the faulting instruction")
+	testing.expect_value(t, double_free_report_error(HEAD + "[thread 42]\n  crashed: yes\n  #00\t0x0\t\t0x0\t?\n" + LOG + ADDRESS + END), "missing frame at the faulting instruction")
+	testing.expect_value(t, double_free_report_error(HEAD + STACK + "[settings]\n  memory: fatal: double free: " + ADDRESS + END), "missing double-free line in [log]")
+	testing.expect_value(t, double_free_report_error(HEAD + STACK + "[log]\n  other: memory: fatal: double free: " + ADDRESS + END), "missing double-free line in [log]")
+
+	for address in ([]string { "", "1aB", "0x", "0x0", "0xxyz", "0x1_aB", "0x1aB followed by text", "0x10000000000000000" }) {
+		text   := fmt.temp("{}{}{}{}\n{}", HEAD, STACK, LOG, address, END)
+		reason := double_free_report_error(text)
+		testing.expectf(t, reason == "invalid double-free address in [log]", "address {:q}: expected an address error, got {:q}", address, reason)
+	}
 }
 
 @(test)
 freed_memory_ends_the_process_with_a_report_that_says_so :: proc(t: ^testing.T) {
+	check_double_free_report_matcher(t)
+	if testing.failed(t) do return
 	root := e2e.temp_folder(t)
 	exe  := e2e.build_path("crashmodes_poison", ".exe")
 
@@ -85,10 +154,20 @@ freed_memory_ends_the_process_with_a_report_that_says_so :: proc(t: ^testing.T) 
 		_        = os.make_directory_all(dir)
 		p       := e2e.program(t, {exe, m.name, dir}, {env = {"WREN_POISON_PAGES="}})
 		code    := e2e.program_wait(p)
-		_, said := e2e.program_output(p)
-		reports := e2e.files_with_prefix(dir, "crash-", ".txt")
+		reports := e2e.files_with_prefix(dir, crash.CRASH_PREFIX, crash.REPORT_EXTENSION)
 		text    := len(reports) == 1 ?e2e.read_text(reports[0]): ""
-		testing.expectf(t, strings.contains(text, m.cause) && strings.contains(text, "#00\t0x") && strings.contains(said, m.said), "{}: a report with the cause and a stack: exit {}, {} report(s): {}, it said: {}", m.name, code, len(reports), text, said)
+		if m.name == "double_free" {
+			reason := len(reports) == 1 ?double_free_report_error(text): "expected one crash report"
+			if reason == "" && code != int(windows.EXCEPTION_ILLEGAL_INSTRUCTION) {
+				reason = "expected an illegal-instruction exit status"
+			}
+			testing.expectf(t, reason == "", "double_free: {}; exit {}, {} report(s)", reason, code, len(reports))
+			continue
+		}
+		_, said        := e2e.program_output(p)
+		stderr_matches := m.stderr_message == "" || strings.contains(said, m.stderr_message)
+		testing.expectf(t, strings.contains(text, m.cause) && strings.contains(text, "#00\t0x") && stderr_matches,
+			"{}: a report with the cause and a stack: exit {}, {} report(s): {}, it said: {}", m.name, code, len(reports), text, said)
 	}
 }
 

@@ -10,6 +10,10 @@ They do not install a process logger, set a fatal report source or read and writ
 Do not mix these entry modes in one process. Refuse a mixed start before creating an App or touching its profile.
 Clearing a caller's context is not enough: a worker can take a new context from the process logger.
 
+Run each ownership test in a separate process because the crash claim lasts until exit.
+Pass only the test name and profile root as environment overrides. Windows per-drive entries belong to the inherited environment.
+Capture both output streams in a file so the parent can enforce the deadline without waiting for a pipe.
+
 Join the worker during startup, while the result storage is still valid.
 If the worker cannot start, fail setup before opening a session.
 Keep the crash handler installed on the starting thread: its stack setup belongs to that thread.

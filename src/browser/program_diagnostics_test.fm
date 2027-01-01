@@ -6,11 +6,11 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:path"
 #import "std:strings"
+#import "std:temporal"
 #import "std:testing"
 crash :: #import "trame:crash"
 tk_log :: #import "trame:log"
 #import "trame:testkit"
-#import "trame:toolbox"
 #import "wb:base"
 #import "wb:host"
 
@@ -18,14 +18,61 @@ tk_log :: #import "trame:log"
 
 @(private = "file")
 diagnostics_test_child :: proc(t: ^testing.T) {
-	folder     := testkit.temp_folder(t, "wren-diagnostics")
-	exe, error := os.executable_path(context.temp_allocator)
-	if !testing.expect_value(t, error, os.Error.None) do return
-	env := toolbox.env_with({DIAGNOSTICS_TEST_FOLDER, testing.TEST_FILTER_VARIABLE},
-		fmt.temp("{}={}", DIAGNOSTICS_TEST_FOLDER, folder), fmt.temp("{}={}", testing.TEST_FILTER_VARIABLE, t.name))
-	child, spawn_error := os.process_run({command = {exe}, .env}, context.temp_allocator)
-	if !testing.expect_value(t, spawn_error, os.Error.None) do return
-	testing.expectf(t, child.exit_code == 0, "Child: {}\n{}", string(child.stdout_bytes), string(child.stderr_bytes))
+	// Allow startup and teardown on a loaded sanitizer runner.
+	CHILD_LIMIT :: 60 * temporal.Second
+	// Give the OS time to collect a killed child without repeating the startup deadline.
+	REAP_LIMIT :: 5 * temporal.Second
+	// Keep only the output that fits after the status in one formatted test failure.
+	OUTPUT_TAIL_BYTES :: testing.MESSAGE_BUFFER_CAPACITY
+	if !testing.expect(t, t.name != "", "the child needs the name of this test") do return
+	folder := testkit.temp_folder(t, "wren-diagnostics")
+	exe, path_error := os.executable_path(context.temp_allocator)
+	if !testing.expectf(t, path_error == .None, "find the diagnostics runner: {}", path_error) do return
+	output, output_error := os.create(path.join(folder, "child.log", allocator = context.temp_allocator))
+	if !testing.expectf(t, output_error == .None, "open the diagnostics child log: {}", output_error) do return
+	defer _ = os.close(output)
+
+	// The OS inherits the environment, including Windows per-drive entries.
+	// The runner prints ordinary failures on stderr and its optional summary on stdout.
+	child, spawn_error := os.process_start({
+			command = {exe},
+			env     = {fmt.temp("{}={}", DIAGNOSTICS_TEST_FOLDER, folder), fmt.temp("{}={}", testing.TEST_FILTER_VARIABLE, t.name)},
+			stdin = os.null_file, stdout = output, stderr = output,
+		})
+	if !testing.expectf(t, spawn_error == .None, "start the diagnostics child: {}", spawn_error) do return
+	defer _ = os.process_close(&child)
+
+	status, wait_error := os.process_wait(&child, CHILD_LIMIT)
+	if wait_error == .None && status.success do return
+	if !status.exited {
+		kill_error    := os.process_kill(&child)
+		_, reap_error := os.process_wait(&child, REAP_LIMIT)
+		testing.expectf(t, kill_error == .None && reap_error == .None,
+			"stop the diagnostics child: terminate {}, collect {}", kill_error, reap_error)
+	}
+
+	message: string
+	if wait_error == .Timeout {
+		message = fmt.temp("diagnostics child timed out after {} s", CHILD_LIMIT / temporal.Second)
+	} else if wait_error != .None {
+		message = fmt.temp("wait for the diagnostics child: {}", wait_error)
+	} else {
+		message = fmt.temp("diagnostics child exited with {} (signal {})", status.exit_code, status.signal)
+	}
+
+	tail: [OUTPUT_TAIL_BYTES]u8
+	budget := i64(max(0, len(tail) - len(message) - len("\n")))
+	size, size_error := os.file_size(output)
+	if size_error != .None {
+		testing.expectf(t, false, "{}; get the child log size: {}", message, size_error)
+		return
+	}
+	count, read_error := os.read_at(output, tail[:int(min(size, budget))], max(0, size - budget))
+	if read_error != .None {
+		testing.expectf(t, false, "{}; read the child log: {}", message, read_error)
+		return
+	}
+	testing.expectf(t, false, "{}\n{}", message, string(tail[:count]))
 }
 
 @(private = "file")

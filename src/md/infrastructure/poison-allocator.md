@@ -23,6 +23,9 @@ Publish the address and the cause, then trap. Only the crash handler formats tha
 The handler never follows the address. It reports no size because the block can already be inaccessible.
 Writing to standard error in a failure branch marks the whole callback as blocking.
 That breaks even a successful allocation in a nonblocking frame.
+The Windows double-free test reads the allocator message from the crash report's log section.
+Require a complete exception report with the faulting stack and a nonzero allocation address.
+The freed-write test still reads the quarantine scan diagnostic from standard error.
 
 On Darwin the producer calls the backing allocator with its current context.
 The allocator argument selects the untracked heap. The current context preserves the frame's callback checks.
