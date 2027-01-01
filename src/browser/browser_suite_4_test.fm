@@ -12,12 +12,12 @@
 #import "trame:lucide"
 #import "trame:platform"
 #import "trame:render"
+#import "trame:store"
 #import "trame:ui"
 #import "wb:base"
 #import "wb:testenv/fixture"
 #import "wb:dom"
 #import "wb:fetch"
-#import "wb:host"
 #import "wb:html"
 #import "wb:images"
 #import "wb:net"
@@ -1184,30 +1184,28 @@ settings_round_trip_through_the_registry :: proc(t: ^testing.T) {
 @(test)
 prefs_are_written_when_the_user_layer_changed :: proc(t: ^testing.T) {
 	app := test_app(t)
-	app_pools_init(app, 1)
-	app.prefs = config.prefs_make()
-	defer config.prefs_destroy(&app.prefs)
-	register_all_prefs(&app.prefs)
+	app_prefs_init(app)
 	_     = os.make_directory_all("build/tmp")
 	path := fmt.temp("build/tmp/prefs_written_{}.txt", os.pid())
 	_     = os.remove(path)
 	defer _ = os.remove(path)
-	defer profile_writes_destroy(&app.recovery.writes)
+	if !profile_preferences_test_start(t, app, path) do return
+	defer _ = profile_prefs_stop(app)
 
-	profile_prefs_save(app, path)
-	host.blocking_settle(&app.blocking)
+	profile_prefs_sync(app)
+	testing.expect(t, store.writer_drain(&app.prefs_writer.file))
 	testing.expect(t, !os.exists(path), "nothing the user set: no file")
 
 	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.profile.autosave_interval_ms", "5000", .User), config.Set_Error.None)
-	profile_prefs_save(app, path)
-	host.blocking_settle(&app.blocking)
+	profile_prefs_sync(app)
+	testing.expect(t, store.writer_drain(&app.prefs_writer.file))
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	testing.expect(t, err == .None, "the change is written")
 	testing.expect(t, strings.contains(string(data), "browser.profile.autosave_interval_ms\t5000\n"), "with the user's value")
 
 	_ = os.remove(path)
-	profile_prefs_save(app, path)
-	host.blocking_settle(&app.blocking)
+	profile_prefs_sync(app)
+	testing.expect(t, store.writer_drain(&app.prefs_writer.file))
 	testing.expect(t, !os.exists(path), "no change since: not written again")
 }
 
@@ -1228,8 +1226,10 @@ prefs_changes_persist_immediately_and_reload :: proc(t: ^testing.T) {
 	dir := (strings.concatenate([]string {"build/tmp/prefs_immediate_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	fixture.folder(dir)
 	defer fixture.remove_tree(dir)
-	app.profile_dir = dir
-	defer { app.profile_dir = "" }
+	prefs_path := fmt.temp("{}/prefs.txt", dir)
+	if !profile_preferences_test_start(t, app, prefs_path) do return
+	defer _ = profile_prefs_stop(app)
+	app.cfg.persist_profile = false
 
 	prefs_bind_runtime(app)
 
@@ -1239,13 +1239,9 @@ prefs_changes_persist_immediately_and_reload :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.scroll.key_line_px", "55", .User), config.Set_Error.None)
 	testing.expect_value(t, config.set_from_string(&app.prefs, "network.proxy.mode", "none", .User), config.Set_Error.None)
 
-	// Drain the blocking pool so background Profile_File writes complete without waiting for the autosave timer.
-	for _ in 0..<host.FILE_FLUSH_ROUNDS {
-		host.blocking_settle(&app.blocking)
-		if !app.recovery.writes.prefs.busy && !app.recovery.writes.prefs.waiting { break }
-	}
+	config.load_text(&app.prefs, "wbprefs 1\nfuture.preference\tkept\n", .User, change = true)
+	testing.expect(t, store.writer_drain(&app.prefs_writer.file))
 
-	_, _, prefs_path := profile_paths(app)
 	saved := fixture.read_text(prefs_path)
 	testing.expect(t, saved != "", "prefs.txt must be written promptly after pref changes")
 
@@ -1258,6 +1254,9 @@ prefs_changes_persist_immediately_and_reload :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.int_of(&reloaded, "network.max_connections_per_host"), i64(10))
 	testing.expect_value(t, config.float_of(&reloaded, "browser.scroll.key_line_px"), f64(55))
 	testing.expect_value(t, config.string_of(&reloaded, "network.proxy.mode"), "none")
+	waiting, kept := config.user_text(&reloaded, "future.preference")
+	testing.expect(t, kept)
+	testing.expect_value(t, waiting, "kept")
 
 	ns := net.settings_from_prefs(&reloaded)
 	defer net.settings_destroy(&ns)
@@ -1268,10 +1267,7 @@ prefs_changes_persist_immediately_and_reload :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.reset(&app.prefs, "network.user_agent"), config.Set_Error.None)
 	profile_prefs_sync(app)
 
-	for _ in 0..<host.FILE_FLUSH_ROUNDS {
-		host.blocking_settle(&app.blocking)
-		if !app.recovery.writes.prefs.busy && !app.recovery.writes.prefs.waiting { break }
-	}
+	testing.expect(t, store.writer_drain(&app.prefs_writer.file))
 
 	reloaded2 := config.prefs_make()
 	defer config.prefs_destroy(&reloaded2)

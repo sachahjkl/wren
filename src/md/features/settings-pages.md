@@ -14,6 +14,21 @@ is gone.
 
 ## Decisions
 
+- **Keep one settings page per window and one preference registry per profile.** Each page keeps its own search,
+  category, fields, file choices and transfer jobs. Opening a category in another window cannot flush this page.
+  At frame boundaries, read only the owner's selected tab. Changing the front window does not leave settings.
+  Leave before draining the owner's replies when it no longer shows settings, or before closing that window.
+  Leaving cancels pending file choices and remaining import rows, and commits pending fields.
+  Destroy the page before its toolkit state. A profile save alone keeps the page open.
+  The registry still rejects a transfer if a concurrent edit invalidates its generation.
+  OpenH264 keeps its own application-wide job; any window on Media can show its result.
+- **Do not build a window after the native pump accepts its close.** The close path decides whether to retire the
+  window. If it refuses the close, the next frame can drain the original page's replies. The last close ends the loop.
+- **Open the selected tab's address on selection.** Reapply its fragment when a different settings tab takes over,
+  including after a move to another window. Keep the destination's page and leave a category chosen within the same tab alone.
+- **Redraw visible settings on registry changes.** Apply edits through the registry from every entry point.
+  Its effective-change observer wakes the settings windows even if a different window made the edit.
+  A rejected edit or a write of an identical value and source does not wake them.
 - **The answer of the offer is a preference** (`install.choice`), in `prefs.txt` with the others. `setup.txt` is gone,
   and nothing reads it: a profile that answered before is asked once more.
 - **The reading of the install always runs at start**, offer or not (`install_offer(…, offer = false)`): the installed

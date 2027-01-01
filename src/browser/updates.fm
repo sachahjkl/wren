@@ -80,7 +80,7 @@ updates_start :: proc(app: ^App) {
 	#if UPDATES_SELF {
 		prefs_page.updates_start(&app.updates, {
 				product = wren_update.PRODUCT, repository = UPDATE_REPOSITORY, version = APP_VERSION,
-				prefs = &app.prefs, install = app.install.prefs != nil ? & app.install: nil, state = active_window(app).ui,
+				prefs = &app.prefs, install = app.install.prefs != nil ? & app.install: nil,
 				news = updates_news, user = app,
 			})
 	}

@@ -4,7 +4,8 @@ The browser window owns the detached view. Trame follows the owner's title mode 
 Poll the detached window after this step so the platform applies the change, including when the owner did not build.
 Use Trame's pending work predicate and its event batch. Trame owns clipboard replies until the next poll of that window.
 The view's text fields write to and request replies from the detached window. A hidden owner does not have to build.
-Explicit text copies from the console use its own window, too.
+Queue explicit text copies on the detached window. On Linux and macOS, that window's poll dispatches the copy.
+The owner's loop can wake for a worker's post to the view. Polling the owner must not publish the console's copy.
 
 Only the outer pass polls the detached window or steps its lifecycle. A native paint callback leaves the input batch
 alone. The outer pass delivers input even when the surface cannot present. A close already reported by Trame cancels

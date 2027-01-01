@@ -57,12 +57,18 @@ Window_Ctx :: struct {
 	layout_followups: int, // consecutive automatic .Layout follow-ups without another cause
 }
 
+@(private)
+Browser_Surface :: struct { using value: render.Surface }
+
 Browser_Window :: struct {
 	standard: prefs_page.Standard_Watch, // the toolkit's standard settings on this window's interface (settings.odin)
 	id:       int, // unique for the process, never reused: `wren ctl --window`
 	win:      ^platform.Window,
-	surf:     render.Surface, // the window's swap chain, when it is not the primary one
-	primary:  bool, // its swap chain is the renderer's own (render.init)
+	loop_wake_target: ^Loop_Wake_Target,
+	retired_next:     ^Browser_Window,
+	retired_children: int,
+	surf:    ^Browser_Surface, // the window's swap chain, when it is not the primary one
+	primary: bool, // its swap chain is the renderer's own (render.init)
 	headless_shared: bool, // a headless window with no Surface of its own: it renders into the primary offscreen target (window_activate resizes it to this window's size)
 	ui:        ^ui.State,
 	menu:      Browser_Menu_State,
@@ -86,6 +92,10 @@ Browser_Window :: struct {
 	opened:   time.Monotonic_Instant,
 	own:      Window_Own, // the chrome's state of this window, always here (not exchanged by window_activate)
 	frames:   tk_host.Frame_Ring, // its last pictures' build and draw times: the settings' Diagnostics page (main.odin frame)
+
+	settings_view:    prefs_page.Page,
+	settings_visible: bool,
+	settings_tab:     u64,
 }
 
 // What the chrome keeps of one window from frame to frame. It lives in the window: the procedures that read it are given
@@ -170,8 +180,8 @@ window_activate :: proc(app: ^App, w: ^Browser_Window) {
 	if w.headless_shared {
 		// no Surface: the one offscreen target serves every headless window; size it to this one before its frame
 		render.resize(&app.r, w.win.size)
-	} else if !w.primary {
-		render.surface_use(&app.r, &w.surf)
+	} else if w.surf != nil {
+		render.surface_use(&app.r, &w.surf.value)
 	}
 }
 
@@ -179,7 +189,7 @@ window_activate :: proc(app: ^App, w: ^Browser_Window) {
 window_deactivate :: proc(app: ^App) {
 	w := app.active
 	if w == nil do return
-	if !w.primary && !w.headless_shared { render.surface_use(&app.r, &w.surf) }
+	if w.surf != nil { render.surface_use(&app.r, &w.surf.value) }
 	render.set_present_wait(&app.r, true)
 	app.active = nil
 }
@@ -584,23 +594,21 @@ windows_spill_causes :: proc(app: ^App, causes: Frame_Causes) {
 	}
 }
 
-// The window's own wake-up for the loop: platform.wake posts to a real window that still exists, or signals the
-// auto-reset event / eventfd an offscreen (headless) window waits on (it has no message queue). Both forms are
-// thread-safe, so the loop is woken from any thread (host.post from a worker). App.wake_target is the front window the
-// loop waits on now, read atomically as a pointer (retarget runs on the UI thread; the window outlives the target). A frame
-// waiting for its slot is woken too (pacing.odin pacer_wake).
+// Wake the loop from any thread, including when a frame is waiting for its slot.
 wake_window :: proc(user: rawptr) {
 	app := (^App)(user)
-	if w := (^platform.Window)(app.wake_target.load(.Acquire)); w != nil { platform.wake(w) }
+	loop_wake_signal(&app.loop_wake)
 	pacer_wake(app)
 }
 
 @(private = "file")
 wake_retarget :: proc(app: ^App) {
-	w: ^platform.Window
-	if front := window_front(app); front != nil && front.win != nil { w = front.win }
-	app.wake_target.store(uintptr(rawptr(w)), .Release)
-	instance_wake_retarget(app, w)
+	window: ^platform.Window
+	target: ^Loop_Wake_Target
+	if front := window_front(app); front != nil { window, target = front.win, front.loop_wake_target }
+	app.loop_wake.target.store(target, .Seq_Cst)
+	instance_wake_retarget(app, window)
+	loop_wake_collect(&app.loop_wake)
 }
 
 ////////////////////////////////
@@ -612,6 +620,7 @@ wake_retarget :: proc(app: ^App) {
 window_adopt_primary :: proc(app: ^App, w: ^platform.Window) -> ^Browser_Window {
 	bw := (memory.new(Browser_Window, context.allocator) or_else nil)
 	bw.id, bw.win, bw.primary, bw.ui = window_ids.add(1) + 1, w, true, (memory.new(ui.State, context.allocator) or_else nil)
+	bw.loop_wake_target = loop_wake_target_make(w)
 	bw.opened = time.monotonic_now()
 	_         = collections.append(&app.windows, bw)
 	app.made += {.Window} // app_make.odin: app_free ends the windows
@@ -652,10 +661,15 @@ window_frame_allowed :: proc(app: ^App, bw: ^Browser_Window) -> bool {
 	return kind == .Full || app.active == bw // (a chrome frame is the current window's: shell_frames.odin)
 }
 
+// Keep replies queued until the close path retires the window or cancels the close.
+window_frame_stopping :: proc(app: ^App, window: ^Browser_Window) -> bool {
+	return app.shutting_down || app.quitting || platform.is_closed(window.win)
+}
+
 window_on_frame :: proc(user: rawptr) {
 	bw  := (^Browser_Window)(user)
 	app := the_app
-	if app == nil || app.shutting_down || bw.win == nil do return
+	if app == nil || bw.win == nil || window_frame_stopping(app, bw) do return
 	if !window_frame_allowed(app, bw) { platform.frame_gate_defer(platform.frame_gate()); bw.win.paint_requested = true; return }
 	// the window whose frame polled (or the pass's) is the App's again afterwards: its frame goes on with its own tabs
 	prev := app.active
@@ -710,16 +724,18 @@ window_open :: proc(app: ^App, size: [2]int, at: Maybe([2]int) = nil, show: bool
 		app_commands_attach(app, nw) // app_commands_*.odin (the mouse's back / forward buttons; a no-op where the toolkit has none)
 		if p, ok := at.?; ok { platform.move_window(nw, p.x, p.y) }
 		if nw.size.x <= 0 || nw.size.y <= 0 { native_size_now(nw) } // shell_native_*.odin
-		// straight into the window's record, never through a local: a render.Surface is kilobytes (its present ring), and a local of
-		// it is split by LLVM into thousands of scalars whose debug fragments kept `build.bat` (-o:speed -debug) codegen going for an hour
-		ok := render.surface_init(&app.r, &bw.surf, platform.native_surface_handles(nw), nw.size, transparent = fixed, fixed_size = fixed_surface_size(app, nw)) // (in place: see render.surface_create)
+		bw.surf = memory.new(Browser_Surface, context.allocator) or_else nil
+		ok := bw.surf != nil && render.surface_init(&app.r, &bw.surf.value, platform.native_surface_handles(nw), nw.size,
+			transparent = fixed, fixed_size = fixed_surface_size(app, nw))
 		if !ok {
+			memory.free(bw.surf, context.allocator)
 			memory.free(bw, context.allocator)
 			platform.destroy_window(nw)
 			return nil
 		}
 	}
 	bw.id, bw.win, bw.ui = window_ids.add(1) + 1, nw, (memory.new(ui.State, context.allocator) or_else nil)
+	bw.loop_wake_target  = loop_wake_target_make(nw)
 	bw.opened = time.monotonic_now()
 	nw.user   = bw
 	ui.init(bw.ui, &app.fonts, &app.theme)
@@ -770,12 +786,15 @@ window_close :: proc(app: ^App, w: ^Browser_Window, next_window: ^Browser_Window
 		}
 		return
 	}
-	w.closing = true
+	w.closing      = true
+	w.win.on_frame = nil
 	tab_drag_window_closing(app, w)
+	settings_leave(w)
 	ui.clipboard_cancel(w.ui)
 	clipboard_editor_discard_read(app, w)
 	#if target.OS == .Darwin { browser_menu_discard(app, w) }
 	ui.post_close(w.ui)
+	settings_page_destroy(w)
 	qr_window_destroy(app, w)
 	if app.finder_target == w {
 		successor.finder, w.finder = w.finder, {}
@@ -795,7 +814,10 @@ window_close :: proc(app: ^App, w: ^Browser_Window, next_window: ^Browser_Window
 	}
 
 	dnd_window_detach(w.win)
-	window_own_destroy(app, &w.own)
+	window_own_destroy(app, &w.own, &app.retired_storage)
+	ui.file_pickers_destroy_begin(w.ui, &app.retired_storage)
+	prefs_page.standard_unwatch(&w.standard)
+	ui.destroy_begin(w.ui)
 	window_deactivate(app)
 	collections.destroy(&w.tabs)
 	tab_groups_destroy(&w.groups)
@@ -814,23 +836,22 @@ window_close :: proc(app: ^App, w: ^Browser_Window, next_window: ^Browser_Window
 			// headless: no surfaces, one offscreen target. The heir simply becomes the primary and keeps rendering into it.
 			heir.headless_shared, heir.primary = false, true
 		} else {
-			render.surface_use(&app.r, &heir.surf) // the renderer has the heir's chain; the heir's record has the primary's
-			render.surface_destroy(&app.r, &heir.surf) // ... which is released: the heir is the primary now
-			heir.primary = true
+			render.surface_use(&app.r, &heir.surf.value)
+			// The exchange leaves the former primary's surface in the heir's slot.
+			heir.surf.held    = false
+			w.surf, heir.surf = heir.surf, nil
+			heir.primary      = true
 		}
-	} else if !w.headless_shared {
-		render.surface_destroy(&app.r, &w.surf)
 	}
-	prefs_page.standard_unwatch(&w.standard)
-	ui.destroy(w.ui)
-	memory.free(w.ui, context.allocator)
-	memory.free(w.title, context.allocator); memory.free(w.title_page, context.allocator); memory.free(w.title_url, context.allocator)
 	window_chrome_forget(app, w.win)
-	platform.destroy_window(w.win)
-	clipboard_order_forget(app, w.win)
-	memory.free(w, context.allocator)
 	if was_front || app.front == w { app.front = nil }
 	wake_retarget(app)
+	loop_wake_retire(&app.loop_wake, w.loop_wake_target)
+	w.loop_wake_target = nil
+	platform.withdraw_window(w.win)
+	w.retired_next, app.retired_windows = app.retired_windows, w
+	windows_reap(app)
+	loop_wake_collect(&app.loop_wake)
 	app_invalidate(app, .Chrome)
 }
 
@@ -913,9 +934,20 @@ window_causes :: proc(app: ^App, w: ^Browser_Window, wake: ^int = nil) -> (cause
 	return
 }
 
+// If the saver borrowed the previous target, its pending flag is already visible before this wait.
+@(private)
+window_wait_idle :: proc(app: ^App, window: ^Browser_Window, timeout: int) -> bool {
+	app.loop_wake.target.store(window.loop_wake_target, .Seq_Cst)
+	if app.prefs_writer_pending.load(.Seq_Cst) do return false
+	platform.wait_event(window.win, timeout)
+	return true
+}
+
 // One pass of the loop: sleep when no window has a cause, then one frame for each window (the front one first, which runs the
 // tasks of the loop). false: the last window was closed.
 windows_pass :: proc(app: ^App) -> bool {
+	windows_reap(app)
+	if app.shutting_down || app.quitting do return false
 	front := window_front(app)
 	// (not the temporary allocator: a frame frees it at its end, and the next window's frame is made after)
 	collections.clear(&app.pass_order); collections.clear(&app.pass_causes)
@@ -930,6 +962,7 @@ windows_pass :: proc(app: ^App) -> bool {
 	any_cause := view_windows_busy(app, &wake)
 
 	for w, i in order {
+		if platform.is_closed(w.win) { any_cause = true; continue }
 		window_activate(app, w)
 		w.minimized = app.windows.count > 1 && platform.is_minimized(w.win)
 		wake        = clipboard_editor_tick(app, w, wake)
@@ -945,14 +978,14 @@ windows_pass :: proc(app: ^App) -> bool {
 	if instance_close_ready { app.profile_instance.retry_window_close = false }
 	if !any_cause && !instance_work_pending(app) && !instance_close_ready {
 		timeout := view_windows_timeout(app, wake)
+		timeout  = windows_retirement_timeout(app, timeout)
 		if t := host.next_timeout_ms(&app.loop); t >= 0 && (timeout <= 0 || t < timeout) { timeout = max(t, 1) }
 		if app.ub.cfg.enabled && app.ub.capture != nil { timeout = 1 }
 		if instance_close_pending && (timeout <= 0 || timeout > INSTANCE_WINDOW_CLOSE_WAIT_MS) { timeout = INSTANCE_WINDOW_CLOSE_WAIT_MS }
 		prof_begin(.Idle)
-		platform.wait_event(order[0].win, memcheck_wake(memory_trim_wake(app, timeout)))
+		idled = window_wait_idle(app, order[0], memcheck_wake(memory_trim_wake(app, timeout)))
 		prof_end(.Idle)
-		idled = true
-		app.rates.sleeps += 1
+		if idled { app.rates.sleeps += 1 }
 	}
 	_ = clipboard_order_tick_views(app, 0)
 	frames_before := app.rates.frames
@@ -960,6 +993,7 @@ windows_pass :: proc(app: ^App) -> bool {
 	app.pass_first = true
 
 	for w, i in order {
+		if window_frame_stopping(app, w) do continue
 		_ = clipboard_editor_tick(app, w, 0)
 		#if target.OS == .Darwin {
 			// A previous window can pump AppKit after the cause scan.
@@ -987,6 +1021,7 @@ windows_pass :: proc(app: ^App) -> bool {
 		window_activate(app, w)
 		before := w.ui.build_index
 		frame(app, idled || causes[i] == {}, causes[i])
+		if window_frame_stopping(app, w) do continue
 		window_activate(app, w)
 		view_windows_after(app, w, w.ui.build_index != before) // views_external.odin: the windows of this window's views
 		window_finish_turn(w)
@@ -1007,6 +1042,7 @@ windows_pass :: proc(app: ^App) -> bool {
 			if native_closed == nil { native_closed = w }
 			continue
 		}
+		settings_visibility_check(app, w)
 		if survivor == nil { survivor = w }
 		if shell_closed == nil && w.closing && (w.closing_force || window_tabs(app, w).count == 0) {
 			ui.clipboard_cancel(w.ui)
@@ -1032,6 +1068,7 @@ windows_pass :: proc(app: ^App) -> bool {
 
 	window_activate(app, window_front(app))
 	wake_retarget(app)
+	windows_reap(app)
 	return true
 }
 
@@ -1164,7 +1201,7 @@ windows_shutdown_begin :: proc(app: ^App, storage: ^ui.Storage_Close) {
 	}
 
 	window_activate(app, front)
-	app.wake_target.store(0, .Release)
+	app.loop_wake.target.store(nil, .Seq_Cst)
 }
 
 // Every tab was freed: the lists forget them.
@@ -1174,14 +1211,26 @@ windows_forget_tabs :: proc(app: ^App) {
 	for w in collections.to_slice(&app.windows) { collections.clear(&w.tabs) } // (the lists are freed with the windows: windows_destroy)
 }
 
-// The toolkit states of every window, and their address fields.
-windows_destroy_ui :: proc(app: ^App) {
+// Detach the remaining States before the shutdown worker waits for them.
+windows_destroy_ui_begin :: proc(app: ^App, storage: ^ui.Storage_Close) {
+	app.shutting_down = true
+
+	for window in collections.to_slice(&app.windows) {
+		settings_leave(window)
+		ui.file_pickers_destroy_begin(window.ui, storage)
+	}
+
+	for window in collections.to_slice(&app.view_windows) { ui.file_pickers_destroy_begin(&window.state, storage) }
+
+	views_end_begin(app, storage)
+
 	for w in collections.to_slice(&app.windows) {
 		qr_window_destroy(app, w)
 		licence_retarget(app, w, nil)
 		address_destroy(w)
 		prefs_page.standard_unwatch(&w.standard)
-		ui.destroy(w.ui)
+		settings_page_destroy(w)
+		ui.destroy_begin(w.ui)
 	}
 }
 
@@ -1189,11 +1238,12 @@ windows_destroy_ui :: proc(app: ^App) {
 windows_destroy_surfaces :: proc(app: ^App) {
 	window_deactivate(app)
 
-	for w in collections.to_slice(&app.windows) { if !w.primary { render.surface_destroy(&app.r, &w.surf) } }
+	for w in collections.to_slice(&app.windows) { window_surface_destroy(app, w) }
 }
 
 windows_destroy :: proc(app: ^App) {
 	app.finder_target = nil
+	app.loop_wake.target.store(nil, .Seq_Cst)
 
 	for w in collections.to_slice(&app.windows) {
 		finder_set_owner(w, false)
@@ -1202,6 +1252,7 @@ windows_destroy :: proc(app: ^App) {
 		collections.destroy(&w.tabs)
 		tab_groups_destroy(&w.groups)
 		memory.free(w.ui, context.allocator)
+		loop_wake_retire(&app.loop_wake, w.loop_wake_target)
 		platform.destroy_window(w.win)
 		clipboard_order_forget(app, w.win)
 		memory.free(w, context.allocator)
@@ -1213,4 +1264,5 @@ windows_destroy :: proc(app: ^App) {
 	app.pass_order, app.pass_causes = nil, nil
 	app.windows = nil
 	app.active, app.front = nil, nil
+	loop_wake_collect(&app.loop_wake)
 }

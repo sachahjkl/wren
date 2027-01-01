@@ -1,0 +1,151 @@
+#module browser
+
+#import "std:memory"
+#import "std:os"
+#import "std:path"
+#import "std:strings"
+#import "std:testing"
+#import "trame:config"
+crash :: #import "trame:crash"
+#import "trame:store"
+#import "wb:host"
+#import "wb:page"
+
+@(private)
+profile_preferences_test_start :: proc(t: ^testing.T, app: ^App, path: string, snapshot: ^Crash_Settings = nil) -> bool {
+	Start :: struct { app: ^App, snapshot: ^Crash_Settings }
+	app.prefs_path = strings.clone(path, context.allocator) or { return false }
+	start         := Start {.app, .snapshot}
+	return testing.expect(t, host.thread_call(proc(data: rawptr) {
+				start := (^Start)(data)
+				profile_prefs_start(start.app, start.snapshot)
+			}, &start, "test preferences startup"))
+}
+
+@(test)
+profile_preferences_export_refusal_keeps_previous_file :: proc(t: ^testing.T) {
+	dir, error := os.make_directory_temp("", "wren-prefs-export-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(dir), os.Error.None)
+	prefs_path := path.join(dir, "prefs.txt", allocator = context.temp_allocator)
+	snapshot: Crash_Settings
+	source := crash.text_source(&snapshot)
+	app    := app_make()
+	defer if app != nil { app_free(app) }
+	app_prefs_init(app)
+	app.crash_settings_owner = true
+	NAME :: "network.user_agent"
+	testing.expect_value(t, config.set_string(&app.prefs, NAME, "initial"), config.Set_Error.None)
+	if !profile_preferences_test_start(t, app, prefs_path, &snapshot) do return
+	// Read the whole snapshot for comparison with the saved file.
+	report: [CRASH_SETTINGS_BYTES]byte
+	testing.expect(t, strings.contains(string(report[:source.text(source.user, report)]), "\tinitial\n"))
+	testing.expect_value(t, config.set_string(&app.prefs, NAME, "previous"), config.Set_Error.None)
+	profile_prefs_sync(app)
+	if !testing.expect(t, store.writer_drain(&app.prefs_writer.file)) do return
+	previous, read_error := os.read_entire_file(prefs_path, context.temp_allocator)
+	if !testing.expect_value(t, read_error, os.Error.None) do return
+	testing.expect(t, strings.contains(string(previous), "\tprevious\n"))
+	testing.expect_value(t, string(report[:source.text(source.user, report)]), string(previous))
+
+	// Refuse allocation on the closing worker, with the last edit still in the live registry.
+	testing.expect_value(t, config.set_string(&app.prefs, NAME, "latest"), config.Set_Error.None)
+	job := Profile_Prefs_Stop {.app}
+	if !testing.expect(t, host.thread_call(proc(data: rawptr) {
+				empty   := memory.arena_make({})
+				limited := context
+				limited.temp_allocator = memory.fixed_arena_allocator(&empty)
+				context = limited
+				profile_prefs_stop_work(data)
+			}, &job, "test preferences export refusal")) do return
+	testing.expect(t, !job.saved)
+	kept, kept_error := os.read_entire_file(prefs_path, context.temp_allocator)
+	testing.expect_value(t, kept_error, os.Error.None)
+	testing.expect_value(t, string(kept), string(previous))
+	app_free(app)
+	app = nil
+	testing.expect_value(t, string(report[:source.text(source.user, report)]), string(previous))
+
+	restored := config.prefs_make()
+	defer config.prefs_destroy(&restored)
+	config.load_file(&restored, prefs_path, .User)
+	register_all_prefs(&restored)
+	testing.expect_value(t, config.string_of(&restored, NAME), "previous")
+}
+
+@(test)
+profile_preferences_without_path_do_not_start_a_writer :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)
+	app_prefs_init(app)
+	snapshot: Crash_Settings
+	if !profile_preferences_test_start(t, app, "", &snapshot) do return
+	testing.expect_value(t, config.set_string(&app.prefs, "network.user_agent", "memory only"), config.Set_Error.None)
+	profile_prefs_sync(app)
+	testing.expect(t, !app.prefs_writer.open)
+	testing.expect(t, profile_prefs_stop(app))
+}
+
+@(test)
+profile_preferences_partial_private_start_closes_writer :: proc(t: ^testing.T) {
+	folder, error := os.make_directory_temp("", "wren-private-prefs-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer _ = os.remove_all(folder)
+	prefs_path := path.join(folder, "prefs.txt", allocator = context.temp_allocator)
+	STARTUP_PREFS :: "wbprefs 1\nnetwork.user_agent\tprivate baseline\n"
+	if !testing.expect_value(t, os.write_entire_file(prefs_path, transmute([]byte) STARTUP_PREFS), os.Error.None) do return
+	app := app_make()
+	snapshot: Crash_Settings
+	source := crash.text_source(&snapshot)
+	profile_prepared := false
+	defer if app != nil { app_start_rollback(app, { .Profile_State } if profile_prepared else {}, nil) }
+	app_prefs_begin(app)
+	app.profile_dir = strings.clone(folder, context.allocator) or { return }
+	app.private     = true
+	app.crash_settings_owner = true
+
+	policy := path.join(folder, "absent-policy.txt", allocator = context.temp_allocator)
+	launch, started := startup_preferences(app, policy, nil, nil)
+	if !testing.expect(t, started && launch.error == "") do return
+	app_prefs_register(app)
+	testing.expect(t, !app.cfg.persist_profile)
+	NAME :: "network.user_agent"
+	testing.expect_value(t, config.string_of(&app.prefs, NAME), "private baseline")
+	storage: page.Storage_Prepared
+	if !testing.expect(t, startup_profile_state(app, false, &storage, &snapshot)) do return
+	profile_prepared = true
+	startup_storage_discard(&storage)
+	testing.expect(t, app.prefs_writer.open)
+	report: [CRASH_SETTINGS_BYTES]byte
+	testing.expect(t, strings.contains(string(report[:source.text(source.user, report)]), "\tprivate baseline\n"))
+	testing.expect_value(t, config.set_string(&app.prefs, NAME, "private final"), config.Set_Error.None)
+
+	app_start_rollback(app, {.Profile_State}, nil)
+	app = nil
+	testing.expect(t, !os.exists(folder))
+	testing.expect(t, strings.contains(string(report[:source.text(source.user, report)]), "\tprivate final\n"))
+}
+
+@(test)
+profile_preferences_only_owner_updates_crash_source :: proc(t: ^testing.T) {
+	dir, error := os.make_directory_temp("", "wren-crash-owner-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer testing.expect_value(t, os.remove_all(dir), os.Error.None)
+	snapshot: Crash_Settings
+	crash.text_publish(&snapshot, "owning profile")
+	source := crash.text_source(&snapshot)
+	app    := app_make()
+	defer app_free(app)
+	app_prefs_init(app)
+	name := "network.user_agent"
+	testing.expect_value(t, config.set_string(&app.prefs, name, "other profile"), config.Set_Error.None)
+	prefs_path := path.join(dir, "prefs.txt", allocator = context.temp_allocator)
+	if !profile_preferences_test_start(t, app, prefs_path, &snapshot) do return
+	testing.expect_value(t, config.set_string(&app.prefs, name, "other final"), config.Set_Error.None)
+	if !testing.expect(t, profile_prefs_stop(app)) do return
+	written, read_error := os.read_entire_file(prefs_path, context.temp_allocator)
+	if !testing.expect_value(t, read_error, os.Error.None) do return
+	testing.expect(t, strings.contains(string(written), "\tother final\n"))
+	output: [CRASH_SETTINGS_BYTES]byte
+	testing.expect_value(t, string(output[:source.text(source.user, output)]), "owning profile")
+}

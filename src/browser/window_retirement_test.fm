@@ -1,0 +1,168 @@
+#module browser
+
+#import "base:target"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:platform"
+#import "trame:ui"
+#import "wb:host"
+
+// Bound test handoffs without making them timing assertions.
+@(private) WINDOW_TEST_HANDOFF_BOUND :: 3 * time.Second
+
+@(private)
+Window_Test_Handoff :: struct {
+	mutex:   sync.Mutex,
+	changed: sync.Cond,
+	reached: bool,
+}
+
+@(private)
+window_test_signal :: proc(handoff: ^Window_Test_Handoff) {
+	sync.mutex_lock(&handoff.mutex)
+	handoff.reached = true
+	sync.cond_signal(&handoff.changed)
+	sync.mutex_unlock(&handoff.mutex)
+}
+
+@(private)
+window_test_wait :: proc(handoff: ^Window_Test_Handoff) -> bool {
+	sync.mutex_lock(&handoff.mutex)
+	defer sync.mutex_unlock(&handoff.mutex)
+	deadline := time.monotonic_advance(time.monotonic_now(), WINDOW_TEST_HANDOFF_BOUND)
+
+	for !handoff.reached {
+		remaining := time.monotonic_diff(time.monotonic_now(), deadline)
+		if remaining <= 0 do return false
+		_ = sync.cond_wait_with_timeout(&handoff.changed, &handoff.mutex, remaining)
+	}
+
+	return true
+}
+
+@(private = "file")
+Retirement_Borrow :: struct {
+	state: ^ui.State,
+	started, resume: Window_Test_Handoff,
+	resumed:         bool,
+	lost_on:         int,
+}
+
+@(private = "file")
+retirement_borrow_start :: proc(borrow: ^Retirement_Borrow) -> ^host.Thread {
+	sync.wait_group_add(&borrow.state.font_jobs, 1)
+	worker := host.thread_start(proc(data: rawptr) {
+			borrow := (^Retirement_Borrow)(data)
+			window_test_signal(&borrow.started)
+			borrow.resumed = window_test_wait(&borrow.resume)
+			sync.wait_group_done(&borrow.state.font_jobs)
+		}, borrow, name = "window retirement font borrow")
+	if worker == nil { sync.wait_group_done(&borrow.state.font_jobs) }
+	return worker
+}
+
+@(test)
+window_retirement_keeps_the_survivor_awake_during_a_detached_font_borrow :: proc(t: ^testing.T) {
+	trace: Detached_View_Trace
+	app, owner, view := detached_view_fixture(t, &trace)
+	if view == nil do return
+	successor := window_open(app, owner.win.size, show = false)
+	if !testing.expect(t, successor != nil) do return
+	app.loop.wake, app.loop.wake_user = wake_window, app
+
+	borrow := Retirement_Borrow {state = &view.state}
+	worker := retirement_borrow_start(&borrow)
+	if !testing.expect(t, worker != nil) do return
+	defer if worker != nil { window_test_signal(&borrow.resume); host.thread_join(worker) }
+	if !testing.expect(t, window_test_wait(&borrow.started), "The font worker holds its borrow.") do return
+
+	// A pending completion owns another borrow until it is discarded.
+	link := ui.task_link(&view.state)
+	if !testing.expect(t, link != nil) do return
+	defer ui.task_link_release(link)
+	sync.wait_group_add(&view.state.font_jobs, 1)
+	ui.task_link_post(link, proc(_: rawptr, _: u64) { panic("A retired view delivered its reply.") },
+		&borrow, proc(data: rawptr) {
+			borrow        := (^Retirement_Borrow)(data)
+			borrow.lost_on = sync.current_thread_id()
+			sync.wait_group_done(&borrow.state.font_jobs)
+		})
+	if !testing.expect(t, ui.posts_pending(&view.state)) do return
+	ui.view_window_close_asked(&view.state)
+	ui.views_windows_step(owner.ui)
+	windows_reap(app)
+	if !testing.expect(t, app.view_windows.count == 0 && app.retired_views == view) do return
+	testing.expect_value(t, borrow.lost_on, sync.current_thread_id())
+	testing.expect_value(t, sync.wait_group_count(&view.state.font_jobs), 1)
+	testing.expect(t, !ui.post(&view.state, proc(_: rawptr, _: u64) {}))
+
+	window_close(app, owner)
+	if !testing.expect(t, app.windows.count == 1 && app.retired_windows == owner) do return
+	testing.expect_value(t, owner.retired_children, 1)
+	testing.expect(t, successor.primary && app.loop_wake.target.load(.Seq_Cst) == successor.loop_wake_target)
+	UNBOUNDED_WAIT_MS :: 0 // Without retirement, the loop can wait indefinitely.
+	testing.expect_value(t, windows_retirement_timeout(app, UNBOUNDED_WAIT_MS), WINDOW_RETIREMENT_RECHECK_MS)
+
+	_     = platform.poll_events(successor.win, false)
+	_     = platform.take_wake(successor.win)
+	woke := false
+	host.post(&app.loop, proc(data: rawptr) { (^bool)(data)^ = true }, &woke)
+	#if target.OS == .Linux {
+		// The synchronous post has already signalled the handle. Bound a missing wake.
+		WAKE_WAIT_MS :: WINDOW_RETIREMENT_RECHECK_MS
+		handle := platform.wake_handle(successor.win)
+		testing.expect(t, handle != nil && platform.wait_handle(successor.win, handle, WAKE_WAIT_MS))
+	}
+	_ = platform.poll_events(successor.win, false)
+	#if target.OS != .Linux { testing.expect(t, platform.take_wake(successor.win)) }
+	_ = host.run_ready(&app.loop)
+	testing.expect(t, woke)
+	size := successor.win.size
+	ui.begin_build(successor.ui, {window_size = {f32(size.x), f32(size.y)}, window = successor.win})
+	ui.end_build()
+
+	window_test_signal(&borrow.resume)
+	host.thread_join(worker)
+	worker = nil
+	testing.expect(t, borrow.resumed, "The survivor ran before the font borrow ended.")
+	windows_reap(app)
+	testing.expect(t, app.retired_views == nil && app.retired_windows == nil)
+}
+
+@(test)
+window_retirement_final_shutdown_discards_before_waiting_on_the_worker :: proc(t: ^testing.T) {
+	trace: Detached_View_Trace
+	app, retiring, view := detached_view_fixture(t, &trace)
+	if view == nil do return
+	defer { _ = ui.chores_stop(WINDOW_TEST_HANDOFF_BOUND) }
+	survivor := window_open(app, retiring.win.size, show = false)
+	if !testing.expect(t, survivor != nil) do return
+	borrow := Retirement_Borrow {state = retiring.ui}
+	worker := retirement_borrow_start(&borrow)
+	if !testing.expect(t, worker != nil) do return
+	defer if worker != nil { window_test_signal(&borrow.resume); host.thread_join(worker) }
+	if !testing.expect(t, window_test_wait(&borrow.started), "The font worker holds its borrow.") do return
+	window_close(app, retiring)
+	if !testing.expect(t, app.retired_windows == retiring) do return
+
+	link := ui.task_link(survivor.ui)
+	if !testing.expect(t, link != nil) do return
+	defer ui.task_link_release(link)
+	ui.task_link_post(link, proc(_: rawptr, _: u64) { panic("Shutdown delivered a reply.") },
+		&borrow, proc(data: rawptr) {
+			borrow        := (^Retirement_Borrow)(data)
+			borrow.lost_on = sync.current_thread_id()
+			window_test_signal(&borrow.resume)
+		})
+	if !testing.expect(t, ui.posts_pending(survivor.ui)) do return
+
+	storage: ui.Storage_Close
+	windows_shutdown_begin(app, &storage)
+	app_ui_end(app, &storage)
+	browser_shutdown_storage(app, &storage)
+	host.thread_join(worker)
+	worker = nil
+	testing.expect(t, borrow.resumed && borrow.lost_on != sync.current_thread_id())
+	testing.expect(t, app.retired_windows == nil)
+}

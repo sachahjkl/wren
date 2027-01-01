@@ -9,14 +9,17 @@
 #import "std:sync"
 time :: #import "std:temporal"
 #import "std:testing"
+#import "trame:config"
 #import "trame:instance"
 #import "trame:platform"
 prefs_page :: #import "trame:prefs_page"
 setup :: #import "trame:setup"
 #import "trame:tasks"
+#import "trame:store"
 ui_devtools :: #import "trame:devtools"
 #import "trame:ui"
 #import "trame:update"
+#import "wb:base"
 #import "wb:host"
 
 @(private = "file")
@@ -468,4 +471,279 @@ browser_shutdown_startup_rollback_releases_claim :: proc(t: ^testing.T) {
 	outcome, owner := instance.acquire(options, nil)
 	testing.expect_value(t, outcome, instance.Outcome.First)
 	instance.owner_stop(&owner)
+}
+
+@(private = "file")
+Shutdown_Work_Probe :: struct {
+	allocator: Allocator,
+	temporary: Allocator,
+	context_kept, temporary_owned, off_main: bool,
+	owner_reply, worker_done: bool,
+	native_runs:  int,
+	native_bound: time.Duration,
+}
+
+@(private = "file")
+shutdown_probe_work :: proc(data: rawptr) {
+	probe := (^Shutdown_Work_Probe)(data)
+	probe.context_kept    = context.allocator == probe.allocator
+	probe.temporary_owned = context.temp_allocator != probe.temporary
+	probe.off_main        = !platform.is_main_thread()
+	probe.worker_done     = true
+}
+
+@(private = "file")
+shutdown_probe_native :: proc(work: proc(rawptr), data: rawptr, bound: time.Duration) -> bool {
+	probe := (^Shutdown_Work_Probe)((^Browser_Shutdown_Work)(data).data)
+	probe.native_runs += 1
+	probe.native_bound = bound
+	return platform.run_shutdown(work, data, bound)
+}
+
+@(test)
+browser_shutdown_main_thread_pumps_and_keeps_loop_replies :: proc(t: ^testing.T) {
+	if !testing.expect(t, platform.is_main_thread()) do return
+	browser_shutdown_full = true
+	defer browser_shutdown_full = false
+	probe := Shutdown_Work_Probe {allocator = context.allocator, temporary = context.temp_allocator}
+	browser_shutdown_work("native shutdown fixture", shutdown_probe_work, &probe, run_native = shutdown_probe_native)
+	testing.expect_value(t, probe.native_runs, 1)
+	UNBOUNDED_NATIVE_WAIT :: time.Duration(0) // Full shutdown disables the native wait limit.
+	testing.expect_value(t, probe.native_bound, UNBOUNDED_NATIVE_WAIT)
+	testing.expect(t, probe.worker_done && probe.off_main && probe.context_kept && probe.temporary_owned)
+
+	app := app_make()
+	app_loop_init(app)
+	app_pools_init(app, 1)
+	defer app_free(app)
+	probe.worker_done = false
+	host.run_blocking(&app.blocking, shutdown_probe_work, proc(data: rawptr) {
+			probe := (^Shutdown_Work_Probe)(data)
+			probe.owner_reply = platform.is_main_thread() && probe.worker_done
+		}, &probe)
+	browser_shutdown_settle(app, "shutdown fixture replies")
+	testing.expect(t, probe.owner_reply)
+}
+
+@(test)
+browser_shutdown_offscreen_harness_uses_its_owner :: proc(t: ^testing.T) {
+	// The owner check needs a window handle and no rendered content.
+	HARNESS_VIEWPORT :: [1, 1]
+	Probe :: struct { work: Shutdown_Work_Probe, offscreen, off_main: bool }
+	result: Probe
+	if !testing.expect(t, host.thread_call(proc(data: rawptr) {
+				result         := (^Probe)(data)
+				result.off_main = !platform.is_main_thread()
+				window         := platform.open_window_offscreen("shutdown harness", HARNESS_VIEWPORT)
+				if window == nil do return
+				defer platform.destroy_window(window)
+				result.offscreen = platform.is_offscreen(window)
+				result.work      = {allocator = context.allocator, temporary = context.temp_allocator}
+				browser_shutdown_work("offscreen shutdown fixture", shutdown_probe_work, &result.work,
+					run_native = shutdown_probe_native)
+			}, &result, "offscreen owner")) do return
+	testing.expect_value(t, result.work.native_runs, 0)
+	testing.expect(t, result.offscreen && result.off_main && result.work.worker_done && result.work.off_main &&
+		result.work.context_kept && result.work.temporary_owned)
+}
+
+@(test)
+browser_shutdown_withdraws_both_window_kinds_after_closing_posts :: proc(t: ^testing.T) {
+	trace: Detached_View_Trace
+	app, owner, view := detached_view_fixture(t, &trace)
+	if view == nil do return
+	other := window_open(app, owner.win.size, show = false)
+	if !testing.expect(t, other != nil) do return
+	owner.win.paint_requested, other.win.paint_requested, view.win.paint_requested = false, false, false
+	frame := proc(_: rawptr) { panic("A closing window entered a frame.") }
+	owner.win.on_frame, other.win.on_frame, view.win.on_frame = frame, frame, frame
+	browser_shutdown_close_posts(app)
+	testing.expect(t, !ui.post(owner.ui, proc(_: rawptr, _: u64) {}))
+	testing.expect(t, !ui.post(other.ui, proc(_: rawptr, _: u64) {}))
+	testing.expect(t, !ui.post(&view.state, proc(_: rawptr, _: u64) {}))
+	browser_shutdown_withdraw_windows(app, proc(window: ^platform.Window) {
+			assert(window.on_frame == nil)
+			window.paint_requested = true
+		})
+	testing.expect(t, owner.win.paint_requested && other.win.paint_requested && view.win.paint_requested)
+	browser_shutdown_withdraw_windows(app, proc(_: ^platform.Window) { panic("A window was withdrawn twice.") })
+}
+
+@(test)
+browser_shutdown_keeps_the_native_scope_through_window_destruction :: proc(t: ^testing.T) {
+	if !testing.expect(t, platform.is_main_thread()) do return
+	Probe :: struct { deadline: time.Monotonic_Instant, destroyed_on_main, nested_admitted: bool }
+
+	for existing_scope in [false, true] {
+		folder, error := os.make_directory_temp("", "wren-native-shutdown-*", context.temp_allocator)
+		if !testing.expect_value(t, error, os.Error.None) do return
+		defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+		app := app_start({"--headless", "--no-single-instance", "--profile", folder,
+				"--pref", "blocker.update.enabled=false", "--pref", "webgl.gpu_start_ahead=false", "about:blank"})
+		if !testing.expect(t, app != nil) do return
+
+		// Keep the probe scope open past Wren's shutdown deadline.
+		SCOPE_BOUND :: time.Minute
+		probe      := Probe {deadline = time.monotonic_advance(time.monotonic_now(), SCOPE_BOUND)}
+		owns_scope := existing_scope && platform.shutdown_begin(probe.deadline)
+		if existing_scope && !testing.expect(t, owns_scope) {
+			_ = app_stop(app)
+			return
+		}
+		defer if owns_scope { platform.shutdown_end() }
+
+		_, _ = platform.window_on_destroy(active_window(app).win, proc(_: ^platform.Window, data: rawptr) {
+				probe := (^Probe)(data)
+				probe.destroyed_on_main = platform.is_main_thread()
+				probe.nested_admitted   = platform.shutdown_begin(probe.deadline)
+				defer if probe.nested_admitted { platform.shutdown_end() }
+			}, &probe)
+		testing.expect(t, app_stop(app, process_ends = true))
+		testing.expect(t, probe.destroyed_on_main && !probe.nested_admitted,
+			"The last native window was destroyed on the main thread under a shutdown scope.")
+
+		admitted := platform.shutdown_begin(probe.deadline)
+		if admitted { owns_scope = false }
+		defer if admitted { platform.shutdown_end() }
+		testing.expect_value(t, admitted, !existing_scope)
+	}
+}
+
+@(test)
+browser_shutdown_worker_refuses_launch_after_deadline :: proc(t: ^testing.T) {
+	// Use a deadline at the current instant. No scheduling delay or sleep is needed to expire it.
+	deadline   := time.monotonic_now()
+	executable := strings.clone("replacement", context.allocator) or { return }
+	request    := Browser_Relaunch {.executable, allocator = context.allocator}
+	testing.expect(t, !browser_shutdown_relaunch(request, 0, false,
+			launch_copy = proc(_: string, _: []string, _: string) -> bool { return true }, deadline = deadline),
+		"The launch worker must refuse a request after the full shutdown budget.")
+}
+
+@(test)
+browser_shutdown_failed_profile_write_prevents_relaunch :: proc(t: ^testing.T) {
+	for retry in ([]bool { false, true }) {
+		folder, error := os.make_directory_temp("", "wren-final-profile-*", context.temp_allocator)
+		if !testing.expect_value(t, error, os.Error.None) do return
+		defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+		app := app_make()
+		app_prefs_init(app)
+		app_loop_init(app)
+		app_pools_init(app, 1)
+		defer { recovery_destroy(); app_free(app) }
+
+		app.profile_dir = folder
+		recovery_start(app, true)
+		recovery_ready(app)
+		recovery_stop_updates(app)
+		marker := path.join(folder, MARKER_FILE, allocator = context.temp_allocator)
+		if !testing.expect(t, os.exists(marker)) do return
+		session := session_path(app)
+		SESSION :: "wren-session 2\ncurrent 0\ntab data:text/plain,latest\n"
+		host.profile_file_init(&app.recovery.writes.session, &app.writer, session)
+		host.profile_file_write(&app.recovery.writes.session, SESSION)
+		host.file_writer_flush(&app.writer)
+
+		prefs_path := path.join(folder, "prefs.txt", allocator = context.temp_allocator)
+		if !testing.expect_value(t, os.make_directory(prefs_path), os.Error.None) do return
+		if !profile_preferences_test_start(t, app, prefs_path) do return
+		testing.expect_value(t, config.set_string(&app.prefs, "network.user_agent", "latest preferences"), config.Set_Error.None)
+		profile_prefs_sync(app)
+		testing.expect(t, !store.writer_drain(&app.prefs_writer.file))
+		testing.expect(t, config.user_writer_failed(&app.prefs_writer))
+		if retry && !testing.expect_value(t, os.remove(prefs_path), os.Error.None) do return
+
+		saved := profile_finish(app)
+		testing.expect_value(t, saved, retry)
+		testing.expect(t, !os.exists(marker), "A preference failure must not make an older crash snapshot take precedence.")
+		latest, read_error := os.read_entire_file(session, context.temp_allocator)
+		testing.expect_value(t, read_error, os.Error.None)
+		testing.expect_value(t, string(latest), SESSION)
+		if retry {
+			text, prefs_error := os.read_entire_file(prefs_path, context.temp_allocator)
+			testing.expect_value(t, prefs_error, os.Error.None)
+			testing.expect(t, strings.contains(string(text), "network.user_agent\tlatest preferences\n"))
+		}
+		request := Browser_Relaunch {executable = "test replacement"}
+		relaunched := browser_shutdown_relaunch(request, 0, false, saved,
+			proc(_: string, _: []string, _: string) -> bool { return true })
+		testing.expect_value(t, relaunched, retry)
+	}
+}
+
+@(private = "file")
+prefs_wait_for_saver :: proc(app: ^App, window: ^platform.Window) -> bool {
+	// The deadline bounds failure to publish a wake. It does not measure saver speed.
+	SAVER_WAKE_BOUND :: 3 * time.Second
+	// Round a positive sub-millisecond wait up to avoid an indefinite platform wait.
+	MINIMUM_WAIT_MS :: 1
+	end := time.monotonic_advance(time.monotonic_now(), SAVER_WAKE_BOUND)
+
+	for !app.prefs_writer_pending.load(.Seq_Cst) {
+		remaining := time.monotonic_diff(time.monotonic_now(), end)
+		if remaining <= 0 do return false
+		platform.wait_event(window, max(int(time.duration_milliseconds(remaining)), MINIMUM_WAIT_MS))
+		_ = platform.poll_events(window, false)
+	}
+
+	return true
+}
+
+@(test)
+profile_preferences_wake_retries_and_reports_after_the_primary_closes :: proc(t: ^testing.T) {
+	dir, error := os.make_directory_temp("", "wren-prefs-wake-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer _ = os.remove_all(dir)
+	app, first, second := shutdown_window_fixture(t)
+	if app == nil do return
+	defer app_free(app)
+	prefs_path := path.join(dir, "prefs.txt", allocator = context.temp_allocator)
+	testing.expect_value(t, config.set_string(&app.prefs, prefs_page.MESSAGES_PREF, "window"), config.Set_Error.None)
+	if !profile_preferences_test_start(t, app, prefs_path) do return
+	profile_prefs_bind(app)
+	if !testing.expect(t, app.prefs_writer.wake_bound.load(.Acquire)) do return
+	testing.expect_value(t, app.prefs_writer_timer, base.NIL_HANDLE)
+
+	NAME :: "network.user_agent"
+	// Trame's private config.BATCH_INLINE_BYTES is 512. The value alone must force the saver to provision storage.
+	JOURNAL_INLINE_BYTES :: 512
+	payload: [JOURNAL_INLINE_BYTES + 1]u8
+
+	for &value in payload { value = 'a' }
+
+	testing.expect_value(t, config.set_string(&app.prefs, NAME, string(payload[:])), config.Set_Error.None)
+	profile_prefs_sync(app)
+	if !testing.expect(t, app.prefs_writer.version != app.prefs.user_version) do return
+	if !testing.expect(t, prefs_wait_for_saver(app, first.win), "the saver announced retry readiness") do return
+	if !testing.expect(t, store.writer_drain(&app.prefs_writer.file)) do return
+
+	// The readiness wake has completed on the old window. The successor will not receive that wake.
+	window_close(app, first)
+	if !testing.expect(t, window_front(app) == second && second.primary) do return
+	window_activate(app, second)
+	// Pending work must refuse the wait. Keep a positive bound if the regression recurs.
+	IDLE_PROBE_WAIT_MS :: 1
+	testing.expect(t, !window_wait_idle(app, second, IDLE_PROBE_WAIT_MS), "pending preferences prevent an idle wait after retargeting")
+	profile_prefs_turn(app)
+	testing.expect_value(t, app.prefs_writer.version, app.prefs.user_version)
+	if !testing.expect(t, store.writer_drain(&app.prefs_writer.file)) do return
+	written, read_error := os.read_entire_file(prefs_path, context.temp_allocator)
+	if !testing.expect_value(t, read_error, os.Error.None) do return
+	testing.expect(t, strings.contains(string(written), string(payload[:])))
+
+	if !testing.expect_value(t, os.remove(prefs_path), os.Error.None) do return
+	if !testing.expect_value(t, os.make_directory(prefs_path), os.Error.None) do return
+	testing.expect_value(t, config.set_string(&app.prefs, NAME, "retry after disk failure"), config.Set_Error.None)
+	profile_prefs_sync(app)
+	if !testing.expect(t, prefs_wait_for_saver(app, second.win), "the saver reported failure without an autosave turn") do return
+	profile_prefs_turn(app)
+	testing.expect(t, app.announcer.window == second.win, "the current window owns the failure notice")
+	testing.expect(t, !config.user_writer_failed(&app.prefs_writer), "the UI consumed the failure once")
+
+	if !testing.expect_value(t, os.remove(prefs_path), os.Error.None) do return
+	testing.expect(t, profile_prefs_stop(app))
+	latest, latest_error := os.read_entire_file(prefs_path, context.temp_allocator)
+	if testing.expect_value(t, latest_error, os.Error.None) {
+		testing.expect(t, strings.contains(string(latest), "\tretry after disk failure\n"))
+	}
 }

@@ -1,0 +1,70 @@
+#module browser
+
+#import "std:memory"
+#import "trame:platform"
+#import "wb:base"
+
+@(private)
+Loop_Wake :: struct {
+	target:  Atomic(^Loop_Wake_Target),
+	readers: Atomic(int),
+	retired: ^Loop_Wake_Target,
+}
+
+@(private)
+Loop_Wake_Target :: struct {
+	target: platform.Wake_Target,
+	next:   ^Loop_Wake_Target,
+}
+
+@(private)
+loop_wake_target_make :: proc(window: ^platform.Window) -> ^Loop_Wake_Target {
+	target := platform.wake_target_acquire(window)
+	if target == nil do return nil
+	return memory.new_clone(Loop_Wake_Target { .target }, base.process_allocator()) or {
+		platform.wake_target_release(target)
+		return nil
+	}
+}
+
+@(private)
+loop_wake_borrow :: proc(wake: ^Loop_Wake) -> platform.Wake_Target {
+	_ = wake.readers.add(1, .Seq_Cst)
+	if current := wake.target.load(.Seq_Cst); current != nil do return current.target
+	return nil
+}
+
+@(private)
+loop_wake_return :: proc(wake: ^Loop_Wake) {
+	_ = wake.readers.sub(1, .Seq_Cst)
+}
+
+// On Linux this also runs in a signal handler. The sender never reclaims a target.
+@(private)
+loop_wake_signal :: proc(wake: ^Loop_Wake) {
+	target := loop_wake_borrow(wake)
+	defer loop_wake_return(wake)
+	platform.wake_target_signal(target)
+}
+
+// Only the interface thread retires a target, after it has replaced the published route.
+@(private)
+loop_wake_retire :: proc(wake: ^Loop_Wake, target: ^Loop_Wake_Target) {
+	if target == nil do return
+	target.next, wake.retired = wake.retired, target
+}
+
+// A sender that read a retired target already incremented readers before publication changed.
+@(private)
+loop_wake_collect :: proc(wake: ^Loop_Wake) {
+	if wake.retired == nil || wake.readers.load(.Seq_Cst) != 0 do return
+
+	for target := wake.retired; target != nil; {
+		next := target.next
+		platform.wake_target_release(target.target)
+		memory.free(target, base.process_allocator())
+		target = next
+	}
+
+	wake.retired = nil
+}

@@ -17,7 +17,6 @@
 #import "trame:render"
 #import "trame:ui"
 #import "wb:base"
-#import "wb:host"
 #import "wb:testenv/fixture"
 #import "wb:dom"
 #import "wb:fetch"
@@ -1282,7 +1281,12 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	app_prefs_init(app)
 	app_settings_read(app)
 	defer config_view_destroy(&app.config_view)
-	defer profile_writes_destroy(&app.recovery.writes)
+	dir := (strings.concatenate([]string {"build/tmp/config_ui_save_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	fixture.folder(dir)
+	defer fixture.remove_tree(dir)
+	prefs_path := fmt.temp("{}/prefs.txt", dir)
+	if !profile_preferences_test_start(t, app, prefs_path) do return
+	defer _ = profile_prefs_stop(app)
 
 	fonts: font.State
 	font.init(&fonts)
@@ -1419,13 +1423,7 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 
 	// 6. Save edited prefs to prefs.txt and reload into a fresh registry (startup order: load_file before register_all_prefs).
 	edit_and_blur(t, app, s, ui_font, "network.user_agent", "Mozilla/5.0 PersistedWren/9.9")
-	dir := (strings.concatenate([]string {"build/tmp/config_ui_save_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	fixture.folder(dir)
-	defer fixture.remove_tree(dir)
-	prefs_path := (strings.concatenate([]string {dir, "/prefs.txt"}, context.temp_allocator) or_else "")
-	app_pools_init(app, 1)
-	profile_prefs_save(app, prefs_path)
-	host.blocking_settle(&app.blocking)
+	testing.expect(t, profile_prefs_stop(app))
 
 	reloaded := config.prefs_make()
 	defer config.prefs_destroy(&reloaded)

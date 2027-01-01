@@ -187,7 +187,7 @@ history_store_lifecycle :: proc(t: ^testing.T) {
 	history_update_title(&g, last, "Odin", "https://odin-lang.org/favicon.ico")
 	history_record_visit(&g, &last, "https://example.com/", "Example", limits)
 	testing.expect_value(t, g.visits.count, 2)
-	history_shutdown(&g)
+	testing.expect(t, history_shutdown(&g))
 
 	reloaded: Global_History
 	history_init(&reloaded, h, limits)
@@ -199,4 +199,16 @@ history_store_lifecycle :: proc(t: ^testing.T) {
 	ids := []u64 {reloaded.visits.data[0].id}
 	history_remove(&reloaded, ids)
 	testing.expect_value(t, reloaded.visits.count, 1)
+}
+
+@(test)
+history_shutdown_reports_an_unwritten_snapshot :: proc(t: ^testing.T) {
+	dir, error := os.make_directory_temp("", "wren-history-close-*", context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	defer base.remove_tree(dir)
+	// A directory at the destination prevents replacement without depending on file permissions.
+	path := strings.concatenate({ dir, "/history" }, context.allocator) or { return }
+	if !testing.expect_value(t, os.make_directory(path), os.Error.None) { memory.free(path, context.allocator); return }
+	history := Global_History {.path, compact = true}
+	testing.expect(t, !history_shutdown(&history))
 }

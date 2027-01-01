@@ -4,6 +4,7 @@
 #import "std:collections"
 #import "std:testing"
 #import "trame:platform"
+#import "trame:ui"
 #import "wb:fetch"
 #import "wb:host"
 #import "wb:url"
@@ -42,7 +43,10 @@ finder_test_end :: proc(app: ^App) {
 	// Run only cancelled fetch starts. The assertions concern delivery before any file access.
 	host.loop_drain(&app.loop)
 	fetch.loader_destroy(&app.loader)
-	windows_destroy_ui(app)
+	storage: ui.Storage_Close
+	windows_destroy_ui_begin(app, &storage)
+	windows_retirement_shutdown(app)
+	browser_shutdown_storage(app, &storage)
 	windows_destroy(app)
 	app_free(app)
 }

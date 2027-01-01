@@ -1,0 +1,149 @@
+#module browser
+
+#import "base:target"
+fmt :: #import "std:format"
+#import "std:log"
+#import "std:os"
+#import "std:path"
+#import "std:strings"
+#import "std:testing"
+crash :: #import "trame:crash"
+tk_log :: #import "trame:log"
+#import "trame:testkit"
+#import "trame:toolbox"
+#import "wb:base"
+#import "wb:host"
+
+@(private = "file") DIAGNOSTICS_TEST_FOLDER :: "WREN_DIAGNOSTICS_TEST_FOLDER"
+
+@(private = "file")
+diagnostics_test_child :: proc(t: ^testing.T) {
+	folder     := testkit.temp_folder(t, "wren-diagnostics")
+	exe, error := os.executable_path(context.temp_allocator)
+	if !testing.expect_value(t, error, os.Error.None) do return
+	env := toolbox.env_with({DIAGNOSTICS_TEST_FOLDER, testing.TEST_FILTER_VARIABLE},
+		fmt.temp("{}={}", DIAGNOSTICS_TEST_FOLDER, folder), fmt.temp("{}={}", testing.TEST_FILTER_VARIABLE, t.name))
+	child, spawn_error := os.process_run({command = {exe}, .env}, context.temp_allocator)
+	if !testing.expect_value(t, spawn_error, os.Error.None) do return
+	testing.expectf(t, child.exit_code == 0, "Child: {}\n{}", string(child.stdout_bytes), string(child.stderr_bytes))
+}
+
+@(private = "file")
+diagnostics_test_args :: proc(profile: string) -> [9]string {
+	return {"--headless", "--no-single-instance", "--profile", profile,
+		"--pref", "blocker.update.enabled=false", "--pref", "webgl.gpu_start_ahead=false", "about:blank"}
+}
+
+@(test)
+program_diagnostics_embedded_start_does_not_claim_a_report_folder :: proc(t: ^testing.T) {
+	folder, child := os.lookup_env(DIAGNOSTICS_TEST_FOLDER, context.temp_allocator)
+	if !child { diagnostics_test_child(t); return }
+
+	for name in ([]string { "first", "second" }) {
+		profile := path.join(folder, name, allocator = context.temp_allocator)
+		args    := diagnostics_test_args(profile)
+		app     := app_start(args)
+		if !testing.expect(t, app != nil) do return
+		testing.expect_value(t, crash.report_dir(), "")
+		testing.expect(t, base.process_context().logger.data == nil)
+		testing.expect(t, !diagnostics_admit(.Standalone))
+		testing.expect(t, app_stop(app))
+	}
+}
+
+@(test)
+program_diagnostics_standalone_refuses_another_profile_before_startup :: proc(t: ^testing.T) {
+	folder, child := os.lookup_env(DIAGNOSTICS_TEST_FOLDER, context.temp_allocator)
+	if !child { diagnostics_test_child(t); return }
+
+	first := path.join(folder, "standalone", allocator = context.temp_allocator)
+	args  := diagnostics_test_args(first)
+	app   := app_start_mode(args, .Standalone)
+	if !testing.expect(t, app != nil) do return
+	defer if app != nil { _ = app_stop(app); program_log_close() }
+	testing.expect(t, app.owns_crash_session)
+	testing.expect_value(t, app.crash_settings_owner, target.OS == .Linux || target.OS == .Windows)
+	testing.expect_value(t, crash.report_dir(), fmt.temp("{}/crashes", first))
+	marker := path.join(crash.report_dir(), crash.session_file(u64(os.pid()), context.temp_allocator), allocator = context.temp_allocator)
+	testing.expect(t, os.exists(marker))
+	logger, logged := base.process_logger()
+	if !testing.expect(t, logged) do return
+	OWNER\ _MESSAGE :: "standalone diagnostic owner"
+	REFUSED_MESSAGE :: "a line from the different profile"
+	push_context (logger = logger) { log.info(OWNER_MESSAGE) }
+
+	Probe :: struct { profile: string, inherited, admitted: bool }
+	probe := Probe {profile = path.join(folder, "different", allocator = context.temp_allocator)}
+	if !testing.expect(t, host.thread_call(proc(data: rawptr) {
+				probe  := (^Probe)(data)
+				context = base.process_context()
+				probe.inherited = context.logger.data != nil
+				args  := diagnostics_test_args(probe.profile)
+				other := app_start(args)
+				if other != nil {
+					probe.admitted = true
+					log.info(REFUSED_MESSAGE)
+					_ = app_stop(other)
+				}
+			}, &probe, "different diagnostic profile")) do return
+	testing.expect(t, probe.inherited && !probe.admitted)
+	testing.expect(t, !os.exists(probe.profile))
+
+	has_tail := app.crash_settings_owner
+	testing.expect(t, app_stop(app))
+	app = nil
+	program_log_close()
+	testing.expect(t, !os.exists(marker))
+	_, still_logged := base.process_logger()
+	testing.expect(t, !still_logged)
+	log_path     := path.join(first, "logs", APP_NAME + ".log", allocator = context.temp_allocator)
+	bytes, error := os.read_entire_file(log_path, context.temp_allocator)
+	if testing.expect_value(t, error, os.Error.None) {
+		testing.expect(t, strings.contains(string(bytes), OWNER_MESSAGE))
+		testing.expect(t, !strings.contains(string(bytes), REFUSED_MESSAGE))
+	}
+	if has_tail {
+		// Read the full tail so a short buffer cannot hide the refused message.
+		output: [tk_log.TAIL_BYTES]u8
+		text := string(output[:tk_log.tail_read(&crash_log_tail, output)])
+		testing.expect(t, strings.contains(text, OWNER_MESSAGE))
+		testing.expect(t, !strings.contains(text, REFUSED_MESSAGE))
+	}
+}
+
+@(test)
+program_diagnostics_private_does_not_open_the_original_profile_log :: proc(t: ^testing.T) {
+	folder, child := os.lookup_env(DIAGNOSTICS_TEST_FOLDER, context.temp_allocator)
+	if !child { diagnostics_test_child(t); return }
+
+	original := path.join(folder, "original", allocator = context.temp_allocator)
+	app := app_start_mode({"--headless", "--no-single-instance", "--profile", original, "--private",
+			"--pref", "blocker.update.enabled=false", "--pref", "webgl.gpu_start_ahead=false", "about:blank"}, .Standalone)
+	if !testing.expect(t, app != nil) do return
+	defer { _ = app_stop(app); program_log_close() }
+	testing.expect(t, app.private && app.owns_crash_session)
+	testing.expect(t, app.profile_dir != original)
+	testing.expect_value(t, crash.report_dir(), fmt.temp("{}/crashes", app.profile_dir))
+	_, logged := base.process_logger()
+	testing.expect(t, !logged)
+	testing.expect(t, !diagnostics_admit(.Embedded))
+	testing.expect(t, !os.exists(path.join(original, "logs", allocator = context.temp_allocator)))
+}
+
+@(test)
+program_diagnostics_refused_crash_claim_does_not_publish_a_log :: proc(t: ^testing.T) {
+	folder, child := os.lookup_env(DIAGNOSTICS_TEST_FOLDER, context.temp_allocator)
+	if !child { diagnostics_test_child(t); return }
+
+	owner, _ := crash.install_once({program = "another owner", report_dir = folder})
+	if !testing.expect(t, owner) do return
+	profile := path.join(folder, "refused", allocator = context.temp_allocator)
+	args    := diagnostics_test_args(profile)
+	app     := app_start_mode(args, .Standalone)
+	testing.expect(t, app == nil)
+	if app != nil { _ = app_stop(app); program_log_close() }
+	testing.expect_value(t, crash.report_dir(), folder)
+	_, logged := base.process_logger()
+	testing.expect(t, !logged)
+	testing.expect(t, !os.exists(path.join(profile, "logs", allocator = context.temp_allocator)))
+}

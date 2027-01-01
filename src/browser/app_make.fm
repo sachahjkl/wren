@@ -77,6 +77,8 @@ app_prefs_init :: proc(app: ^App, values: []string = nil) -> (refused: string) {
 
 @(private = "file")
 app_prefs_end :: proc(app: ^App) {
+	_ = profile_prefs_stop(app)
+	memory.free(app.prefs_path, context.allocator)
 	demos_release(app)
 	memory.free(app.system_downloads, context.allocator)
 	app.system_downloads = ""
@@ -118,13 +120,19 @@ app_pools_init :: proc(app: ^App, workers: int) {
 	app.made += {.Pools}
 }
 
-app_pools_end :: proc(app: ^App) {
+app_pools_end :: proc(app: ^App, keep_writer: bool = false) {
 	// (the browser flushed at exit already, in profile_save: this is for a program that did not; no job of the writer is
 	// left out when the pool ends, and a file written later goes on this thread)
 	host.file_writer_flush(&app.writer)
 	file_drop_stop(app)
 	clipboard_workers_shutdown(app)
-	host.blocking_destroy(&app.blocking)
+	if browser_shutdown_full {
+		host.blocking_destroy(&app.blocking, proc(work: host.Task_Proc, data: rawptr) {
+				browser_shutdown_work("blocking pool workers", work, data)
+			})
+	} else {
+		host.blocking_destroy(&app.blocking)
+	}
 	page.discard_document_jobs(&app.loop)
 	host.discard_posted(&app.loop, file_drop_ready, file_drop_discard)
 	downloads_exists_end(app)
@@ -133,7 +141,8 @@ app_pools_end :: proc(app: ^App) {
 	vault_passkey_discard_posted(app)
 	journal_discard_posted(app)
 	user_stylesheet_destroy(app)
-	host.file_writer_destroy(&app.writer)
+	// Downloads can still publish their final list after the pool stops.
+	if !keep_writer { host.file_writer_destroy(&app.writer) }
 	app.made -= {.Pools}
 }
 
@@ -194,12 +203,8 @@ app_ui_init :: proc(app: ^App) {
 }
 
 app_ui_end :: proc(app: ^App, storage: ^ui.Storage_Close) {
-	for window in collections.to_slice(&app.windows) { ui.file_pickers_destroy_begin(window.ui, storage) }
-
-	for window in collections.to_slice(&app.view_windows) { ui.file_pickers_destroy_begin(&window.state, storage) }
-
-	views_end_begin(app, storage)
-	windows_destroy_ui(app)
+	windows_destroy_ui_begin(app, storage)
+	windows_retirement_shutdown(app)
 	prefs_page.changelog_destroy(&app.changelog) // (the What's new page's state: settings_page.odin)
 	prefs_page.themes_file_destroy(&app.themes_file)
 	ui.theme_destroy(&app.theme)
@@ -244,6 +249,7 @@ app_free :: proc(app: ^App) {
 		browser_shutdown_close_posts(app)
 		setup_shutdown_begin(app)
 	}
+	settings_page_destroy(&app.bare)
 	shell_actions_destroy(app)
 	if app.tab_ids.count > 0 {
 		windows_forget_tabs(app)
@@ -271,7 +277,11 @@ app_free :: proc(app: ^App) {
 	palette_window_destroy(&app.bare.own.palette, &storage)
 	palette_table_destroy(&app.pal)
 	commands_destroy(&app.cmds)
-	if had_ui { app_ui_end(app, &storage) }
+	if had_ui {
+		app_ui_end(app, &storage)
+	} else {
+		for window in collections.to_slice(&app.windows) { settings_page_destroy(window) }
+	}
 	browser_shutdown_storage(app, &storage)
 	if .Renderer in app.made { app_renderer_end(app) }
 	if .Window in app.made { app_windows_end(app) }
@@ -282,9 +292,11 @@ app_free :: proc(app: ^App) {
 	licence_stop(app) // license_shell.odin (after the windows' toolkit states: no answer of its tasks comes any more)
 	if .Loop in app.made { app_loop_end(app) }
 	if .Prefs in app.made { app_prefs_end(app) }
+	loop_wake_collect(&app.loop_wake)
 	collections.destroy(&app.tab_ids)
 	collections.destroy(&app.bare.tabs)
 	memory.free(app.wchrome.address_home, context.allocator)
+	memory.free(app.emoji_path, context.allocator)
 	memory.free(app.relaunch, context.allocator)
 	update_restart_options_free(app.update_restart_options)
 	if the_app == app {

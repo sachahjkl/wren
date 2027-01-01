@@ -6,45 +6,52 @@
 // opens it (crash_recovery.odin). Nothing is sent anywhere. wrentool crash-symbolize names a release's frames from its map.
 
 #import "std:strings"
-#import "std:sync"
 #import "wb:host"
-@(require) #import "wb:base"
+#import "wb:base"
 crash :: #import "trame:crash"
 tk_log :: #import "trame:log"
 
-// What the [settings] section of a report can hold: the user's preferences file, cut there.
-@(private = "file") CRASH_SETTINGS_BYTES :: 16 * 1024
+// Bound the report's preferences section even if the user's file is large.
+@(private) CRASH_SETTINGS_BYTES :: 16 * 1024
+@(private) Crash_Settings :: crash.Text_Snapshot(CRASH_SETTINGS_BYTES)
 
-// The user's preferences as their file last had them, for the crash handler, which may neither allocate nor take a lock (a torn
-// copy while a write is under way only cuts the section).
-@(private = "file")
-crash_settings: struct {
-	buf: [CRASH_SETTINGS_BYTES]u8,
-	n:   Atomic(int), // (atomic)
+// The handler retains this source for the process, including after its App is gone.
+@(private)
+crash_settings: Crash_Settings
+
+@(private)
+crash_log_tail: tk_log.Tail
+
+@(private)
+Diagnostics_Mode :: enum u8 { Unset, Standalone, Embedded }
+
+@(private)
+diagnostics_mode: Atomic(Diagnostics_Mode)
+
+// Embedded Apps must never inherit the standalone logger through base.process_context.
+@(private)
+diagnostics_admit :: proc(mode: Diagnostics_Mode) -> bool {
+	if _, logged := base.process_logger(); logged do return false
+	previous, first := diagnostics_mode.compare_exchange(.Unset, mode, .Acq_Rel, .Acquire)
+	return first || (previous == .Embedded && mode == .Embedded)
 }
 
-@(private = "file")
-crash_handler_once: sync.Once
-
-// The handler, once for the process, with the profile's folder: before anything that can crash. A report ends with the last lines
-// of the log (program_log.odin; `log_data` its runtime.Logger's data, nil: none), the ones its thread had not written yet included.
-crash_report_install :: proc(app: ^App, log_data: rawptr) {
-	// A second App can reach session startup before the installer reaches process setup.
-	if !sync.once_begin(&crash_handler_once) do return
-	defer sync.once_complete(&crash_handler_once)
-	tail: crash.Source
+// Claim the standalone session on its starting thread. A system handler can own fatal signals without owning this session.
+@(private)
+crash_report_install :: proc(app: ^App) -> bool {
+	report_dir := strings.concatenate([]string { app.profile_dir, "/crashes" }, context.temp_allocator) or { return false }
+	tail       := crash.Source {tk_log.tail_read, &crash_log_tail}
 	#if base.QUEUE_MEMORY {
-		tail = {memory_log_tail, log_data}
-	} else {
-		if log_data != nil { tail = { tk_log.tail, log_data } }
+		tail.text = memory_log_tail
 	}
-	_ = crash.install({
+	app.owns_crash_session, app.crash_settings_owner = crash.install_once({
 			program = APP_NAME, version = APP_VERSION, commit = app_commit(),
-			report_dir = (strings.concatenate([]string {app.profile_dir, "/crashes"}, context.temp_allocator) or_else ""),
-			minidump   = true, // (Windows: WinDbg reads what the text cannot say)
-			settings   = {crash_settings_text, nil},
-			log_tail   = tail,
+			.report_dir,
+			minidump = true, // (Windows: WinDbg reads what the text cannot say)
+			settings = crash.text_source(&crash_settings),
+			log_tail = tail,
 		})
+	return app.owns_crash_session
 }
 
 #if base.QUEUE_MEMORY {
@@ -52,12 +59,13 @@ crash_report_install :: proc(app: ^App, log_data: rawptr) {
 	memory_log_tail :: proc "contextless" (data: rawptr, buffer: []u8) -> int {
 		count := base.memory_crash_text(nil, buffer)
 		if data == nil || count == len(buffer) do return count
-		return count + tk_log.tail(data, buffer[count:])
+		return count + tk_log.tail_read(data, buffer[count:])
 	}
 }
 
 // Finish before runtime setup so the marker covers startup and the first frame can open the report.
 crash_report_begin :: proc(app: ^App) -> bool {
+	if !app.owns_crash_session do return true
 	report: string
 	if !host.thread_call(crash_report_scan, &report, "wren-crash-start") do return false
 	app.recovery.report = report
@@ -71,16 +79,6 @@ crash_report_scan :: proc(data: rawptr) {
 }
 
 // The clean end of the session: the next start reports nothing for it.
-crash_report_end :: proc() { crash.end_session() }
-
-// The user's preferences file as it was last written (profile_prefs_save): what the next report's [settings] says.
-crash_settings_keep :: proc(text: string) {
-	n := copy(crash_settings.buf[:], text)
-	crash_settings.n.store(n, .Release)
-}
-
-@(private = "file")
-crash_settings_text :: proc "contextless" (_: rawptr, buf: []u8) -> int {
-	n := crash_settings.n.load(.Acquire)
-	return copy(buf, crash_settings.buf[:n])
+crash_report_end :: proc(app: ^App) {
+	if app.owns_crash_session { crash.end_session() }
 }

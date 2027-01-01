@@ -134,9 +134,9 @@ instance_owns_profile :: proc(app: ^App) -> bool { return app.profile_instance !
 instance_begin :: proc(app: ^App) -> bool {
 	start := app.profile_instance
 	if start == nil do return true
-	window := (^platform.Window)(app.wake_target.load(.Acquire))
-	if window == nil do return false
-	start.wake_target.store(window)
+	front := window_front(app)
+	if front == nil || front.win == nil do return false
+	start.wake_target.store(front.win)
 	profile_instance_init(&start.profile, base.process_allocator(), instance_wake, start)
 	start.serve = true
 	sync.sema_post(&start.proceed)
@@ -209,36 +209,34 @@ instance_window_can_close :: proc(app: ^App, successor: ^platform.Window) -> boo
 // Trame exposes completion as a flag. Only the post-loop worker waits for it.
 @(private = "file") INSTANCE_COMPLETION_INTERVAL :: time.Millisecond
 
-@(private = "file")
-instance_wait_for_close :: proc(data: rawptr) {
-	state := (^Profile_Instance)(data)
-	instance.serve_closing_begin(state.server)
-	deadline := time.monotonic_advance(time.monotonic_now(), INSTANCE_LIFECYCLE_WAIT)
-
-	for !profile_instance_close_done(state) {
-		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 { panic("The instance listener did not close admission.") }
-		threads.sleep(INSTANCE_COMPLETION_INTERVAL)
-	}
-}
-
 instance_end :: proc(app: ^App) {
 	start := app.profile_instance
 	if start == nil || start.profile.server == nil do return
 	state := &start.profile
 	profile_instance_close_begin(state)
-	browser_shutdown_work("instance admission", instance_wait_for_close, state, app.cfg.shutdown_force_ms)
+	Close :: struct { state: ^Profile_Instance, bound: time.Duration }
+	job := Close {state, browser_shutdown_bound(app.cfg.shutdown_force_ms)}
+	browser_shutdown_work("instance admission", proc(data: rawptr) {
+			job := (^Close)(data)
+			instance.serve_closing_begin(job.state.server)
+			started := time.monotonic_now()
+
+			for !profile_instance_close_done(job.state) {
+				if job.bound > 0 && time.monotonic_since(started) >= job.bound { panic("The instance listener did not close admission.") }
+				threads.sleep(INSTANCE_COMPLETION_INTERVAL)
+			}
+		}, &job, app.cfg.shutdown_force_ms)
 	state.phase = .Closed
 
 	for profile_launch_step(state, app, true) {}
 }
 
 @(private = "file")
-instance_wait_for_stop :: proc(data: rawptr) {
-	stop     := (^instance.Stop)(data)
-	deadline := time.monotonic_advance(time.monotonic_now(), INSTANCE_LIFECYCLE_WAIT)
+instance_wait_for_stop :: proc(stop: ^instance.Stop, bound: time.Duration) {
+	started := time.monotonic_now()
 
 	for !instance.serve_stop_done(stop) {
-		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 { panic("The instance listener did not release its owner.") }
+		if bound > 0 && time.monotonic_since(started) >= bound { panic("The instance listener did not release its owner.") }
 		threads.sleep(INSTANCE_COMPLETION_INTERVAL)
 	}
 }
@@ -246,17 +244,20 @@ instance_wait_for_stop :: proc(data: rawptr) {
 @(private)
 instance_release :: proc(start: ^Instance_Startup, force_milliseconds := 0) {
 	if start == nil do return
+	Release :: struct { start: ^Instance_Startup, bound: time.Duration }
+	job := Release {start, browser_shutdown_bound(force_milliseconds)}
 	browser_shutdown_work("instance release", proc(data: rawptr) {
-			start := (^Instance_Startup)(data)
+			job   := (^Release)(data)
+			start := job.start
 			if start.worker != nil {
 				// The acquiring worker releases the raw claim or its rollback guard.
 				sync.sema_post(&start.proceed)
 				host.thread_join(start.worker)
 			} else if start.profile.phase != .Idle {
 				profile_instance_stop_begin(&start.profile)
-				instance_wait_for_stop(&start.profile.stop)
+				instance_wait_for_stop(&start.profile.stop, job.bound)
 			}
 			profile_instance_destroy(&start.profile)
 			memory.free(start, base.process_allocator())
-		}, start, force_milliseconds)
+		}, &job, force_milliseconds)
 }

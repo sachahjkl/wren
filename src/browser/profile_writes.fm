@@ -6,8 +6,10 @@
 // The text of a file is made on the loop thread (it reads the App), by its owner, only when what it holds changed.
 
 fmt :: #import "std:format"
+#import "std:log"
 #import "std:strings"
 config :: #import "trame:config"
+crash :: #import "trame:crash"
 #import "wb:base"
 #import "wb:cookies"
 #import "wb:fetch"
@@ -40,6 +42,22 @@ profile_writer_init :: proc(app: ^App) {
 	host.file_writer_init(&app.writer, &app.loop, &app.blocking, profile_tell, app)
 }
 
+// Keep the writer until the last owners finish and recovery can select the saved session.
+@(private)
+profile_finish :: proc(app: ^App, startup_failed: bool = false) -> bool {
+	host.shutdown_step("host.blocking_destroy")
+	app_pools_end(app, keep_writer = true)
+	host.shutdown_step("downloads_shutdown")
+	downloads_shutdown(app)
+	prefs_saved := profile_prefs_stop(app)
+	host.shutdown_step("recovery_end")
+	// The pool's final flush can save a session that the first flush could not write.
+	recovery_saved := recovery_end(app)
+	saved := prefs_saved && (startup_failed || recovery_saved) && host.file_writer_saved(&app.writer)
+	host.file_writer_destroy(&app.writer)
+	return saved
+}
+
 @(private = "file")
 profile_tell :: proc(user: rawptr, name: string) -> bool {
 	app := (^App)(user)
@@ -66,40 +84,86 @@ Profile_Writes :: struct {
 	pinned_last:    string, // owned: what pinned.txt holds, or will ("": no file)
 	pinned_known:   bool, // pinned_last is known (else the next save writes it once)
 	stores_busy:    bool, // the write of the cookies and the HSTS hosts is out
-	prefs:         host.Profile_File, // prefs.txt
-	prefs_written: u64, // the prefs' user_version the last text of prefs.txt was made at
-	cookies:       host.Write_Health,
+	cookies:        host.Write_Health,
 	hsts: host.Write_Health,
 }
 
 profile_writes_destroy :: proc(w: ^Profile_Writes) {
-	host.profile_file_destroy(&w.prefs)
 	host.profile_file_destroy(&w.session)
 	host.profile_file_destroy(&w.pinned)
 	memory.free(w.pinned_last, context.allocator)
 	w^ = {}
 }
 
-// The preferences, when the user's layer changed since the last text (profile_save): the text is made here, on the loop
-// thread that owns the registry, and the blocking pool writes it like any other profile file, so a slow disk never holds
-// the interface. A change made while it is written moves user_version again: the next save has it. A failed write is
-// tried again by the Profile_File. Shutdown drains the worker before closing the writer.
-profile_prefs_save :: proc(app: ^App, path: string) {
-	w := &app.recovery.writes
-	host.profile_file_init(&w.prefs, &app.writer, path, flush = true)
-	if app.prefs.user_version == w.prefs_written do return
-	w.prefs_written = app.prefs.user_version
-	text := config.export(&app.prefs, .Own, allocator = context.temp_allocator)
-	crash_settings_keep(text) // crash_report.odin: what a report says of the settings
-	host.profile_file_write(&w.prefs, text)
+// The loading worker exports the registered user layer before handing publication to the saver.
+// A private profile has its own temporary path.
+@(contract = "blocking")
+profile_prefs_start :: proc(app: ^App, snapshot: ^Crash_Settings = &crash_settings) {
+	if app.prefs_path == "" do return
+	on_saved: proc(user: rawptr, text: string)
+	writer_user: rawptr
+	if app.crash_settings_owner && snapshot != nil {
+		text := config.export(&app.prefs, .Own, allocator = context.temp_allocator)
+		if text != "" { crash.text_publish(snapshot, text) }
+		on_saved    = crash.text_saved(CRASH_SETTINGS_BYTES)
+		writer_user = snapshot
+	}
+	config.user_writer_start(&app.prefs_writer, &app.prefs, app.prefs_path, on_saved, writer_user)
 }
 
-// Schedules a background prefs.txt write whenever the user's layer changed since the last write.
+@(nonblocking)
 profile_prefs_sync :: proc(app: ^App) {
-	if app == nil || app.profile_dir == "" do return
-	if app.prefs.user_version == app.recovery.writes.prefs_written do return
-	_, _, pf := profile_paths(app)
-	profile_prefs_save(app, pf)
+	config.user_writer_save(&app.prefs_writer, &app.prefs)
+}
+
+// The front window can change. Keep the App until the saver joins, and borrow only its current wake target.
+@(private)
+profile_prefs_bind :: proc(app: ^App) {
+	_ = config.user_writer_set_wake(&app.prefs_writer, proc(user: rawptr) {
+			app := (^App)(user)
+			app.prefs_writer_pending.store(true, .Seq_Cst)
+			loop_wake_signal(&app.loop_wake)
+		}, app)
+}
+
+@(private)
+profile_prefs_turn :: proc(app: ^App) {
+	_ = app.prefs_writer_pending.exchange(false, .Seq_Cst)
+	profile_prefs_sync(app)
+	if profile_can_tell(app) && config.user_writer_failed(&app.prefs_writer) { _ = profile_tell(app, "prefs.txt") }
+}
+
+// Keep a retry when startup or allocation failed, or no native wake target was available.
+@(private)
+profile_prefs_watch :: proc(app: ^App) {
+	if !app.prefs_writer.open || app.prefs_writer_timer != base.NIL_HANDLE do return
+	CHECK_MILLISECONDS :: 1000
+	app.prefs_writer_timer = host.set_timer(&app.loop, CHECK_MILLISECONDS, CHECK_MILLISECONDS, proc(data: rawptr) {
+			app := (^App)(data)
+			host.quiet_note(&app.loop)
+			profile_prefs_turn(app)
+		}, app)
+}
+
+@(private)
+Profile_Prefs_Stop :: struct { app: ^App, saved: bool }
+
+@(private)
+profile_prefs_stop_work :: proc(data: rawptr) {
+	job      := (^Profile_Prefs_Stop)(data)
+	job.saved = config.user_writer_stop(&job.app.prefs_writer, &job.app.prefs)
+}
+
+profile_prefs_stop :: proc(app: ^App) -> bool {
+	if app.prefs_writer_timer != base.NIL_HANDLE {
+		if .Loop in app.made { host.clear_timer(&app.loop, app.prefs_writer_timer) }
+		app.prefs_writer_timer = base.NIL_HANDLE
+	}
+	if !app.prefs_writer.open do return true
+	job := Profile_Prefs_Stop {.app}
+	browser_shutdown_work("final preferences write", profile_prefs_stop_work, &job, app.cfg.shutdown_force_ms)
+	if !job.saved { log.warn("Cannot save the final preferences to the profile.") }
+	return job.saved
 }
 
 @(private = "file")
@@ -111,31 +175,26 @@ Stores_Job :: struct {
 	cookie_view: cookies.Snapshot,
 	has_cookies: bool,
 	cookies_ok:  bool,
-	final_write: bool,
 	hsts:        fetch.Hsts, // a copy
 	has_hsts:    bool,
 	hsts_ok:     bool,
 }
 
 // At exit the final snapshot follows the previous write, including when both stores are empty.
-profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bool) {
-	if !app.cfg.persist_profile do return
+profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bool) -> bool {
+	if !app.cfg.persist_profile do return true
 	profile_cookies_reclaim(app)
-	if !force && !profile_pool_ready(app) do return
+	if !force && !profile_pool_ready(app) do return true
 	w       := &app.recovery.writes
 	jar, hs := &app.profile.jar, &app.profile.hsts
 	if force {
-		for _ in 0..<host.FILE_FLUSH_ROUNDS {
-			if !w.stores_busy do break
-			browser_shutdown_settle(app, "previous cookie and HSTS writes")
-		}
-
+		if w.stores_busy { browser_shutdown_settle(app, "previous cookie and HSTS writes") }
+		if w.stores_busy do return false
 		jar.dirty, hs.dirty = true, true
 	}
-	if w.stores_busy || (!jar.dirty && !hs.dirty) do return
-	job := memory.new(Stores_Job, context.allocator) or { return }
+	if w.stores_busy || (!jar.dirty && !hs.dirty) do return true
+	job := memory.new(Stores_Job, context.allocator) or { return false }
 	job.app, job.now_ms = app, fetch.now_ms()
-	job.final_write     = force
 	job.cookie_path, job.hsts_path = (strings.clone(cookie_path, context.allocator) or_else ""), (strings.clone(hsts_path, context.allocator) or_else "")
 	if jar.dirty {
 		job.cookie_view, job.has_cookies = cookies.snapshot_take(jar), true
@@ -148,12 +207,15 @@ profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bo
 
 		hs.dirty = false
 	}
-	if !profile_pool_ready(app) {
-		stores_discard(job)
-		return
+	if force {
+		browser_shutdown_work("final cookie and HSTS writes", stores_work, job, app.cfg.shutdown_force_ms)
+		saved := job.cookies_ok && job.hsts_ok
+		stores_done(job)
+		return saved
 	}
 	w.stores_busy = true
 	host.run_blocking(&app.blocking, stores_work, stores_done, job, stores_discard)
+	return true
 }
 
 @(private = "file")
@@ -168,16 +230,11 @@ stores_work :: proc(data: rawptr) {
 	}
 }
 
-// Retry a refused autosave on the next save. A final save has no next turn.
+// Retry a refused autosave on the next save.
 @(private = "file")
 stores_discard :: proc(data: rawptr) {
 	j   := (^Stores_Job)(data)
 	app := j.app
-	if j.final_write {
-		browser_shutdown_work("final cookie and HSTS writes", stores_work, j, app.cfg.shutdown_force_ms)
-		stores_done(j)
-		return
-	}
 	app.recovery.writes.stores_busy = false
 	if j.has_cookies {
 		app.profile.jar.dirty = true

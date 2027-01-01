@@ -1,0 +1,14 @@
+#module browser
+
+#import "std:memory"
+#import "std:testing"
+#import "wb:base"
+
+@(test)
+program_log_refusal_leaves_the_process_logger_unset :: proc(t: ^testing.T) {
+	empty  := memory.arena_make({})
+	logger := program_log_open("refused", memory.fixed_arena_allocator(&empty))
+	testing.expect(t, logger.data == nil)
+	_, published := base.process_logger()
+	testing.expect(t, !published)
+}

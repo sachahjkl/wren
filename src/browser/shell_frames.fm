@@ -430,6 +430,7 @@ window_frame :: proc(app: ^App) {
 @(private = "file")
 shell_chrome_frame :: proc(app: ^App) {
 	wnd := active_window(app)
+	if window_frame_stopping(app, wnd) do return
 	// a Light frame of the gate (windows.odin): in a full frame's page phase, or in a chrome frame's poll
 	gate := platform.frame_gate()
 	gate_token, admitted := platform.frame_gate_begin(gate, .Light)
@@ -469,6 +470,7 @@ shell_chrome_frame :: proc(app: ^App) {
 	if browser_menu_poll_allowed(wnd) && !browser_menu_installed(wnd) && clipboard_poll_allowed(app, wnd) {
 		polled = platform.poll_events(wnd.win, false)
 	}
+	if window_frame_stopping(app, wnd) do return
 	platform.frame_gate_stage(gate, .Building)
 	chrome := shell_split_input(app, polled)
 	selection_preview_frame(app) // a drag past the view's edge scrolls (selection_shell.odin)
@@ -518,7 +520,7 @@ shell_chrome_frame :: proc(app: ^App) {
 @(private)
 shell_chrome_build :: proc(app: ^App, wnd: ^Browser_Window, params: ui.Build_Params, build: proc(^App) = build_ui) {
 	if wnd.closing { ui.clipboard_cancel(wnd.ui) }
-	ui.build_frame(wnd.ui, params, app, build)
+	browser_build_frame(app, wnd, params, build)
 	// Publish before the next poll can consume keys for the old tab or palette state.
 	browser_menu_publish(app, wnd)
 }

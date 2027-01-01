@@ -482,8 +482,12 @@ recovery_stop_updates :: proc(app: ^App) {
 }
 
 @(private = "file")
+Recovery_Finish :: struct { recovery: ^Recovery, selected_session: bool }
+
+@(private = "file")
 recovery_finish_files :: proc(data: rawptr) {
-	recovery := (^Recovery)(data)
+	finish   := (^Recovery_Finish)(data)
+	recovery := finish.recovery
 	marker   := profile_file(recovery.dir, MARKER_FILE)
 	snapshot := profile_file(recovery.dir, SNAPSHOT_FILE)
 	if recovery.starting {
@@ -497,20 +501,27 @@ recovery_finish_files :: proc(data: rawptr) {
 		return
 	}
 	// A snapshot without a marker is stale. Keep the snapshot if removing the marker fails.
-	if host.file_drop(nil, marker) { _ = host.file_drop(nil, snapshot) }
+	if marker == "" || !host.file_drop(nil, marker) {
+		log.warn("Cannot remove the crash marker. Wren kept the recovery snapshot.")
+		return
+	}
+	finish.selected_session = true
+	if snapshot != "" { _ = host.file_drop(nil, snapshot) }
 }
 
-// Call after the final profile save or during startup rollback, with the profile still claimed.
-recovery_end :: proc(app: ^App) {
+// Call after the last session write attempt or during startup rollback, with the profile still claimed.
+recovery_end :: proc(app: ^App) -> bool {
 	recovery_stop_updates(app)
-	if !app.recovery.active do return
+	if !app.recovery.active do return true
 	app.recovery.active = false
 	if app.recovery.inflight || app.recovery.marking { browser_shutdown_settle(app, "recovery jobs") }
-	if app.recovery.inflight || app.recovery.marking do return
+	if app.recovery.inflight || app.recovery.marking do return false
 
 	session := &app.recovery.writes.session
-	if !app.recovery.starting && (session.busy || session.waiting || session.health.failures != 0) do return
-	browser_shutdown_work("recovery files", recovery_finish_files, &app.recovery, app.cfg.shutdown_force_ms)
+	if !app.recovery.starting && (session.busy || session.waiting || session.health.failures != 0) do return false
+	finish := Recovery_Finish {recovery = &app.recovery}
+	browser_shutdown_work("recovery files", recovery_finish_files, &finish, app.cfg.shutdown_force_ms)
+	return finish.selected_session
 }
 
 recovery_destroy :: proc() {

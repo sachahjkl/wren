@@ -151,7 +151,11 @@ App :: struct {
 	announcer:    ui.Announcer, // messages.odin: what the browser says of an act it finished
 	views:        ui.Views, // views.odin: the dialogs and panels of every window, and what is remembered of them
 	view_windows: collections.Array(^View_Window), // views_external.odin: the views in a window of their own, every browser window's
-	rates:        Loop_Rates, // loop_rates.odin: turns, sleeps, frames and why
+	retired_windows:   ^Browser_Window,
+	retired_views:     ^View_Window,
+	retired_storage:   ui.Storage_Close,
+	windows_withdrawn: bool,
+	rates: Loop_Rates, // loop_rates.odin: turns, sleeps, frames and why
 	r:     render.Renderer,
 	fonts: font.State,
 	fonts_color: ^host.Thread, // what color glyphs are drawn with, made meanwhile (fonts.odin fonts_color_start)
@@ -170,13 +174,18 @@ App :: struct {
 	blocking: host.Blocking_Pool,
 	clipboard_workers: Clipboard_Workers,
 	clipboard_order:   Clipboard_Order_State,
-	writer:  host.File_Writer, // every file of the profile, the shell's and the pages' (profile_writes.odin)
-	dialogs: host.Dialogs, // the system's modal dialogs, a thread each (a person answers them: no work of the blocking pool)
-	prefs:   config.Prefs, // every tunable of the browser (about:config)
-	cfg:     Settings, // the shell's own, derived from prefs
+	writer:       host.File_Writer, // the shell's and pages' files other than prefs.txt
+	dialogs:      host.Dialogs, // the system's modal dialogs, a thread each (a person answers them: no work of the blocking pool)
+	prefs:        config.Prefs, // every tunable of the browser (about:config)
+	prefs_path:   string,
+	prefs_writer: config.User_Writer,
+	prefs_writer_timer:   base.Handle,
+	prefs_writer_pending: Atomic(bool),
+	owns_crash_session:   bool,
+	crash_settings_owner: bool,
+	cfg: Settings, // the shell's own, derived from prefs
 	page_settings:     page.Settings,
 	config\ _view:     Config_View,
-	settings_view:     prefs_page.Page, // about:settings (settings_page.odin)
 	openh264_settings: OpenH264_Settings,
 	autosave_timer:    base.Handle,
 	autosave_armed_ms: int,
@@ -250,7 +259,7 @@ App :: struct {
 	trim_state:    Trim_State, // memory_trim.odin
 	pass_order:    collections.Array(^Browser_Window), // windows.odin: the windows of a pass of the loop, in order
 	pass_causes:   collections.Array(Loop_Causes), // windows.odin: ... and why each draws
-	wake_target:   Atomic(uintptr), // windows.odin: the window the loop waits on (wake_window; read atomically, from any thread)
+	loop_wake:     Loop_Wake,
 	print_last:    time.Monotonic_Instant, // print.odin: the last window.print()
 	render_settings: Render_Settings, // render_settings.odin
 	chrome_cfg:      Chrome_Style_Settings, // chrome_style.odin
@@ -265,9 +274,9 @@ App :: struct {
 	font\     _cfg: Font_Generics_Settings, // font_settings.odin
 	devtools\ _cfg: Devtools_Settings, // devtools.odin
 	dev_property_names: []string,
-	net_prefs:     Net_Prefs, // devtools_net_model.odin
-	vfast:         Video_Fast, // video_fast_path.odin: what each video drew in the last page frame
-	emoji_applied: string, // font_settings.odin: what the font state has: a path (heap), EMOJI_BUILTIN, or "" for none
+	net_prefs:  Net_Prefs, // devtools_net_model.odin
+	vfast:      Video_Fast, // video_fast_path.odin: what each video drew in the last page frame
+	emoji_path: string, // The emoji source resolved by the startup worker.
 	prefs_apply_counts: [Pref_Group]int, // prefs_apply.odin: how many times each subsystem was configured again
 	user_css:         User_Stylesheet_Cache, // prefs_apply.odin: cached text of style.user_stylesheet (loaded off the UI thread)
 	gpu_slow:         collections.Map(i32, Slow_Step), // gpu_steps.odin: the slow GPU steps
@@ -882,11 +891,12 @@ show_settings :: proc(app: ^App, t: ^Tab, address: string) {
 	memory.free(t.url, context.allocator); t.url = (strings.clone(address, context.allocator) or_else "")
 	memory.free(t.title, context.allocator); t.title = (strings.clone("Settings", context.allocator) or_else "")
 	set_status(t, address)
-	if hash := strings.index_byte(address, '#'); hash >= 0 && hash + 1 < len(address) {
-		prefs_page.show(&app.settings_view, &app.prefs, settings_options(app), address[hash + 1:])
-	} else {
-		prefs_page.focus_search(&app.settings_view)
+	window := active_window(app)
+	if window_current_tab(app, window) != t {
+		owner, _ := window_of_tab(app, t)
+		window    = owner if owner != nil else &app.bare
 	}
+	if window_current_tab(app, window) == t { settings_show_tab(app, window, t) }
 }
 
 // about:config is a view of the browser itself, not a document: it has no page, no origin, no scripts.
@@ -1218,9 +1228,6 @@ page_view :: proc(app: ^App, t: ^Tab) {
 	if (t == nil || t.kind != .Config) && app.config_view.editing != "" {
 		config_commit_active(&app.config_view, &app.prefs)
 	}
-	if t == nil || t.kind != .Settings {
-		prefs_page.flush(&app.settings_view)
-	}
 	ui.next({width = ui.fill(), height = ui.fill()})
 	if t != nil && t.kind == .Config {
 		config_page(app, &app.config_view, &app.prefs)
@@ -1526,29 +1533,28 @@ route_page_input :: proc(app: ^App, events: []platform.Event) {
 ////////////////////////////////
 // Preferences and profile
 
-profile_paths :: proc(app: ^App) -> (cookie_file, hsts_file, prefs_file: string) {
+profile_paths :: proc(app: ^App) -> (cookie_file, hsts_file: string) {
 	return (strings.concatenate([]string {app.profile_dir, "/cookies.tsv"}, context.temp_allocator) or_else ""),
-	(strings.concatenate([]string {app.profile_dir, "/hsts.txt"}, context.temp_allocator) or_else ""),
-	(strings.concatenate([]string {app.profile_dir, "/prefs.txt"}, context.temp_allocator) or_else "")
+	(strings.concatenate([]string {app.profile_dir, "/hsts.txt"}, context.temp_allocator) or_else "")
 }
 
 profile_load :: proc(app: ^App) {
-	c, h, _ := profile_paths(app)
+	c, h := profile_paths(app)
 	if !app.cfg.persist_profile do return
 	cookies.load(&app.profile.jar, c)
 	fetch.hsts_load(&app.profile.hsts, h, fetch.now_ms())
 }
 
-// The profile's files that changed: the texts are made here, the blocking pool writes them (profile_writes.odin). With `force`
-// (at exit) everything is written before it returns.
+// Capture the session before teardown. Cookies and HSTS take their final snapshot after the loader stops.
 profile_save :: proc(app: ^App, force: bool = false) {
-	c, h, pf := profile_paths(app)
-	profile_prefs_save(app, pf) // profile_writes.odin (when the user's layer changed)
+	c, h := profile_paths(app)
+	profile_prefs_sync(app)
 	session_save(app, force) // session.odin (when it changed)
-	profile_stores_save(app, c, h, force) // the cookies and the HSTS hosts
 	if force {
 		if profile_pool_ready(app) { browser_shutdown_settle(app, "final profile writes") }
 		host.file_writer_flush(&app.writer)
+	} else {
+		profile_stores_save(app, c, h, force = false)
 	}
 }
 
@@ -1656,12 +1662,13 @@ frame_tasks :: proc(app: ^App) -> int {
 // `causes`: what the loop knew of when it decided on this frame (windows_pass; the system's loop: its repaint); `idled`: it slept before
 // it, or this window had no cause. What the turn's tasks and events add is looked at here: nothing at all, and no frame is made.
 frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }) {
+	wnd := active_window(app) // (a loop of the system's frame puts it back)
+	if window_frame_stopping(app, wnd) do return
 	// (windows.odin: the frame gate. A frame made by a loop of the system inside another frame's poll puts back that one's
 	// stage. The callers ask the gate first: a refusal here would be a frame asked for where none may begin.)
 	gate := platform.frame_gate()
 	gate_token, admitted := platform.frame_gate_begin(gate, .Full)
-	if !admitted { active_window(app).win.paint_requested = true; return }
-	wnd := active_window(app) // (the window the frame is for, all along: a loop of the system's frame puts it back)
+	if !admitted { wnd.win.paint_requested = true; return }
 	defer {
 		platform.frame_gate_end(gate, gate_token)
 		window_chrome_after_frame(app) // the system menu, outside the frame (its loop paints the window)
@@ -1686,6 +1693,11 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 		ordered_input = browser_menu_batch_begin(wnd, events)
 	} else {
 		events = clipboard_poll(app, wnd)
+	}
+	if window_frame_stopping(app, wnd) {
+		prof_end(.Events)
+		memory.free_all(context.temp_allocator)
+		return
 	}
 	platform.frame_gate_stage(gate, .Work) // the page phase (chrome frames may be made in it: shell_frames.odin)
 
@@ -1736,9 +1748,10 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	}
 	events = shell_after_loop(app, events) // (chrome frames made under the loop's scripts took the chrome's input)
 	// a window whose last tab just left (a move: the window closes at the end of the pass) has nothing to build
-	if wnd.tabs.count == 0 && app.windows.count > 1 {
+	if window_frame_stopping(app, wnd) || (wnd.tabs.count == 0 && app.windows.count > 1) {
 		ui.clipboard_cancel(wnd.ui)
 		shell_page_phase_end(app, nil)
+		prof_end(.Loop)
 		memory.free_all(context.temp_allocator)
 		return
 	}
@@ -1812,6 +1825,7 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	if smooth_tick(app, current_tab(app)) { window_invalidate(wnd, .Animation) } // smooth_scroll.odin
 	// from here to the end of the page phase the tab's styles and layout are this frame's: a script's reading lays out what this frame paints (js_layout_shell.odin)
 	app.rendering = current_tab(app)
+	emoji_ready  := page_emoji_ready(app)
 	// the frame's time (pacing.odin: its vblank) is the animation frame callbacks' timestamp and the CSS clock
 	if t := current_tab(app); t != nil && t.page != nil && page.page_visible(t.page) {
 		prof_begin(.Animation)
@@ -1825,6 +1839,7 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	ext_popup_frame(app) // ext_popup.odin: the popup's animation frames, layout and size
 	app.rendering = nil
 	events        = shell_page_phase_end(app, events) // shell_frames.odin: the scroll and the actions of chrome frames, before the build
+	if window_frame_stopping(app, wnd) { memory.free_all(context.temp_allocator); return }
 	platform.frame_gate_stage(gate, .Building)
 	shell_snapshots_frame(app)
 
@@ -1843,14 +1858,14 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	}
 	if wnd.closing { ui.clipboard_cancel(wnd.ui) }
 	editor_events, held_editor_read := clipboard_editor_events(wnd, events)
-	ui.build_frame(active_window(app).ui, {
+	browser_build_frame(app, wnd, {
 			window_size = size, events = editor_events, .dt, animations = os_animations_enabled(app),
 			dpi_scale = display_scale_of(app), base = base_style, clipboard_set = ui.window_clipboard_set, // (the toolkit adds the zoom: appearance.zoom)
 			clipboard_order = clipboard_order_editor, clipboard_write = clipboard_order_write,
 			disable_zoom = true, // Ctrl+Plus / Minus / 0 and Ctrl+wheel zoom the page (zoom.odin), not the chrome
 			window = active_window(app).win, frame_ms = wnd.pacer.frame_ms, // the integrated title bar's regions; scroll animations on the vblank clock
 			inactive = !window_is_front(app), // a window in the back shows no caret in its fields (windows.odin)
-		}, app, proc(app: ^App) {
+		}, proc(app: ^App) {
 			build_ui(app)
 			remote_notice(app)
 		})
@@ -1861,6 +1876,8 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = { .Repaint }
 	page_a11y_frame(app) // a11y_page.odin: the page's tree, after the chrome's that grafts it
 	prof_end(.Build_UI)
 	window_cursor_apply(app) // page_cursor.odin: the page's cursor over the page, else the chrome's
+	// Delivery can land between the Web layout and the chrome's own font-generation sample.
+	if page_emoji_ready(app) != emoji_ready { window_invalidate(wnd, .Page) }
 	if ui.needs_frame(wnd.ui) { window_invalidate(wnd, .Animation) }
 	if t := current_tab(app); t != nil && t.page != nil && t.layout.mutations != t.page.doc.mutations { window_invalidate(wnd, .Page) }
 	if t := current_tab(app); t != nil && t.page != nil && page.animations_active(t.page) { window_invalidate(wnd, .Animation) } // CSS animations: later changes wake the loop by timer
@@ -1970,7 +1987,7 @@ main :: proc() {
 	trace_start() // prof.odin: Tracy, ETW, when built in
 	prof_mark(.Main)
 	// (UTF-8 from the UTF-16 command line: os.args is the C runtime's ANSI)
-	app := app_start(process.command_line_args(base.permanent_allocator()))
+	app := app_start_mode(process.command_line_args(base.permanent_allocator()), .Standalone)
 	// (app_start installed the process's log: this context, made before, is given it too)
 	if logger, ok := base.process_logger(); ok { _ctx_0 := context; _ctx_0.logger = logger; context = _ctx_0 }
 	if app == nil { _ctx_1 := context; _ctx_1.logger = {}; context = _ctx_1; program_log_close(); os.exit(1) }
@@ -1981,15 +1998,13 @@ main :: proc() {
 	for app_turn(app) {}
 
 	shutdown_ok := app_stop(app, process_ends = true)
-	_ctx_2 := context; _ctx_2.logger = {}; context = _ctx_2
-	program_log_close() // program_log.odin: after the last line of the teardown
-	exit_code := remote_exit_code
+	exit_code   := remote_exit_code
 	if !shutdown_ok && exit_code == 0 { exit_code = 1 }
 	host.process_end(exit_code) // (at once: unloading the system's libraries takes longer than the whole teardown, and leaves nothing done)
 }
 
 // One browser in this process, on this thread: what its command line says, up to the first frame. nil: it could not start (said on the
-// console). The program's main and the end-to-end tests (src/e2e) come through here; a browser needs app_turn to go on and app_stop to end.
+// console). The end-to-end tests use this embedded entry; a browser needs app_turn to go on and app_stop to end.
 // Tests can request a software rasterizer on backends that provide one. Offscreen Metal still uses the GPU.
 @(thread_local)
 headless_software: bool // (read once, by the app_start of this thread)
@@ -2069,13 +2084,14 @@ app_start_rollback :: proc(app: ^App, done: Start_Cleanups, preload: ^Font_Prelo
 		page.compile_shutdown()
 		page.discard_page_tasks(&app.loop)
 	}
+	_ = profile_prefs_stop(app)
 	if .Profile_State in done { recovery_end(app) }
 	if .Loop in app.made { app_loop_end(app) }
 	if .Process_Share in done {
 		page.frames_shutdown()
 		page.cache_store_shutdown()
 		page.fs_store_shutdown()
-		process_share_leave()
+		process_share_leave(app)
 	}
 	if .Shell_State in done {
 		config_view_destroy(&app.config_view)
@@ -2095,6 +2111,15 @@ app_start_rollback :: proc(app: ^App, done: Start_Cleanups, preload: ^Font_Prelo
 }
 
 app_start :: proc(raw: []string) -> ^App {
+	return app_start_mode(raw, .Embedded)
+}
+
+@(private)
+app_start_mode :: proc(raw: []string, mode: Diagnostics_Mode) -> ^App {
+	if !diagnostics_admit(mode) {
+		_ = os.write_standard_error("Wren: This process cannot start another browser in the requested mode.\n")
+		return nil
+	}
 	app := app_make() // app_make.odin: the stages of the App, shared with the tests and the chrome world
 	done: Start_Cleanups
 	frame_gate_init() // windows.odin: the frames of this thread, one state machine
@@ -2127,9 +2152,7 @@ app_start :: proc(raw: []string) -> ^App {
 	rest, arg_errors := config.apply_args(&app.prefs, collections.to_slice(&a9), context.temp_allocator) // (read before the first frame)
 	folder  := Profile_Folder {.app, override = profile_override, policy = policy_file, .private_mode}
 	started := host.thread_call(startup_folder, &folder, "wren-profile-folder")
-	if folder.has_log { ctx := context; ctx.logger = folder.logger; context = ctx }
-	if folder.move_failed != "" { log.warn(fmt.temp("the profile did not move: {}", folder.move_failed)) }
-	memory.free(folder.move_failed, context.allocator)
+	defer memory.free(folder.move_failed, context.allocator)
 	if !started || app.profile_dir == "" {
 		start_error_report("cannot prepare the browser profile", headless_mode)
 		app_start_rollback(app, done, nil)
@@ -2137,13 +2160,25 @@ app_start :: proc(raw: []string) -> ^App {
 	}
 	if app.private { no_single = true }
 	net.user_agent_product = "Wren/" + APP_VERSION
-	crash_report_install(app, folder.logger.data)
-	end_signal_install(app) // (after the crash handler: these signals end the browser cleanly, its session saved)
+	if mode == .Standalone {
+		if !crash_report_install(app) {
+			start_error_report("cannot claim the process diagnostics", headless_mode)
+			app_start_rollback(app, done, nil)
+			return nil
+		}
+		end_signal_install(app)
+	}
 	ordinary := collections.to_slice(&rest)
 	misplaced_command := len(ordinary) > 0 && is_info_word(ordinary[0])
 	if misplaced_command || setup.command_alone(command) { ordinary, paths = nil, nil }
 	launch, preferences_started := startup_preferences(app, policy_file, ordinary, paths)
 	defer launch_document_addresses_free(launch.values)
+	if mode == .Standalone {
+		with_log := context
+		with_log.logger, _ = base.process_logger()
+		context = with_log
+	}
+	if folder.move_failed != "" { log.warn(fmt.temp("the profile did not move: {}", folder.move_failed)) }
 	if !preferences_started {
 		start_error_report("cannot start the preferences worker", headless_mode)
 		app_start_rollback(app, done, nil)
@@ -2234,6 +2269,7 @@ app_start :: proc(raw: []string) -> ^App {
 
 	host.phase("loop, network, cache, blocker")
 	app_loop_init(app, wake_window, app) // (any thread wakes it: the App is its user)
+	profile_prefs_bind(app)
 	app.loop.timer_slice_ns = i64(app.cfg.timer_slice_ms * 1e6)
 	appearance_init(app) // before any settings are derived: `system` colors, auto color scheme
 	done += {.Appearance}
@@ -2406,7 +2442,7 @@ app_turn :: proc(app: ^App) -> bool {
 	running  = instance_after_pass(app, running)
 	if !running do return false
 	#if fm_target.OS == .Darwin || fm_target.OS == .Windows { appearance_after_windows(app) }
-	profile_prefs_sync(app) // Save all user edits after the windows finish their builds.
+	profile_prefs_turn(app)
 	memcheck_drive(app) // memcheck.odin: the check build's script, if any
 	memory_trim_tick(app) // memory_trim.odin
 	remote_after_frame(app) // remote_shell.odin: the waits of remote commands
@@ -2422,15 +2458,29 @@ browser_idb_settle :: proc(data: rawptr) {
 // process that ends holding its device leaves that to the system, inside the end of the process, where nothing can hurry or end it: with
 // every core busy the process stayed there 6 to 15 s (a `wren ctl quit` that waits for it, past 20 s), against 40 ms once it had let go.
 // `process_ends`: the process ends right after this.
-// False means the launch request failed after the browser closed.
+// False means the final profile save or the launch request failed.
 app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = false) -> bool {
+	started := time.monotonic_now()
+	force_milliseconds := app.cfg.shutdown_force_ms
+	deadline: Maybe(time.Monotonic_Instant)
+	if force_milliseconds > 0 { deadline = time.monotonic_advance(started, time.from_milliseconds(i64(force_milliseconds))) }
+	native_scope: bool
+	if end, bounded := deadline.?; bounded && process_ends && platform.is_main_thread() {
+		native_scope = platform.shutdown_begin(end)
+	}
+	defer if native_scope { platform.shutdown_end() }
+
 	profile_dir  := (strings.clone(app.profile_dir, context.temp_allocator) or_else "")
 	shutdown_log := strings.concatenate([]string {app.profile_dir, "/shutdown.log"}, context.temp_allocator) or_else ""
+	// Keep Wren's diagnostics, but arm its force timer only when Trame did not take the deadline.
+	host_force_ms := 0 if native_scope else force_milliseconds
+	host.shutdown_begin(shutdown_log, app.cfg.shutdown_warn_ms, host_force_ms, started = started)
+	browser_shutdown_full = true
+	defer browser_shutdown_full = false
+	app.writer.shutdown_work, app.writer.shutdown_settle = browser_shutdown_file_work, browser_shutdown_file_settle
 	if start := app.profile_instance; start != nil { profile_instance_close_begin(&start.profile) }
 	browser_shutdown_close_posts(app)
-	// closed means gone from the screen at once, whatever the teardown below takes (a headless window has no surface anyway)
-	native_hide_all(app) // shell_native_*.odin
-	host.shutdown_begin(shutdown_log, app.cfg.shutdown_warn_ms, app.cfg.shutdown_force_ms)
+	browser_shutdown_withdraw_windows(app)
 	instance_end(app)
 	host.shutdown_step("remote_stop")
 	cdp_stop(app) // cdp.odin: the CDP / BiDi WebSocket server and its clients
@@ -2466,12 +2516,9 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	for t in tabs_all(app) { entry_capture_current(app, t); cache_prof_leave(t) } // the session keeps where each tab was
 
 	config_commit_active(&app.config_view, &app.prefs)
-	prefs_page.flush(&app.settings_view)
 	recovery_stop_updates(app)
 	host.shutdown_step("profile_save")
 	if !startup_failed { profile_save(app, force = true) }
-	host.shutdown_step("recovery_end")
-	recovery_end(app) // crash_recovery.odin: a normal end removes the marker and the snapshot
 	host.shutdown_step("bfcache_shutdown")
 	bfcache_shutdown(app)
 	host.shutdown_step("tab_free")
@@ -2486,7 +2533,7 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	sidebar_destroy(&window_own(app).sidebar) // tab_sidebar.odin
 	status_cache_destroy(&window_own(app).status) // status_bar.odin
 	host.shutdown_step("global_history_shutdown")
-	global_history_shutdown(app)
+	history_saved := global_history_shutdown(app)
 	host.shutdown_step("bookmarks_shutdown")
 	bookmarks_shutdown(app)
 	bookmarks_ui_destroy(app)
@@ -2515,8 +2562,9 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	page.storage_manager_destroy(&app.storage, browser_idb_settle, app)
 	host.shutdown_step("page.shutdown_threads")
 	page.shutdown_threads() // the App's style threads
-	host.shutdown_step("page_thread_destroy")
-	page_thread_destroy(app) // page_thread.odin
+	if app.pt.thread != nil {
+		browser_shutdown_work("page_thread_destroy", proc(data: rawptr) { page_thread_destroy((^App)(data)) }, app)
+	}
 	// what the pages' threads posted last (a worker's "exited", a link's drain): run now that every page is closed, so that it
 	// frees what it owns instead of being dropped with the loop
 	host.shutdown_step("host.loop_drain")
@@ -2535,12 +2583,12 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	http_cache_stop(app) // writes what is pending and the index
 	host.shutdown_step("host.dialogs_destroy")
 	host.dialogs_destroy(&app.dialogs) // (a dialog still open is let go: nobody waits for its answer)
-	host.shutdown_step("host.blocking_destroy")
+	host.shutdown_step("final cookie and HSTS snapshot")
+	cookie_path, hsts_path := profile_paths(app)
+	stores_saved := startup_failed || profile_stores_save(app, cookie_path, hsts_path, force = true)
 	cookies.clear_all(&app.profile.jar)
 	profile_cookies_reclaim(app)
-	app_pools_end(app)
-	host.shutdown_step("downloads_shutdown")
-	downloads_shutdown(app) // (no write or dialog of theirs is running any more)
+	profile_saved := profile_finish(app, startup_failed) && stores_saved && history_saved
 	host.shutdown_step("net.client_destroy")
 	net.client_destroy(&app.client)
 	host.shutdown_step("fetch.profile_destroy")
@@ -2580,7 +2628,7 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	page.cache_store_shutdown() // the Cache API's index of every origin
 	page.fs_store_shutdown() // file system roots, open writables and sync handles, locks
 	host.shutdown_step("process_share_leave")
-	process_share_leave() // process_share.odin: the last App lets go of the Wasm engine, the bytecode cache, the decoders, the layout threads
+	process_share_leave(app) // the last App releases the Wasm engine, bytecode cache, decoders and layout threads
 	host.shutdown_step("measure_destroy")
 	measure_destroy(&app.measure)
 	host.shutdown_step("forms_shell_destroy")
@@ -2590,7 +2638,6 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	page_render_destroy()
 	host.shutdown_step("config_view_destroy")
 	config_view_destroy(&app.config_view)
-	prefs_page.destroy(&app.settings_view)
 	host.shutdown_step("interaction_destroy")
 	interaction_destroy(app)
 	host.shutdown_step("ui.line_edit_destroy")
@@ -2607,10 +2654,11 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	host.shutdown_step("ui.destroy")
 	app_ui_end(app, &storage)
 	browser_shutdown_storage(app, &storage)
-	host.shutdown_step("render.destroy")
-	app_renderer_end(app) // (the drawing context, the windows' swap chains, the renderer)
+	browser_shutdown_render(app)
 	host.shutdown_step("font.destroy")
-	fonts_color_join(app)
+	if app.fonts_color != nil {
+		browser_shutdown_work("color glyph worker", proc(data: rawptr) { fonts_color_join((^App)(data)) }, app)
+	}
 	app_fonts_end(app)
 	host.shutdown_step("platform.destroy_window")
 	app_windows_end(app)
@@ -2619,18 +2667,26 @@ app_stop :: proc(app: ^App, process_ends: bool = false, startup_failed: bool = f
 	#if fm_target.OS == .Darwin {
 		if process_ends && !startup_failed { installed_launch_report(app) }
 	}
-	start, folder, force_milliseconds := app.profile_instance, app.profile_dir, app.cfg.shutdown_force_ms
-	relaunch := browser_shutdown_take_relaunch(app)
+	start, folder := app.profile_instance, app.profile_dir
+	relaunch      := browser_shutdown_take_relaunch(app)
 	app_free(app) // The preferences, and the App.
 	instance_release(start, force_milliseconds)
 	memory.free(folder, context.allocator)
-	relaunch_ok := browser_shutdown_relaunch(relaunch, force_milliseconds, startup_failed)
+	// During the watchdog's report grace, cleanup can still finish. Do not start a child after expiry.
+	end, bounded := deadline.?
+	expired      := bounded && time.monotonic_now() >= end
+	relaunch_ok  := browser_shutdown_relaunch(relaunch, force_milliseconds, startup_failed || expired, profile_saved, deadline = deadline)
 	host.shutdown_step("shutdown_end")
 	host.shutdown_end()
 	if process_ends {
 		#if base.QUEUE_MEMORY { base.memory_queue_stop() }
 		memcheck_exit(profile_dir)
+		// The logger has one final worker and a native file to close.
+		without_log       := context
+		without_log.logger = {}
+		context = without_log
+		program_log_close()
 	}
 	host.phase("exit")
-	return relaunch_ok
+	return !expired && relaunch_ok
 }

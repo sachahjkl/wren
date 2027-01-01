@@ -5,6 +5,7 @@
 
 #import "base:target"
 #import "std:log"
+time :: #import "std:temporal"
 debug :: #import "trame:debug"
 ui_devtools :: #import "trame:devtools"
 #import "trame:platform"
@@ -83,10 +84,10 @@ ui_cdp_finish :: proc(data: rawptr) {
 }
 
 @(private)
-ui_cdp_shutdown_finish :: proc(app: ^App) {
+ui_cdp_shutdown_finish :: proc(app: ^App, bound: time.Duration) {
 	if app.ui_cdp_finish_pool_started {
 		// An accepted finish can still need the chores to complete its startup job.
-		if !tasks.stop(&app.ui_cdp_finish_pool, bound = browser_shutdown_bound(app.cfg.shutdown_force_ms)) {
+		if !tasks.stop(&app.ui_cdp_finish_pool, bound = bound) {
 			log.error("The interface endpoint worker did not stop before toolkit teardown.")
 			host.process_end(1)
 		}

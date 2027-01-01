@@ -32,6 +32,7 @@ app_prefs_bind_shell :: proc(app: ^App) {
 	app.shell_prefs_bound = true
 	p := &app.prefs
 
+	_ = config.watch(p, "", settings_prefs_changed, app)
 	config.bind(p, "browser.", &app.cfg, settings_from_prefs, destroy = settings_destroy, on_change = on_shell_cfg_changed, user = app)
 	on_cfg_extra :: proc(user: rawptr, name: string, p: ^config.Prefs) {
 		app := (^App)(user)
@@ -190,7 +191,6 @@ prefs_flush_deferred :: proc(app: ^App) {
 	app.prefs_deferred = {}
 	prefs_apply_groups(app, d)
 	if d != {} {
-		profile_prefs_sync(app)
 		request_frames(app, 3)
 	}
 }
@@ -288,7 +288,8 @@ prefs_bind_runtime :: proc(app: ^App) {
 
 	config.watch(p, "", proc(user: rawptr, _: string, _: ^config.Prefs) {
 			ui.frame_effect(user, user, proc(data: rawptr) { profile_prefs_sync((^App)(data)) })
-		}, app)
+		}, app, user_edits = true)
+	profile_prefs_watch(app)
 }
 
 // The network client's settings again (limits and timeouts at once; its queues are looked at again).

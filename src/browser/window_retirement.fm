@@ -1,0 +1,98 @@
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "trame:platform"
+#import "trame:render"
+#import "trame:ui"
+
+// A retired borrow can finish without a wake. Recheck within one nominal 60 Hz frame.
+@(private) WINDOW_RETIREMENT_RECHECK_MS :: 16
+
+@(private)
+windows_retirement_timeout :: proc(app: ^App, timeout: int) -> int {
+	if app.retired_windows == nil && app.retired_views == nil && app.retired_storage.head == nil &&
+	app.loop_wake.retired == nil do return timeout
+	return timeout <= 0 ?WINDOW_RETIREMENT_RECHECK_MS: min(timeout, WINDOW_RETIREMENT_RECHECK_MS)
+}
+
+@(private)
+windows_reap :: proc(app: ^App) {
+	if ui.building() || platform.frame_gate().depth != 0 do return
+
+	loop_wake_collect(&app.loop_wake)
+
+	for link := &app.retired_views; link^ != nil; {
+		view := link^
+		if !ui.destroy_ready(&view.state) { link = &view.retired_next; continue }
+		link^ = view.retired_next
+		ui.destroy_finish(&view.state)
+		if view.has_surf { render.surface_destroy(&app.r, &view.surf) }
+		platform.destroy_window(view.win)
+		clipboard_order_forget(app, view.win)
+		if owner := view.retiring_owner; owner != nil { owner.retired_children -= 1 }
+		memory.free(view, context.allocator)
+	}
+
+	for link := &app.retired_windows; link^ != nil; {
+		window := link^
+		ready  := ui.destroy_ready(window.ui)
+		if !ready || window.retired_children != 0 { link = &window.retired_next; continue }
+		link^ = window.retired_next
+		ui.destroy_finish(window.ui)
+		window_surface_destroy(app, window)
+		platform.destroy_window(window.win)
+		clipboard_order_forget(app, window.win)
+		memory.free(window.ui, context.allocator)
+		memory.free(window.title, context.allocator)
+		memory.free(window.title_page, context.allocator)
+		memory.free(window.title_url, context.allocator)
+		memory.free(window, context.allocator)
+	}
+
+	if !app.shutting_down { _ = ui.storage_close_submit(&app.retired_storage) }
+}
+
+@(private)
+window_surface_destroy :: proc(app: ^App, window: ^Browser_Window) {
+	if window.surf == nil do return
+	render.surface_destroy(&app.r, &window.surf.value)
+	memory.free(window.surf, context.allocator)
+	window.surf = nil
+}
+
+@(private)
+windows_retirement_discard_posts :: proc(app: ^App) {
+	for window := app.retired_windows; window != nil; window = window.retired_next {
+		if !ui.post_discard_closed(window.ui) { panic("A retiring browser window still accepts posts.") }
+	}
+
+	for view := app.retired_views; view != nil; view = view.retired_next {
+		if !ui.post_discard_closed(&view.state) { panic("A retiring detached view still accepts posts.") }
+	}
+}
+
+@(private)
+windows_retirement_shutdown :: proc(app: ^App) {
+	browser_shutdown_work("window retirement", proc(data: rawptr) {
+			app := (^App)(data)
+			windows_retirement_discard_posts(app)
+
+			for window in collections.to_slice(&app.windows) {
+				if !ui.post_discard_closed(window.ui) { panic("A closing browser window still accepts posts.") }
+			}
+
+			// A loss callback can release a borrow before any of the waits below.
+			for view := app.retired_views; view != nil; view = view.retired_next { ui.destroy_wait(&view.state) }
+
+			for window := app.retired_windows; window != nil; window = window.retired_next { ui.destroy_wait(window.ui) }
+
+			for window in collections.to_slice(&app.windows) { ui.destroy_wait(window.ui) }
+
+			ui.storage_close_finish(&app.retired_storage)
+		}, app, app.cfg.shutdown_force_ms)
+	windows_reap(app)
+	assert(app.retired_windows == nil && app.retired_views == nil, "Shutdown must finish every retired window.")
+
+	for window in collections.to_slice(&app.windows) { ui.destroy_finish(window.ui) }
+}

@@ -69,10 +69,10 @@ global_history_save :: proc(app: ^App) {
 }
 
 // The history outlives its last write, even when the window has closed.
-global_history_shutdown :: proc(app: ^App) {
+global_history_shutdown :: proc(app: ^App) -> bool {
 	ui.frame_effects_cancel(&app.ghist)
 	if app.ghist.path != "" { history_ensure_host(app) }
-	profile.history_shutdown(&app.ghist)
+	return profile.history_shutdown(&app.ghist)
 }
 
 // A tab shows `address` (a new document, or a same-document change of address).

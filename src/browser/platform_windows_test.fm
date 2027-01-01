@@ -814,9 +814,17 @@ the_loop_tasks_run_while_a_frame_waits_for_its_slot :: proc(t: ^testing.T) {
 	app := test_app(t)
 	app.loop.wake, app.loop.wake_user = wake_window, app
 	w := platform.open_window_offscreen("slot", {64, 64})
+	if !testing.expect(t, w != nil) do return
 	defer platform.destroy_window(w)
 	app.bare.win = w
-	app.wake_target.store(uintptr(rawptr(w)), .Release)
+	target      := loop_wake_target_make(w)
+	if !testing.expect(t, target != nil) do return
+	app.loop_wake.target.store(target, .Seq_Cst)
+	defer {
+		app.loop_wake.target.store(nil, .Seq_Cst)
+		loop_wake_retire(&app.loop_wake, target)
+		loop_wake_collect(&app.loop_wake)
+	}
 	app.pacing.timer = pacer_timer_create()
 	defer pacer_timer_destroy(app.pacing.timer)
 

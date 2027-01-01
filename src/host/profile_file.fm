@@ -7,7 +7,7 @@
 //     to FILE_RETRY_LAST_MS). The writer's `tell` tells the user once, until a write of that file works again
 //     (file_write_report, which the owners of their own jobs use too).
 //   * At exit the writer drains the pool. A late write borrows its file and text until the shutdown worker returns.
-//   * Without a blocking pool (unit tests, tools, a writer not set up or nil) every text is written on the calling thread.
+//   * An initialized writer retains refused work for retry. Without an initialized writer, tools can write directly.
 //   * An owner gives the writer either replacement text or owned updates for a path. A worker prepares updates.
 //   * file_put, file_drop, file_move and file_append are the direct writes of the product
 //     (src/tools/test_all/lint_file_writes.odin fails on another one), for the owners whose job does more than give a
@@ -61,6 +61,9 @@ File_Writer :: struct {
 	closing:   bool, // file_writer_flush ran: no new job can outlive its owner
 	files:     collections.Array(^Profile_File), // every file set up, for the flush at exit
 	by_path:   collections.Map(string, ^Profile_File), // the files profile_write made (keys: the file's own path)
+	shutdown_work:        proc(work: Task_Proc, data: rawptr),
+	shutdown_settle:      proc(pool: ^Blocking_Pool),
+	retired_write_failed: bool,
 }
 
 // Loop thread.
@@ -76,6 +79,20 @@ file_writer_flush :: proc(w: ^File_Writer) {
 	// (by index: a task that blocking_settle runs can set up another file meanwhile)
 	for i := 0; i < w.files.count; i += 1 { profile_file_flush(w.files.data[i]) }
 }
+
+// On the loop thread, after the last owners finish writing. A successful retry supersedes an earlier failure.
+file_writer_saved :: proc(w: ^File_Writer) -> bool {
+	if w.retired_write_failed do return false
+
+	for file in collections.to_slice(&w.files) {
+		if !profile_file_saved(file) do return false
+	}
+
+	return true
+}
+
+@(private = "file")
+profile_file_saved :: proc(f: ^Profile_File) -> bool { return !f.busy && !f.waiting && f.health.failures == 0 }
 
 // After file_writer_flush and the blocking pool's end. A Profile_File of an owner can be destroyed after this.
 file_writer_destroy :: proc(w: ^File_Writer) {
@@ -173,7 +190,10 @@ put_now :: proc(path: string, data: []byte, flush, private: bool) -> bool {
 }
 
 @(private = "file")
-drop_now :: proc(path: string) -> bool { return os.remove(path) == .None || !os.exists(path) }
+drop_now :: proc(path: string) -> bool {
+	error := os.remove(path)
+	return error == .None || error == .Not_Found
+}
 
 ////////////////////////////////
 // A file rewritten whole in the background
@@ -361,14 +381,16 @@ file_write_retain :: proc(f: ^Profile_File, j: ^File_Write_Job) {
 	}
 }
 
-// The pool ended before the job started: the text waits again (profile_file_destroy frees it).
+// Immediate or deferred refusal leaves the latest data pending. Do not retry on the submitter's stack.
 @(private = "file")
 file_write_discard :: proc(data: rawptr) {
 	j     := (^File_Write_Job)(data)
 	f     := j.file
 	f.busy = false
 	file_write_retain(f, j)
-	if f.prepare != nil { file_write_retry(f, file_write_report(f.writer, &f.health, f.path, false)) }
+	w     := j.writer
+	retry := file_write_report(w, &f.health, f.path, false, tell = !f.closing && !w.closing)
+	file_write_retry(f, retry)
 	memory.free(j, context.allocator)
 }
 
@@ -378,8 +400,9 @@ profile_file_kick :: proc(f: ^Profile_File, finish: bool = false) {
 	if !f.waiting || f.busy || f.retry != base.NIL_HANDLE do return
 	w       := f.writer
 	at_exit := f.closing || (w != nil && w.closing)
+	pool_ready := writer_pool_ready(w)
 	if f.prepare != nil && at_exit && !finish do return
-	if f.prepare != nil && !at_exit && !writer_pool_ready(w) {
+	if !at_exit && w != nil && w.ready && !pool_ready {
 		file_write_retry(f, file_write_report(w, &f.health, f.path, false))
 		return
 	}
@@ -387,15 +410,22 @@ profile_file_kick :: proc(f: ^Profile_File, finish: bool = false) {
 		private = f.private, prepare = f.prepare, release = f.release, updates = f.updates, last_update = f.last_update}
 	f.next, f.waiting, f.remove = "", false, false
 	f.updates, f.last_update    = nil, nil
-	if at_exit || !writer_pool_ready(w) {
+	if at_exit || !pool_ready {
 		// A late owner can stop after the loop has drained its last completion.
 		if at_exit {
-			_ = thread_call(file_write_work, &work, "wren-file-end")
+			if w != nil && w.shutdown_work != nil {
+				w.shutdown_work(file_write_work, &work)
+			} else {
+				_ = thread_call(file_write_work, &work, "wren-file-end")
+			}
 		} else {
 			file_write_work(&work)
 		}
 		file_write_report(w, &f.health, f.path, work.ok, tell = !at_exit)
-		if f.prepare != nil && !work.ok { file_write_retain(f, &work); return }
+		if at_exit && !work.ok {
+			file_write_retain(f, &work)
+			return
+		}
 		profile_text_free(f, work.text)
 		if work.ok && f.saved != nil { f.saved(f.saved_user) }
 		return
@@ -452,7 +482,8 @@ profile_file_flush :: proc(f: ^Profile_File) {
 
 	for _ in 0..<FILE_FLUSH_ROUNDS {
 		if !f.busy do break
-		blocking_settle(w.blocking)
+		if w.shutdown_settle != nil { w.shutdown_settle(w.blocking) }
+		else { blocking_settle(w.blocking) }
 	}
 
 	profile_file_kick(f, finish = true)
@@ -461,6 +492,8 @@ profile_file_flush :: proc(f: ^Profile_File) {
 // Frees what the file holds, after profile_file_flush (no write out, no retry timer: this may run after the loop ended).
 profile_file_destroy :: proc(f: ^Profile_File) {
 	if w := f.writer; w != nil && w.ready {
+		if (f.closing || w.closing) && !profile_file_saved(f) { w.retired_write_failed = true }
+
 		for g, i in collections.to_slice(&w.files) { if g == f { collections.unordered_remove(&w.files, i); break } }
 	}
 	if f.retry != base.NIL_HANDLE { clear_timer(f.writer.loop, f.retry) }

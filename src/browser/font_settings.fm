@@ -91,24 +91,38 @@ emoji_font_path :: proc(p: ^config.Prefs, allocator: Allocator = context.temp_al
 	return font_emoji_settings_from_prefs(p, allocator)
 }
 
+@(private)
+page_emoji_ready :: proc(app: ^App) -> bool {
+	// Sample the published face without calling the loader or observing unrelated cache changes.
+	return app.fonts.emoji.face.load(.Acquire) != 0
+}
+
+@(private)
+page_font_generation :: proc(app: ^App, tab: ^Tab) -> u64 {
+	// The source is set once per app. Reserve the low bit for its one transition to ready.
+	return u64(tab.web_fonts) << 1 | u64(page_emoji_ready(app))
+}
+
+@(private)
+emoji_source_prepare :: proc(app: ^App) {
+	want := emoji_font_path(&app.prefs)
+	if want != "" && want != EMOJI_BUILTIN && !is_file(want) do return
+	app.emoji_path = strings.clone(want, context.allocator) or_else ""
+}
+
 // Hands the emoji font to the font state, with the engine that draws it: Wren's COLR interpreter for a font of its own, the
 // system's (Direct2D on Windows) when there is none. At the start only: appearance.text.emoji_font takes effect at the next
 // one (Def.restart).
 @(private)
 emoji_source_apply :: proc(app: ^App) {
-	want := emoji_font_path(&app.prefs)
-	if want != "" && want != EMOJI_BUILTIN && !is_file(want) { want = "" } // missing: the system's emoji font
-	if app.emoji_applied != EMOJI_BUILTIN { memory.free(app.emoji_applied, context.allocator) }
+	want := app.emoji_path
 	switch want {
 	case "":
-		app.emoji_applied = ""
 		font.set_emoji_source(&app.fonts)
 	case EMOJI_BUILTIN:
-		app.emoji_applied = EMOJI_BUILTIN
 		font.set_emoji_source(&app.fonts, data = emoji_builtin)
 	case:
-		app.emoji_applied = (strings.clone(want, context.allocator) or_else "")
-		font.set_emoji_source(&app.fonts, app.emoji_applied)
+		font.set_emoji_source(&app.fonts, want)
 	}
 	engine := want != "" ?font.Color_Engine.Builtin: .System
 	if app.fonts.settings.color_engine != engine {
@@ -121,7 +135,7 @@ emoji_source_apply :: proc(app: ^App) {
 // The generic families are resolved again when their preferences change; the emoji font is handed to the font state.
 font_settings_init :: proc(app: ^App) {
 	font_generics_apply(app)
-	emoji_source_apply(app) // the face loads when the first emoji needs it, not now
+	emoji_source_apply(app)
 	// color glyphs drawn on their thread: a frame shows them (host.post wakes the loop from any thread)
 	font.set_color_ready_callback(&app.fonts, proc(user: rawptr) {
 			a := (^App)(user)

@@ -159,7 +159,7 @@ shell_shown_layout :: proc(app: ^App, t: ^Tab, sh: ^Shown, size: draw.Vec2) -> ^
 	for _me in t.layout.scroll.entries { if _me.state != .Occupied do continue; _ = collections.set(&s.layout.scroll, _me.key, _me.value) }
 
 	lay.set_doc_scroll_x(&s.layout, t.layout.doc_scroll_x)
-	input := layout_input(t.page.doc, t.page.styled, &app.measure, &app.page_settings.style, size, page_scale(app), app.cfg.layout_band_px, t.image_sizes, u64(t.web_fonts))
+	input := layout_input(t.page.doc, t.page.styled, &app.measure, &app.page_settings.style, size, page_scale(app), app.cfg.layout_band_px, t.image_sizes, page_font_generation(app, t))
 	lay.run_shown(&s.layout, input)
 	s.ms = time.duration_milliseconds(time.monotonic_since(t0))
 	return &s.layout

@@ -6,7 +6,6 @@ time :: #import "std:temporal"
 #import "std:testing"
 #import "trame:font"
 #import "trame:platform"
-#import "trame:prefs_page"
 #import "trame:tasks"
 #import "trame:ui"
 #import "wb:media/openh264"
@@ -93,11 +92,11 @@ darwin_openh264_settings_can_retry_after_refusal_or_drop :: proc(test: ^testing.
 
 		frame :: proc(app: ^App, window: ^Browser_Window) {
 			window_activate(app, window)
-			ui.build_frame(window.ui, {
+			browser_build_frame(app, window, {
 					window_size = {f32(window.win.size.x), f32(window.win.size.y)},
 					events = platform.poll_events(window.win, false), window = window.win,
 					base = {font = app.ui_font, font_size = app.cfg.look.font_size},
-				}, app, settings_page)
+				}, proc(app: ^App) { page_view(app, current_tab(app)) })
 		}
 
 		box :: proc(state: ^ui.State, name: string) -> ^ui.Box {
@@ -113,7 +112,6 @@ darwin_openh264_settings_can_retry_after_refusal_or_drop :: proc(test: ^testing.
 		gate: Gate
 		app := app_make()
 		defer app_free(app)
-		defer prefs_page.destroy(&app.settings_view)
 		defer release(&gate)
 		app.headless = true
 		_ = app_prefs_init(app)
@@ -135,7 +133,9 @@ darwin_openh264_settings_can_retry_after_refusal_or_drop :: proc(test: ^testing.
 		if !testing.expect(test, chores != nil) do return
 		app.openh264_settings.fixture = {run, &gate}
 
-		prefs_page.show(&app.settings_view, &app.prefs, settings_options(app), "media")
+		show_settings(app, tab_new(app), SETTINGS_URL + "#media")
+		window_activate(app, survivor)
+		show_settings(app, tab_new(app), SETTINGS_URL + "#media")
 		frame(app, origin)
 		if !testing.expect(test, tasks.wait_rest(chores, WAIT), "Opening Media must start only a check") do return
 		if !testing.expect(test, intrinsics.atomic_load(&app.openh264_settings.phase) == .Finished &&

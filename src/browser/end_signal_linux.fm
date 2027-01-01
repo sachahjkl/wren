@@ -6,7 +6,6 @@
 // start read a session that ended without a word as a crash ("Wren closed unexpectedly").
 
 #import "std:sys/posix"
-#import "trame:platform"
 #import "wb:base"
 
 end_signal_install :: proc(_: ^App) {
@@ -17,7 +16,7 @@ end_signal_install :: proc(_: ^App) {
 			if app == nil do return
 			app.end_signal.store(1, .Release)
 			context = base.process_context()
-			if w := (^platform.Window)(app.wake_target.load(.Acquire)); w != nil { platform.wake(w) }
+			loop_wake_signal(&app.loop_wake)
 		})
 
 	for s in ([]posix.Signal { .SIGTERM, .SIGINT, .SIGHUP }) { posix.sigaction(s, &act, nil) }

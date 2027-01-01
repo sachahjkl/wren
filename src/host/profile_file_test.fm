@@ -68,6 +68,107 @@ profile_write_without_a_writer :: proc(t: ^testing.T) {
 	testing.expect_value(t, read_text(path), "(absent)")
 }
 
+@(test)
+profile_write_without_a_worker_keeps_latest_until_close :: proc(t: ^testing.T) {
+	dir := test_dir()
+	defer base.remove_tree(dir)
+	loop: Loop
+	loop_init(&loop)
+	defer loop_destroy(&loop)
+	clock: Virtual_Clock
+	clock_virtual(&loop, &clock)
+	pool: Blocking_Pool
+	blocking_init(&pool, &loop, 0)
+	defer blocking_destroy(&pool)
+	writer: File_Writer
+	file_writer_init(&writer, &loop, &pool)
+	defer file_writer_destroy(&writer)
+	path := (strings.concatenate([]string {dir, "/pending"}, context.temp_allocator) or_else "")
+	file := writer_file(&writer, path)
+	profile_file_write(file, "previous")
+	profile_file_remove(file)
+	profile_file_write(file, "latest")
+	testing.expect_value(t, read_text(path), "(absent)")
+	testing.expect(t, file.waiting && !file.busy && file.retry != base.NIL_HANDLE)
+	testing.expect_value(t, file.next, "latest")
+	clock_advance(&loop, FILE_RETRY_FIRST_MS * time.Millisecond)
+	testing.expect_value(t, read_text(path), "(absent)")
+	testing.expect(t, file.waiting && !file.busy && file.retry != base.NIL_HANDLE)
+	file_writer_flush(&writer)
+	testing.expect_value(t, read_text(path), "latest")
+	testing.expect(t, file_writer_saved(&writer) && !profile_pending(&writer, path))
+}
+
+@(test)
+profile_write_refused_submission_retries_latest :: proc(t: ^testing.T) {
+	dir := test_dir()
+	defer base.remove_tree(dir)
+	loop: Loop
+	loop_init(&loop)
+	defer loop_destroy(&loop)
+	clock: Virtual_Clock
+	clock_virtual(&loop, &clock)
+	pool: Blocking_Pool
+	blocking_init(&pool, &loop, 1)
+	defer blocking_destroy(&pool)
+	if !testing.expect_value(t, pool.threads.count, 1) do return
+	writer: File_Writer
+	file_writer_init(&writer, &loop, &pool)
+	defer file_writer_destroy(&writer)
+	path := (strings.concatenate([]string {dir, "/refused"}, context.temp_allocator) or_else "")
+	file := writer_file(&writer, path)
+	// Refuse inside run_blocking after the writer's pool check.
+	pool.loop = nil
+	profile_file_write(file, "previous")
+	pool.loop = &loop
+	testing.expect(t, file.waiting && !file.busy && file.retry != base.NIL_HANDLE)
+	testing.expect_value(t, file.health.failures, 1)
+	profile_file_write(file, "latest")
+	testing.expect_value(t, file.next, "latest")
+	clock_advance(&loop, FILE_RETRY_FIRST_MS * time.Millisecond)
+	blocking_settle(&pool)
+	testing.expect_value(t, read_text(path), "latest")
+	testing.expect(t, !profile_pending(&writer, path) && file_writer_saved(&writer))
+	testing.expect_value(t, file.health.failures, 0)
+}
+
+@(test)
+profile_write_failed_close_keeps_replacement_and_error :: proc(t: ^testing.T) {
+	dir := test_dir()
+	defer base.remove_tree(dir)
+	loop: Loop
+	loop_init(&loop)
+	defer loop_destroy(&loop)
+	pool: Blocking_Pool
+	blocking_init(&pool, &loop, 0)
+	defer blocking_destroy(&pool)
+	writer: File_Writer
+	file_writer_init(&writer, &loop, &pool)
+	defer file_writer_destroy(&writer)
+	path := (strings.concatenate([]string {dir, "/unwritable"}, context.temp_allocator) or_else "")
+	if !testing.expect_value(t, os.make_directory(path), os.Error.None) do return
+	file := writer_file(&writer, path)
+	profile_file_write(file, "last snapshot")
+	file_writer_flush(&writer)
+	testing.expect(t, !file_writer_saved(&writer) && file.health.failures > 0)
+	testing.expect(t, !file.busy && file.waiting && file.retry == base.NIL_HANDLE)
+	testing.expect_value(t, file.next, "last snapshot")
+	// A later close pass must use the successful write rather than the earlier failure.
+	if !testing.expect_value(t, os.remove(path), os.Error.None) do return
+	file_writer_flush(&writer)
+	testing.expect_value(t, read_text(path), "last snapshot")
+	testing.expect(t, file_writer_saved(&writer))
+
+	late_path := strings.concatenate({ dir, "/late" }, context.temp_allocator) or { return }
+	if !testing.expect_value(t, os.make_directory(late_path), os.Error.None) do return
+	late: Profile_File
+	profile_file_init(&late, &writer, late_path)
+	profile_file_write(&late, "late snapshot")
+	profile_file_flush(&late)
+	profile_file_destroy(&late)
+	testing.expect(t, !file_writer_saved(&writer), "A failed last write still counts after its owner closes.")
+}
+
 @(private = "file")
 Profile_Test_Preparation :: struct { calls, owner: int, ran_on_owner: bool }
 

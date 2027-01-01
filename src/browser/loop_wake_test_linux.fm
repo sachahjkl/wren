@@ -1,0 +1,176 @@
+#+build linux
+#module browser
+
+#import "std:collections"
+#import "std:os"
+#import "std:sys/linux"
+#import "std:testing"
+#import "std:text/strconv"
+#import "trame:platform"
+#import "trame:tasks"
+#import "trame:ui"
+#import "wb:host"
+
+@(private = "file")
+Wake_Test_Gate :: struct {
+	app: ^App,
+	borrowed, resume: Window_Test_Handoff,
+	target:  platform.Wake_Target,
+	resumed: bool,
+	ran:     bool,
+}
+
+@(private = "file")
+wake_test_events :: proc(t: ^testing.T, descriptor: i32) -> linux.Fd_Poll_Events {
+	poll   := [linux.Poll_Fd {fd = descriptor, events = {.IN}}]
+	_, err := linux.poll(poll, 0)
+	testing.expect_value(t, err, linux.Errno.NONE)
+	return poll[0].revents
+}
+
+@(private = "file")
+wake_test_descriptor :: proc(t: ^testing.T, window: ^platform.Window) -> (i32, bool) {
+	// Find the eventfd that becomes readable when Trame wakes this window.
+	// A borrowed wake handle cannot observe the eventfd after the window is gone.
+	_ = platform.poll_events(window, false)
+	_ = platform.take_wake(window)
+	entries, directory_error := os.read_directory("/proc/self/fd", context.temp_allocator)
+	if !testing.expect_value(t, directory_error, os.Error.None) do return -1, false
+	idle := collections.array_make(i32, 0, context.temp_allocator)
+
+	for entry in entries {
+		link, link_error := os.read_link(entry.fullpath, context.temp_allocator)
+		if link_error != .None || link != "anon_inode:[eventfd]" do continue
+		descriptor, parsed := strconv.parse_int(entry.name)
+		if parsed && wake_test_events(t, i32(descriptor)) == {} { _ = collections.append(&idle, i32(descriptor)) }
+	}
+
+	platform.wake(window)
+	descriptor: i32 = -1
+
+	for candidate in collections.to_slice(&idle) {
+		if wake_test_events(t, candidate) != { .IN } do continue
+		if !testing.expect(t, descriptor < 0, "Only one idle eventfd responds to the window wake.") do return -1, false
+		descriptor = candidate
+	}
+
+	_ = platform.poll_events(window, false)
+	if !testing.expect(t, platform.take_wake(window), "The window consumes its own wake.") do return -1, false
+	if !testing.expect(t, descriptor >= 0, "The window wake makes its eventfd readable.") do return -1, false
+	return descriptor, testing.expect_value(t, wake_test_events(t, descriptor), linux.Fd_Poll_Events {})
+}
+
+@(private = "file")
+wake_test_drain :: proc(descriptor: i32) {
+	counter: [size_of(u64)]u8
+	_, _ = linux.read(descriptor, counter)
+}
+
+@(private = "file")
+wake_test_suspend :: proc(t: ^testing.T, app: ^App, descriptor: i32, successor_descriptor: i32, close: proc(t: ^testing.T, app: ^App)) {
+	gate    := Wake_Test_Gate {.app}
+	current := app.loop_wake.target.load(.Seq_Cst)
+	if !testing.expect(t, current != nil && current.target != nil) do return
+	expected := current.target
+	app.loop.wake_user = &gate
+	app.loop.wake = proc(data: rawptr) {
+		gate       := (^Wake_Test_Gate)(data)
+		wake       := &gate.app.loop_wake
+		gate.target = loop_wake_borrow(wake)
+		defer loop_wake_return(wake)
+		window_test_signal(&gate.borrowed)
+		gate.resumed = window_test_wait(&gate.resume)
+		if gate.resumed { platform.wake_target_signal(gate.target) }
+	}
+	defer { app.loop.wake, app.loop.wake_user = wake_window, app }
+	worker := host.thread_start(proc(data: rawptr) {
+			gate := (^Wake_Test_Gate)(data)
+			host.post(&gate.app.loop, proc(data: rawptr) { (^Wake_Test_Gate)(data).ran = true }, gate)
+		}, &gate, name = "loop wake fixture sender")
+	if !testing.expect(t, worker != nil) do return
+	ready := window_test_wait(&gate.borrowed)
+	if testing.expect(t, ready, "the sender borrowed the target") {
+		testing.expect(t, gate.target == expected, "The sender borrowed the window about to close.")
+		close(t, app)
+		// Its final signal cannot wake the successor.
+		UNBOUNDED_WAIT :: 0
+		testing.expect_value(t, windows_retirement_timeout(app, UNBOUNDED_WAIT), WINDOW_RETIREMENT_RECHECK_MS)
+		// Ignore wakes from close. Trame keeps the eventfd alive but deactivates the closed target.
+		wake_test_drain(descriptor)
+		if successor_descriptor >= 0 { wake_test_drain(successor_descriptor) }
+		wake_window(app)
+		testing.expect_value(t, wake_test_events(t, descriptor), linux.Fd_Poll_Events {})
+		if successor_descriptor >= 0 {
+			testing.expect_value(t, wake_test_events(t, successor_descriptor), linux.Fd_Poll_Events {.IN})
+			wake_test_drain(successor_descriptor)
+		}
+	}
+	window_test_signal(&gate.resume)
+	host.thread_join(worker)
+	_ = host.run_ready(&app.loop)
+	if !ready do return
+	testing.expect(t, gate.resumed && gate.ran, "the close returned before the sender resumed")
+	testing.expect_value(t, wake_test_events(t, descriptor), linux.Fd_Poll_Events {})
+	if successor_descriptor >= 0 {
+		testing.expect_value(t, wake_test_events(t, successor_descriptor), linux.Fd_Poll_Events {})
+	}
+	windows_reap(app)
+	testing.expect_value(t, wake_test_events(t, descriptor), linux.Fd_Poll_Events {.NVAL})
+}
+
+@(test)
+loop_wake_survives_intermediate_and_final_window_close :: proc(t: ^testing.T) {
+	VIEWPORT :: [2]int {320, 240}
+	app := app_make()
+	defer app_free(app)
+	app.headless = true
+	_ = app_prefs_init(app)
+	app_loop_init(app, wake_window, app)
+	app_fonts_init(app)
+	window := platform.open_window_offscreen("Loop wake", VIEWPORT)
+	if !testing.expect(t, window != nil) do return
+	first := window_adopt_primary(app, window)
+	ui.init(first.ui, &app.fonts, &app.theme)
+	app.made += {.Ui}
+	second   := window_open(app, VIEWPORT, show = false)
+	other    := window_open(app, VIEWPORT, show = false)
+	if !testing.expect(t, second != nil && other != nil) do return
+	if !testing.expect(t, tasks.wait_rest(ui.chores(), WINDOW_TEST_HANDOFF_BOUND)) do return
+	first_descriptor, first_found         := wake_test_descriptor(t, first.win)
+	successor_descriptor, successor_found := wake_test_descriptor(t, second.win)
+	other_descriptor, other_found         := wake_test_descriptor(t, other.win)
+	if !first_found || !successor_found || !other_found do return
+	if !testing.expect(t, first_descriptor != successor_descriptor && first_descriptor != other_descriptor && successor_descriptor != other_descriptor,
+		"Each offscreen window has a separate eventfd.") do return
+	wake_test_suspend(t, app, first_descriptor, successor_descriptor, proc(t: ^testing.T, app: ^App) {
+			first := app.windows.data[0]
+			window_close(app, app.windows.data[2])
+			if !testing.expect_value(t, app.windows.count, 2) do return
+			testing.expect(t, app.loop_wake.target.load(.Seq_Cst) == first.loop_wake_target)
+			window_close(app, first)
+			if !testing.expect_value(t, app.windows.count, 1) do return
+			successor := app.windows.data[0]
+			testing.expect(t, app.loop_wake.target.load(.Seq_Cst) == successor.loop_wake_target)
+		})
+	if !testing.expect(t, app.windows.count == 1 && app.windows.data[0] == second) do return
+	testing.expect_value(t, wake_test_events(t, other_descriptor), linux.Fd_Poll_Events {.NVAL})
+	testing.expect_value(t, wake_test_events(t, successor_descriptor), linux.Fd_Poll_Events {})
+	host.post(&app.loop, proc(_: rawptr) {}, nil)
+	testing.expect_value(t, wake_test_events(t, successor_descriptor), linux.Fd_Poll_Events {.IN})
+	_ = host.run_ready(&app.loop)
+	_ = platform.poll_events(second.win, false)
+
+	NO_SUCCESSOR :: -1
+	wake_test_suspend(t, app, successor_descriptor, NO_SUCCESSOR, proc(t: ^testing.T, app: ^App) {
+			storage: ui.Storage_Close
+			windows_shutdown_begin(app, &storage)
+			app_ui_end(app, &storage)
+			browser_shutdown_storage(app, &storage)
+			app_windows_end(app)
+			testing.expect_value(t, app.windows.count, 0)
+			testing.expect(t, app.loop_wake.target.load(.Seq_Cst) == nil)
+		})
+	host.post(&app.loop, proc(_: rawptr) {}, nil)
+	testing.expect_value(t, host.run_ready(&app.loop), 1)
+	testing.expect_value(t, wake_test_events(t, successor_descriptor), linux.Fd_Poll_Events {.NVAL})
+}

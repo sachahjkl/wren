@@ -81,7 +81,8 @@ fixed_copy :: proc(dst: []u8, s: string) -> int {
 
 // `log_path` "" = the program's log only. A nonpositive force_ms disables forced exit.
 // Call shutdown_begin and shutdown_end on the thread that owns the teardown.
-shutdown_begin :: proc(log_path: string, warn_ms := SHUTDOWN_WARN_MS, force_ms := SHUTDOWN_FORCE_MS, tick := SHUTDOWN_WATCHDOG_TICK) {
+shutdown_begin :: proc(log_path: string, warn_ms := SHUTDOWN_WARN_MS, force_ms := SHUTDOWN_FORCE_MS, tick := SHUTDOWN_WATCHDOG_TICK,
+	started := time.monotonic_now()) {
 	allocator := base.process_allocator()
 	// Without state, a matching shutdown_end could retire another teardown's watchdog.
 	state := memory.new(Shutdown, allocator) or { process_end(1) }
@@ -99,7 +100,7 @@ shutdown_begin :: proc(log_path: string, warn_ms := SHUTDOWN_WARN_MS, force_ms :
 		return
 	}
 	state.users      = 1
-	state.start      = time.monotonic_now()
+	state.start      = started
 	state.step_start = state.start
 	active_shutdown  = state
 	sync.mutex_unlock(&shutdown_mutex)

@@ -1,10 +1,10 @@
 #module browser
 
-#import "base:target"
 #import "std:collections"
 #import "std:log"
 #import "std:memory"
 #import "std:os"
+#import "trame:platform"
 time :: #import "std:temporal"
 #import "trame:setup"
 #import "trame:ui"
@@ -29,40 +29,92 @@ browser_shutdown_take_relaunch :: proc(app: ^App) -> Browser_Relaunch {
 }
 
 @(private)
-browser_shutdown_relaunch :: proc(request: Browser_Relaunch, force_milliseconds: int, startup_failed: bool) -> bool {
+browser_shutdown_relaunch :: proc(request: Browser_Relaunch, force_milliseconds: int, startup_failed: bool, profile_saved: bool = true,
+	launch_copy: type_of(setup.launch) = setup.launch, deadline: Maybe(time.Monotonic_Instant) = nil) -> bool {
 	defer memory.free(request.executable, request.allocator)
 	defer update_restart_options_free(request.options)
+	if !profile_saved {
+		if request.executable != "" {
+			_ = os.write_standard_error("wren: Could not save the profile. Wren did not restart. Open Wren again.\n")
+		} else {
+			_ = os.write_standard_error("wren: Could not save the profile.\n")
+		}
+		return false
+	}
 	if request.executable == "" || startup_failed do return true
 
-	launch := request
+	Launch :: struct {
+		request:  Browser_Relaunch,
+		copy:     type_of(setup.launch),
+		deadline: Maybe(time.Monotonic_Instant),
+	}
+	job := Launch {request, launch_copy, deadline}
 	browser_shutdown_work("relaunch", proc(data: rawptr) {
-			launch := (^Browser_Relaunch)(data)
+			job    := (^Launch)(data)
+			launch := &job.request
 			words: Update_Restart_Words
-			launch.refused = !setup.launch(launch.executable, update_restart_arguments(launch.options, &words))
+			arguments := update_restart_arguments(launch.options, &words)
+			if end, bounded := job.deadline.?; bounded && time.monotonic_now() >= end {
+				launch.refused = true
+				_ = os.write_standard_error("wren: Shutdown took too long to restart Wren. Open the installed app again.\n")
+				return
+			}
+			launch.refused = !job.copy(launch.executable, arguments, "")
 			if launch.refused {
 				_ = os.write_standard_error("wren: Could not restart Wren. Open the installed app again.\n")
 			}
-		}, &launch, force_milliseconds)
-	return !launch.refused
+		}, &job, force_milliseconds)
+	return !job.request.refused
 }
 
-// Use the process watchdog's default when a caller has no positive shutdown deadline.
+@(private)
+browser_shutdown_withdraw_windows :: proc(app: ^App, withdraw: proc(window: ^platform.Window) = platform.withdraw_window) {
+	if app.windows_withdrawn do return
+	assert(app.shutting_down && !ui.building() && platform.frame_gate().depth == 0, "Withdraw browser windows after the final turn.")
+	app.windows_withdrawn = true
+
+	for window in collections.to_slice(&app.windows) { withdraw(window.win) }
+
+	for view in collections.to_slice(&app.view_windows) { withdraw(view.win) }
+}
+
+// Full shutdown workers inherit the process budget. A separate cleanup still needs its own bound.
+@(private, thread_local)
+browser_shutdown_full: bool
+
 @(private)
 browser_shutdown_bound :: proc(force_milliseconds: int) -> time.Duration {
+	if browser_shutdown_full do return 0
 	return time.Duration(force_milliseconds > 0 ?force_milliseconds: host.SHUTDOWN_FORCE_MS) * time.Millisecond
 }
 
-// The caller retains its state until work returns. Darwin must keep AppKit available to native completions.
 @(private)
-browser_shutdown_work :: proc(name: string, work: host.Task_Proc, data: rawptr, force_milliseconds := 0) {
+Browser_Shutdown_Work :: struct {
+	run:   host.Task_Proc,
+	data:  rawptr,
+	owner: Context,
+}
+
+// The caller retains its state until work returns. The native pump cannot build another frame.
+@(private)
+browser_shutdown_work :: proc(name: string, work: host.Task_Proc, data: rawptr, force_milliseconds := 0,
+	run_native: type_of(platform.run_shutdown) = platform.run_shutdown) {
 	host.shutdown_step(name)
-	started := false
-	#if target.OS == .Darwin {
-		started = browser_shutdown_darwin(name, work, data, force_milliseconds)
+	if platform.is_main_thread() {
+		job := Browser_Shutdown_Work {work, data, context}
+		if run_native(proc(data: rawptr) {
+				job  := (^Browser_Shutdown_Work)(data)
+				temp := memory.growing_arena_make(os.page_allocator())
+				defer memory.destroy(&temp)
+				worker_context := job.owner
+				worker_context.temp_allocator = memory.allocator(&temp)
+				context = worker_context
+				job.run(job.data)
+			}, &job, browser_shutdown_bound(force_milliseconds)) do return
 	} else {
-		started = host.thread_call(work, data, name)
+		// An offscreen harness can own the browser on a worker.
+		if host.thread_call(work, data, name) do return
 	}
-	if started do return
 
 	log.errorf("Cannot start the browser shutdown worker: {}.", name)
 	host.process_end(1)
@@ -71,55 +123,72 @@ browser_shutdown_work :: proc(name: string, work: host.Task_Proc, data: rawptr, 
 // Pool completions can use the loop's window and page state. Only the wait goes to the worker.
 @(private)
 browser_shutdown_settle :: proc(app: ^App, name: string) {
-	#if target.OS == .Darwin {
-		started := time.monotonic_now()
-		bound   := browser_shutdown_bound(app.cfg.shutdown_force_ms)
+	browser_shutdown_settle_pool(&app.blocking, name, app.cfg.shutdown_force_ms)
+}
 
-		for {
-			browser_shutdown_work(name, proc(data: rawptr) {
-					host.blocking_flush((^host.Blocking_Pool)(data))
-				}, &app.blocking, app.cfg.shutdown_force_ms)
-			if host.loop_drain(&app.loop) == 0 do return
-			if time.monotonic_since(started) >= bound { panic("The browser shutdown pool is still publishing completions.") }
+@(private)
+browser_shutdown_settle_pool :: proc(pool: ^host.Blocking_Pool, name: string, force_milliseconds := 0) {
+	started := time.monotonic_now()
+	bound   := browser_shutdown_bound(force_milliseconds)
+
+	for {
+		browser_shutdown_work(name, proc(data: rawptr) {
+				host.blocking_flush((^host.Blocking_Pool)(data))
+			}, pool, force_milliseconds)
+		if host.loop_drain(pool.loop) == 0 do return
+		if bound > 0 && time.monotonic_since(started) >= bound {
+			panic("The browser shutdown pool is still publishing completions.")
 		}
-	} else {
-		host.blocking_settle(&app.blocking)
 	}
+}
+
+@(private)
+browser_shutdown_file_work :: proc(work: host.Task_Proc, data: rawptr) {
+	browser_shutdown_work("final profile file", work, data)
+}
+
+@(private)
+browser_shutdown_file_settle :: proc(pool: ^host.Blocking_Pool) {
+	browser_shutdown_settle_pool(pool, "profile file replies")
 }
 
 // The native pump can deliver callbacks. Stop frame entry before it can run any of the closed States.
 @(private)
 browser_shutdown_close_posts :: proc(app: ^App) {
 	app.shutting_down = true
+	settings_leave(&app.bare)
 	// Startup rollback can own a prepared server without a window or State.
 	if app.ui_cdp_owner == nil { ui_cdp_window_closing(app, nil) }
 	if !(.Ui in app.made) do return
 
 	for window in collections.to_slice(&app.windows) {
-		finder_set_owner(window, false)
+		window.win.on_frame = nil
+		settings_leave(window)
 		ui.post_close(window.ui)
-		ui_cdp_window_closing(app, window)
 	}
 
-	for window in collections.to_slice(&app.view_windows) { ui.post_close(&window.state) }
+	for view in collections.to_slice(&app.view_windows) {
+		view.win.on_frame = nil
+		ui.post_close(&view.state)
+	}
+
+	for window in collections.to_slice(&app.windows) {
+		finder_set_owner(window, false)
+		ui_cdp_window_closing(app, window)
+	}
 }
 
 @(private)
 browser_shutdown_toolkit :: proc(app: ^App) {
+	Toolkit_Close :: struct { app: ^App, bound: time.Duration }
+	job := Toolkit_Close {app, browser_shutdown_bound(app.cfg.shutdown_force_ms)}
 	browser_shutdown_work("toolkit jobs", proc(data: rawptr) {
-			app := (^App)(data)
-			ui_cdp_shutdown_finish(app)
-			updates_stop(app)
-
-			if app.ui_chores_prepared || .Ui in app.made {
-				if !ui.chores_stop(browser_shutdown_bound(app.cfg.shutdown_force_ms)) {
-					log.error("The toolkit chores did not stop before UI teardown.")
-					host.process_end(1)
-				}
-				app.ui_chores_prepared = false
-			}
+			job := (^Toolkit_Close)(data)
+			app := job.app
 
 			if .Ui in app.made {
+				windows_retirement_discard_posts(app)
+
 				for window in collections.to_slice(&app.windows) {
 					if !ui.post_discard_closed(window.ui) { panic("The browser post queue is open during shutdown.") }
 				}
@@ -129,8 +198,18 @@ browser_shutdown_toolkit :: proc(app: ^App) {
 				}
 			}
 
+			ui_cdp_shutdown_finish(app, job.bound)
+			updates_stop(app)
+			if app.ui_chores_prepared || .Ui in app.made {
+				if !ui.chores_stop(job.bound) {
+					log.error("The toolkit chores did not stop before UI teardown.")
+					host.process_end(1)
+				}
+				app.ui_chores_prepared = false
+			}
+
 			setup_shutdown_finish(app)
-		}, app, app.cfg.shutdown_force_ms)
+		}, &job, app.cfg.shutdown_force_ms)
 	// A discarded reply cannot clear the busy flag. The stopped chores no longer borrow the store.
 	if .Ui in app.made { app.licence.busy = false }
 }
@@ -141,4 +220,11 @@ browser_shutdown_storage :: proc(app: ^App, storage: ^ui.Storage_Close) {
 	browser_shutdown_work("toolkit storage", proc(data: rawptr) {
 			ui.storage_close_finish((^ui.Storage_Close)(data))
 		}, storage, app.cfg.shutdown_force_ms)
+}
+
+// The renderer remains on its owner until Trame can finish its device with the native pump.
+@(private)
+browser_shutdown_render :: proc(app: ^App) {
+	host.shutdown_step("render.destroy")
+	app_renderer_end(app)
 }

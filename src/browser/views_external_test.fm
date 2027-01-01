@@ -118,20 +118,34 @@ wren_detached_view_native_close_is_delivered_once :: proc(t: ^testing.T) {
 		trace := Detached_View_Trace {copy_console = true}
 		app, owner, view := detached_view_fixture(t, &trace, console_menu = true)
 		if view == nil do return
-		app.dtm.row = 1 // The synthetic row needs nonzero height for keyboard paging.
+		ROW_HEIGHT :: 1 // The synthetic row needs nonzero height for keyboard paging.
+		app.dtm.row = ROW_HEIGHT
 		platform.hide_window(owner.win)
 		if !testing.expect(t, !platform.is_window_visible(owner.win)) do return
 		// Model a shown console without a drawable surface.
 		view.shown, view.win.size = true, {}
-		platform.set_clipboard(view.win, "previous clipboard text")
+		PREVIOUS_CLIPBOARD_TEXT :: "previous clipboard text"
+		platform.set_clipboard(view.win, PREVIOUS_CLIPBOARD_TEXT)
 		defer platform.set_clipboard(view.win, "")
+		owner_build := owner.ui.build_index
 		_ = platform.poll_events(owner.win, false)
 		_ = platform.take_paint_request(owner.win)
+		_ = platform.take_wake(owner.win)
+		// A posted completion can wake the loop after the owner has polled.
+		if !testing.expect(t, ui.post_state(&view.state, proc(_: rawptr, _: u64) {})) do return
 		platform.inject_event(view.win, {kind = .Key_Press, key = .C, mods = {.Ctrl}})
 		view_windows_after(app, owner, false)
-		testing.expect(t, !platform.events_waiting(owner.win), "The hidden owner has no copy to publish")
+
+		// Offscreen windows share the store. Poll each window separately to identify the publisher.
+		testing.expect(t, platform.get_clipboard(view.win, context.temp_allocator) == PREVIOUS_CLIPBOARD_TEXT,
+			"The console queues its copy until the platform polls")
+		_ = platform.poll_events(owner.win, false)
+		testing.expect(t, platform.take_wake(owner.win), "The unrelated post wakes the owner's loop")
+		testing.expect(t, platform.get_clipboard(view.win, context.temp_allocator) == PREVIOUS_CLIPBOARD_TEXT,
+			"Polling the hidden owner does not publish the console copy")
 		_ = platform.poll_events(view.win, false)
 		testing.expect_value(t, platform.get_clipboard(view.win, context.temp_allocator), DETACHED_CONSOLE_TEXT)
+		testing.expect_value(t, owner.ui.build_index, owner_build)
 	}
 
 	@(test)

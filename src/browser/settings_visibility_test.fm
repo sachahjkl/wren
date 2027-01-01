@@ -1,0 +1,726 @@
+#module browser
+
+fmt :: #import "std:format"
+#import "std:collections"
+#import "std:strings"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:config"
+#import "trame:font"
+#import "trame:fsx"
+#import "trame:platform"
+#import "trame:prefs_page"
+#import "trame:tasks"
+#import "trame:testkit"
+#import "trame:testkit/session"
+#import "trame:ui"
+
+// Keep the homepage field and transfer controls visible without scrolling.
+@(private = "file") SETTINGS_TEST_SIZE :: [1200, 720]
+@(private = "file") SETTINGS_TEST_FIELD :: "browser.homepage"
+@(private = "file") SETTINGS_TEST_DRAFT :: "https://new-home.example/"
+@(private = "file") SETTINGS_TEST_IMPORT :: "browser.newtab.focus_address"
+// Both window fixtures open about:config before about:settings.
+@(private = "file") SETTINGS_TEST_CONFIG_TAB :: 0
+@(private = "file") SETTINGS_TEST_SETTINGS_TAB :: 1
+// Bound worker completion without making it a timing assertion.
+@(private = "file") SETTINGS_TEST_WORKER_BOUND :: 5 * time.Second
+// Trame's prefs_page.IMPORT_FRAME_NAMES is private. Leave a row after the first two builds.
+@(private = "file") SETTINGS_TEST_ROWS_PER_BUILD :: 16
+@(private = "file") SETTINGS_TEST_IMPORT_ROWS :: 2 * SETTINGS_TEST_ROWS_PER_BUILD + 1
+// Each build can apply one batch of these short Boolean rows.
+@(private = "file") SETTINGS_TEST_IMPORT_BUILDS :: (SETTINGS_TEST_IMPORT_ROWS + SETTINGS_TEST_ROWS_PER_BUILD - 1) / SETTINGS_TEST_ROWS_PER_BUILD
+// The registry borrows names across frames. The strings are literals with static storage.
+@(private = "file")
+settings_test_import_names :: proc() -> [SETTINGS_TEST_IMPORT_ROWS]string {
+	return {
+		"fixture.row00", "fixture.row01", "fixture.row02", "fixture.row03", "fixture.row04", "fixture.row05",
+		"fixture.row06", "fixture.row07", "fixture.row08", "fixture.row09", "fixture.row10", "fixture.row11",
+		"fixture.row12", "fixture.row13", "fixture.row14", "fixture.row15", "fixture.row16", "fixture.row17",
+		"fixture.row18", "fixture.row19", "fixture.row20", "fixture.row21", "fixture.row22", "fixture.row23",
+		"fixture.row24", "fixture.row25", "fixture.row26", "fixture.row27", "fixture.row28", "fixture.row29",
+		"fixture.row30", "fixture.row31", "fixture.row32",
+	}
+}
+
+@(private = "file")
+settings_test_frame :: proc(app: ^App, window: ^Browser_Window) {
+	window_activate(app, window)
+	browser_build_frame(app, window, {
+			window_size = {f32(SETTINGS_TEST_SIZE.x), f32(SETTINGS_TEST_SIZE.y)},
+			window      = window.win,
+			events      = platform.poll_events(window.win, false),
+			base        = {font = app.ui_font, font_size = session.BASE_FONT_SIZE, text_pad = session.BASE_TEXT_PAD},
+		}, proc(app: ^App) { page_view(app, current_tab(app)) })
+}
+
+@(private = "file")
+settings_test_start :: proc(t: ^testing.T) -> (^App, ^session.Session) {
+	app         := test_app(t)
+	app.headless = true
+	app.loader.profile = &app.profile
+	if !testing.expect_value(t, app_prefs_init(app, { "browser.profile.persist=off" }), "") do return app, nil
+	app_fonts_init(app)
+	app.ui_font, _ = font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	win := platform.open_window_offscreen("Settings visibility", SETTINGS_TEST_SIZE)
+	if !testing.expect(t, win != nil) do return app, nil
+	first := window_adopt_primary(app, win)
+	app_ui_init(app)
+	_ = tab_open(app, "about:config", origin = .User)
+	_ = tab_open(app, SETTINGS_URL + "#startpage", origin = .User)
+	return app, settings_test_attach(t, first)
+}
+
+@(private = "file")
+settings_test_attach :: proc(t: ^testing.T, window: ^Browser_Window) -> ^session.Session {
+	view := session.attach(t, {
+			win   = window.win,
+			state = window.ui,
+			user  = window,
+			frame = proc(data: rawptr) {
+				settings_test_frame(the_app, (^Browser_Window)(data))
+			},
+		})
+	session.frame(view)
+	return view
+}
+
+@(private = "file")
+settings_test_type :: proc(t: ^testing.T, view: ^session.Session, app: ^App, draft: string) -> bool {
+	row := session.find(view, "set_browser.homepage")
+	if !testing.expect(t, row != nil, "The Start page shows the homepage setting.") do return false
+	field := session.find(view, "field", within = row)
+	if !testing.expect(t, field != nil, "The homepage setting has a text field.") do return false
+	previous := config.string_of(&app.prefs, SETTINGS_TEST_FIELD)
+	session.click_at(view, session.center(field))
+	session.key(view, .A, {.Ctrl})
+	session.type_text(view, draft)
+	return testing.expect_value(t, config.string_of(&app.prefs, SETTINGS_TEST_FIELD), previous)
+}
+
+@(private = "file")
+settings_test_field_text :: proc(window: ^Browser_Window) -> string {
+	field := collections.get(&window.settings_view.fields, SETTINGS_TEST_FIELD) or_else nil
+	return ui.line_edit_string(&field.text) if field != nil else ""
+}
+
+@(test)
+settings_visibility_leaving_commits_edit_and_cancels_import :: proc(t: ^testing.T) {
+	dir := testkit.temp_folder(t, "settings-visibility")
+	Write :: struct { path: string, saved: bool }
+	write := Write {path = fsx.path_join(dir, "prefs.txt")}
+	if !testkit.run_worker(t, proc(data: rawptr) {
+			write      := (^Write)(data)
+			write.saved = fsx.write_atomic(write.path, transmute([]byte)("wbprefs 1\n" + SETTINGS_TEST_IMPORT + "\toff\n"))
+		}, &write) do return
+	if !testing.expect(t, write.saved) do return
+
+	app, view := settings_test_start(t)
+	if view == nil || !settings_test_type(t, view, app, SETTINGS_TEST_DRAFT) do return
+	owner := app.active
+
+	if !settings_test_queue_import(t, owner, write.path) do return
+
+	profile_save(app)
+	testing.expect(t, owner.settings_view.import_ticket != nil, "Saving the profile keeps the import pending.")
+	testing.expect_value(t, config.string_of(&app.prefs, SETTINGS_TEST_FIELD), HOME_URL)
+
+	tab_select(app, SETTINGS_TEST_CONFIG_TAB)
+	session.frame(view)
+	testing.expect_value(t, config.string_of(&app.prefs, SETTINGS_TEST_FIELD), SETTINGS_TEST_DRAFT)
+	testing.expect(t, owner.settings_view.import_ticket == nil, "Leaving settings cancels the import.")
+	testing.expect(t, config.bool_of(&app.prefs, SETTINGS_TEST_IMPORT), "Hidden settings cannot apply the queued import.")
+
+	tab_select(app, SETTINGS_TEST_SETTINGS_TAB)
+	session.frame(view)
+	CLOSE_DRAFT :: "https://closed-settings.example/"
+	if !settings_test_type(t, view, app, CLOSE_DRAFT) do return
+	tab_close(app, SETTINGS_TEST_SETTINGS_TAB)
+	session.frame(view)
+	testing.expect_value(t, config.string_of(&app.prefs, SETTINGS_TEST_FIELD), CLOSE_DRAFT)
+}
+
+@(test)
+settings_visibility_keeps_edits_in_the_originating_window :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	first := app.active
+	other := settings_test_other_window(t, app)
+	if other == nil do return
+	other_view := settings_test_attach(t, other)
+	if !settings_test_type(t, view, app, SETTINGS_TEST_DRAFT) do return
+
+	window_set_front(app, other)
+	// Target the tab in the other window while the origin is the build context.
+	other_tab := window_current_tab(app, other)
+	if !testing.expect(t, navigate(app, other_tab, SETTINGS_URL, origin = .User)) do return
+	testing.expect(t, !first.settings_view.focus_search && other.settings_view.focus_search)
+	if !testing.expect(t, navigate(app, other_tab, SETTINGS_URL + "#startpage", origin = .User)) do return
+	session.frame(other_view)
+	testing.expect_value(t, config.string_of(&app.prefs, SETTINGS_TEST_FIELD), HOME_URL)
+	testing.expect_value(t, settings_test_field_text(first), SETTINGS_TEST_DRAFT)
+	testing.expect_value(t, settings_test_field_text(other), HOME_URL)
+
+	OTHER_DRAFT :: "https://other-window.example/"
+	if !settings_test_type(t, other_view, app, OTHER_DRAFT) do return
+	session.key(other_view, .Return)
+	testing.expect_value(t, config.string_of(&app.prefs, SETTINGS_TEST_FIELD), OTHER_DRAFT)
+	session.frame(view)
+	testing.expect_value(t, settings_test_field_text(first), SETTINGS_TEST_DRAFT)
+	session.key(view, .Escape)
+	testing.expect_value(t, settings_test_field_text(first), OTHER_DRAFT)
+	// An unedited field cannot replace a value committed in another window.
+	NEWER_DRAFT :: "https://newer-window.example/"
+	if !settings_test_type(t, other_view, app, NEWER_DRAFT) do return
+	session.key(other_view, .Return)
+	first.current = SETTINGS_TEST_CONFIG_TAB
+	session.frame(view)
+	testing.expect_value(t, config.string_of(&app.prefs, SETTINGS_TEST_FIELD), NEWER_DRAFT)
+	testing.expect(t, !first.settings_visible && other.settings_visible)
+
+	first.current = SETTINGS_TEST_SETTINGS_TAB
+	session.frame(view)
+	if !settings_test_type(t, view, app, SETTINGS_TEST_DRAFT) do return
+	_ = tab_open(app, "about:config", origin = .User)
+	session.frame(view)
+	testing.expect_value(t, config.string_of(&app.prefs, SETTINGS_TEST_FIELD), SETTINGS_TEST_DRAFT)
+	testing.expect(t, !first.settings_visible && other.settings_visible)
+	session.click(other_view, "prefs_title")
+	testing.expect_value(t, settings_test_field_text(other), SETTINGS_TEST_DRAFT)
+}
+
+@(private = "file")
+settings_test_other_window :: proc(t: ^testing.T, app: ^App) -> ^Browser_Window {
+	window := window_open(app, SETTINGS_TEST_SIZE, show = false)
+	if !testing.expect(t, window != nil && platform.is_offscreen(window.win)) do return nil
+	window_activate(app, window)
+	_ = tab_open(app, "about:config", origin = .User)
+	_ = tab_open(app, SETTINGS_URL + "#startpage", origin = .User)
+	return window
+}
+
+@(private = "file")
+settings_test_import_file :: proc(t: ^testing.T, prefs: ^config.Prefs) -> string {
+	dir      := testkit.temp_folder(t, "settings-transfer")
+	document := strings.builder_make()
+	defer strings.destroy(&document)
+	_, _ = strings.builder_write_string(&document, "wbprefs 1\n")
+
+	for name in settings_test_import_names() {
+		config.register(prefs, []config.Def {{.name, kind = .Bool}})
+		_, _ = strings.builder_write_string(&document, fmt.temp("{}\ton\n", name))
+	}
+
+	Write :: struct { path, text: string, saved: bool }
+	write := Write {path = fsx.path_join(dir, "prefs.txt"), text = strings.to_string(&document)}
+	if !testkit.run_worker(t, proc(data: rawptr) {
+			write      := (^Write)(data)
+			write.saved = fsx.write_atomic(write.path, transmute([]byte) write.text)
+		}, &write) do return ""
+	if !testing.expect(t, write.saved) do return ""
+	return write.path
+}
+
+@(private = "file")
+settings_test_import_count :: proc(prefs: ^config.Prefs) -> int {
+	count := 0
+
+	for name in settings_test_import_names() {
+		if config.bool_of(prefs, name) { count += 1 }
+	}
+
+	return count
+}
+
+@(private = "file")
+settings_test_wait_post :: proc(t: ^testing.T, state: ^ui.State, before: u64) -> bool {
+	if !testing.expect(t, ui.chores_stop(SETTINGS_TEST_WORKER_BOUND), "The worker finishes before either State drains more posts.") do return false
+	return testing.expect(t, ui.post_stats(state).posted > before, "The worker posts to the originating State.")
+}
+
+@(private = "file")
+settings_test_queue_import :: proc(t: ^testing.T, window: ^Browser_Window, path: string) -> bool {
+	if !testing.expect(t, ui.chores() != nil) do return false
+	before := ui.post_stats(window.ui).posted
+	prefs_page.import_from(&window.settings_view, path)
+	return settings_test_wait_post(t, window.ui, before)
+}
+
+@(test)
+settings_visibility_import_survives_the_other_settings_build :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	first  := app.active
+	second := settings_test_other_window(t, app)
+	if second == nil do return
+	if !testing.expect(t, first.ui != second.ui && platform.is_offscreen(first.win)) do return
+	path := settings_test_import_file(t, &app.prefs)
+	if path == "" do return
+
+	for owner, index in [first, second] {
+		other := second if owner == first else first
+		settings_test_frame(app, owner)
+		if !settings_test_queue_import(t, owner, path) do return
+		ran := ui.post_stats(owner.ui).run
+		settings_test_frame(app, other)
+		// The other State built before the queued reply ran on its originating State.
+		testing.expect(t, owner.settings_visible && owner.settings_view.state == owner.ui && owner.settings_view.import_ticket != nil)
+		testing.expect(t, other.settings_visible && other.settings_view.state == other.ui && other.settings_view.import_ticket == nil)
+		other.current = SETTINGS_TEST_CONFIG_TAB
+		settings_test_frame(app, other)
+		testing.expect(t, !other.settings_visible && owner.settings_view.import_ticket != nil)
+		testing.expect_value(t, ui.post_stats(owner.ui).run, ran)
+		settings_test_frame(app, owner)
+		testing.expect(t, ui.post_stats(owner.ui).run > ran, "The originating State drains the queued reply.")
+		batch := settings_test_import_count(&app.prefs)
+		testing.expectf(t, batch > 0 && batch < SETTINGS_TEST_IMPORT_ROWS, "Order {}: first batch applied {} of {} rows.", index + 1, batch, SETTINGS_TEST_IMPORT_ROWS)
+
+		for _ in 0..<SETTINGS_TEST_IMPORT_BUILDS {
+			if owner.settings_view.import_ticket == nil do break
+			settings_test_frame(app, owner)
+		}
+
+		applied := settings_test_import_count(&app.prefs)
+		testing.expectf(t, applied == SETTINGS_TEST_IMPORT_ROWS, "Order {}: import applied {} of {} rows.", index + 1, applied, SETTINGS_TEST_IMPORT_ROWS)
+		testing.expect(t, owner.settings_view.import_ticket == nil && owner.settings_visible)
+
+		for name in settings_test_import_names() { config.reset(&app.prefs, name) }
+
+		other.current = SETTINGS_TEST_SETTINGS_TAB
+	}
+}
+
+@(test)
+settings_visibility_import_survives_an_ordinary_build_until_origin_leaves :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	owner := app.active
+	other := settings_test_other_window(t, app)
+	if other == nil do return
+	tab_select(app, SETTINGS_TEST_CONFIG_TAB)
+	path := settings_test_import_file(t, &app.prefs)
+	if path == "" do return
+	if !settings_test_queue_import(t, owner, path) do return
+	settings_test_frame(app, owner)
+	first_batch := settings_test_import_count(&app.prefs)
+	if !testing.expect(t, first_batch > 0 && first_batch < SETTINGS_TEST_IMPORT_ROWS) do return
+
+	settings_test_frame(app, other)
+	testing.expect(t, owner.settings_view.state == owner.ui && owner.settings_view.import_ticket != nil)
+	settings_test_frame(app, owner)
+	second_batch := settings_test_import_count(&app.prefs)
+	if !testing.expect(t, second_batch > first_batch && second_batch < SETTINGS_TEST_IMPORT_ROWS) do return
+
+	// The origin leaves even though the other window now shows its own settings.
+	other.current = SETTINGS_TEST_SETTINGS_TAB
+	settings_test_frame(app, other)
+	owner.current = SETTINGS_TEST_CONFIG_TAB
+	settings_test_frame(app, owner)
+	testing.expect_value(t, settings_test_import_count(&app.prefs), second_batch)
+	testing.expect(t, owner.settings_view.import_ticket == nil && !owner.settings_visible && other.settings_visible)
+}
+
+@(private = "file")
+settings_test_queue_choice :: proc(t: ^testing.T, app: ^App, window: ^Browser_Window) -> bool {
+	old_hook := platform.dialog_test_hook
+	platform.dialog_test_hook = proc(kind: int, _: platform.File_Dialog, allocator: Allocator) -> platform.Dialog_Result {
+		if kind != platform.DIALOG_OPEN do return { status = .Failed }
+		// An empty path still delivers .Chosen. Trame records the import request without reading a file.
+		return platform.dialog_result_clone({status = .Chosen, paths = {""}}, allocator)
+	}
+	defer platform.dialog_test_hook = old_hook
+	button := ui.box_find(window.ui, "prefs_import", "")
+	if !testing.expect(t, button != nil, "The settings page has an Import button.") do return false
+	if !testing.expect(t, ui.chores() != nil) do return false
+	before := ui.post_stats(window.ui).posted
+	at     := session.center(button)
+	platform.inject_event(window.win, {kind = .Mouse_Move, pos = at})
+	settings_test_frame(app, window)
+	platform.inject_event(window.win, {kind = .Mouse_Press, button = .Left, buttons = {.Left}, pos = at})
+	settings_test_frame(app, window)
+	platform.inject_event(window.win, {kind = .Mouse_Release, button = .Left, pos = at})
+	// Stop at the release build so another State can build before this State drains the answer.
+	settings_test_frame(app, window)
+	if !settings_test_wait_post(t, window.ui, before) do return false
+	return testing.expect(t, ui.task_pending(&window.settings_view.import_choice), "The file choice waits for its originating State.")
+}
+
+@(test)
+settings_visibility_file_choice_survives_the_other_settings_build :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	first  := app.active
+	second := settings_test_other_window(t, app)
+	if second == nil do return
+
+	for owner in [first, second] {
+		other := second if owner == first else first
+		settings_test_frame(app, owner)
+		before := app.prefs.import_request
+		if !settings_test_queue_choice(t, app, owner) do return
+		settings_test_frame(app, other)
+		testing.expect(t, other.settings_visible && other.settings_view.state == other.ui)
+		testing.expect(t, ui.task_pending(&owner.settings_view.import_choice), "Building settings in the other State keeps the file choice pending.")
+		settings_test_frame(app, owner)
+		testing.expect_value(t, app.prefs.import_request, before + 1)
+	}
+
+	before := app.prefs.import_request
+	if !settings_test_queue_choice(t, app, first) do return
+	window_close(app, second)
+	testing.expect(t, ui.task_pending(&first.settings_view.import_choice), "Closing the other window keeps the file choice pending.")
+	session.frame(view)
+	testing.expect_value(t, app.prefs.import_request, before + 1)
+}
+
+@(test)
+settings_visibility_file_choice_survives_an_ordinary_build_until_origin_leaves :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	owner := app.active
+	other := settings_test_other_window(t, app)
+	if other == nil do return
+	tab_select(app, SETTINGS_TEST_CONFIG_TAB)
+	session.frame(view)
+	before := app.prefs.import_request
+	if !settings_test_queue_choice(t, app, owner) do return
+	settings_test_frame(app, other)
+	testing.expect(t, ui.task_pending(&owner.settings_view.import_choice), "An ordinary tab keeps the file choice pending.")
+	session.frame(view)
+	testing.expect_value(t, app.prefs.import_request, before + 1)
+
+	other.current = SETTINGS_TEST_SETTINGS_TAB
+	settings_test_frame(app, other)
+	if !settings_test_queue_choice(t, app, owner) do return
+	owner.current = SETTINGS_TEST_CONFIG_TAB
+	session.frame(view)
+	testing.expect_value(t, app.prefs.import_request, before + 1)
+	testing.expect(t, !ui.task_pending(&owner.settings_view.import_choice) && !owner.settings_visible && other.settings_visible)
+}
+
+@(test)
+settings_visibility_destroying_the_origin_discards_its_transfers :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	survivor := app.active
+	owner    := settings_test_other_window(t, app)
+	if owner == nil do return
+	settings_test_frame(app, owner)
+	path := settings_test_import_file(t, &app.prefs)
+	if path == "" || !settings_test_queue_choice(t, app, owner) do return
+	if !settings_test_queue_import(t, owner, path) do return
+	request := app.prefs.import_request
+
+	// Keep the retired State alive so the test can check destruction before it is freed.
+	sync.wait_group_add(&owner.ui.font_jobs, 1)
+	defer {
+		sync.wait_group_done(&owner.ui.font_jobs)
+		windows_reap(app)
+	}
+	window_close(app, owner)
+	if !testing.expect(t, app.retired_windows == owner && app.windows.count == 1) do return
+	testing.expect(t, owner.settings_view.state == nil && owner.settings_view.prefs == nil && !owner.settings_visible)
+	testing.expect(t, owner.settings_view.import_ticket == nil && !ui.task_pending(&owner.settings_view.import_choice))
+	testing.expect(t, survivor.settings_visible && survivor.settings_view.state == survivor.ui)
+	session.frame(view)
+	testing.expect_value(t, app.prefs.import_request, request)
+	testing.expect_value(t, settings_test_import_count(&app.prefs), 0)
+}
+
+@(test)
+settings_visibility_closing_the_origin_commits_its_edit_once :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	owner := settings_test_other_window(t, app)
+	if owner == nil do return
+	// Release the retirement borrow after the attached session ends.
+	sync.wait_group_add(&owner.ui.font_jobs, 1)
+	testing.cleanup(t, proc(data: rawptr) {
+			owner := (^Browser_Window)(data)
+			sync.wait_group_done(&owner.ui.font_jobs)
+			windows_reap(the_app)
+		}, owner)
+	owner_view := settings_test_attach(t, owner)
+	if !settings_test_type(t, owner_view, app, SETTINGS_TEST_DRAFT) do return
+	commits: int
+	watcher := config.watch(&app.prefs, SETTINGS_TEST_FIELD, proc(data: rawptr, _: string, _: ^config.Prefs) {
+			(^int)(data)^ += 1
+		}, &commits, user_edits = true)
+	defer config.unwatch(&app.prefs, watcher)
+
+	window_close(app, owner)
+	if !testing.expect(t, app.retired_windows == owner) do return
+	testing.expect_value(t, config.string_of(&app.prefs, SETTINGS_TEST_FIELD), SETTINGS_TEST_DRAFT)
+	session.frame(view)
+	testing.expect_value(t, commits, 1)
+}
+
+@(test)
+settings_visibility_closing_another_window_keeps_the_import_current :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	owner := app.active
+	other := settings_test_other_window(t, app)
+	if other == nil do return
+	settings_test_frame(app, other)
+	path := settings_test_import_file(t, &app.prefs)
+	if path == "" || !settings_test_queue_import(t, owner, path) do return
+	window_close(app, other)
+	if !testing.expect(t, owner.settings_view.import_ticket != nil && owner.settings_visible) do return
+
+	for _ in 0..<SETTINGS_TEST_IMPORT_BUILDS {
+		if owner.settings_view.import_ticket == nil do break
+		settings_test_frame(app, owner)
+	}
+
+	testing.expect_value(t, settings_test_import_count(&app.prefs), SETTINGS_TEST_IMPORT_ROWS)
+}
+
+@(test)
+settings_visibility_concurrent_registry_edit_stops_a_stale_import :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	owner := app.active
+	other := settings_test_other_window(t, app)
+	if other == nil do return
+	other_view := settings_test_attach(t, other)
+	path       := settings_test_import_file(t, &app.prefs)
+	if path == "" || !settings_test_queue_import(t, owner, path) do return
+	settings_test_frame(app, owner)
+	applied := settings_test_import_count(&app.prefs)
+	if !testing.expect(t, applied > 0 && applied < SETTINGS_TEST_IMPORT_ROWS) do return
+
+	if !settings_test_type(t, other_view, app, SETTINGS_TEST_DRAFT) do return
+	session.key(other_view, .Return)
+	settings_test_frame(app, owner)
+	testing.expect_value(t, config.string_of(&app.prefs, SETTINGS_TEST_FIELD), SETTINGS_TEST_DRAFT)
+	testing.expect_value(t, settings_test_import_count(&app.prefs), applied)
+	testing.expect(t, owner.settings_visible && other.settings_visible && owner.settings_view.import_ticket == nil)
+}
+
+@(test)
+settings_visibility_bare_page_leaves_on_shutdown :: proc(t: ^testing.T) {
+	app := app_make()
+	defer app_free(app)
+	app.loader.profile = &app.profile
+	if !testing.expect_value(t, app_prefs_init(app, { "browser.profile.persist=off" }), "") do return
+	app_loop_init(app)
+	view := session.start(t, {size = SETTINGS_TEST_SIZE, no_renderer = true})
+	bare := &app.bare
+	bare.ui, bare.win = view.state, view.win
+	app.ui_font       = view.own.ui_font
+	_ = tab_open(app, SETTINGS_URL + "#startpage", origin = .User)
+	settings_test_frame(app, bare)
+	if !testing.expect(t, bare.settings_visible && bare.settings_view.state == view.state) do return
+	if !settings_test_queue_choice(t, app, bare) do return
+	request := app.prefs.import_request
+
+	browser_shutdown_close_posts(app)
+	testing.expect(t, !bare.settings_visible && !ui.task_pending(&bare.settings_view.import_choice))
+	_ = ui.drain_posts(view.state)
+	testing.expect_value(t, app.prefs.import_request, request)
+}
+
+@(private = "file")
+settings_test_live_start :: proc(t: ^testing.T) -> ^App {
+	profile := testkit.temp_folder(t, "settings-native-close")
+	app := app_start({"--headless", "--no-single-instance", "--profile", profile,
+			"--pref", "blocker.update.enabled=false", "--pref", "webgl.gpu_start_ahead=false", SETTINGS_URL + "#startpage"})
+	if !testing.expect(t, app != nil) do return nil
+	if !testing.expect(t, app_turn(app) && app.active.settings_visible) {
+		_ = app_stop(app)
+		return nil
+	}
+	return app
+}
+
+@(private = "file")
+settings_test_live_import :: proc(t: ^testing.T, app: ^App, owner: ^Browser_Window) -> int {
+	path := settings_test_import_file(t, &app.prefs)
+	if path == "" do return 0
+	chores := ui.chores()
+	if !testing.expect(t, chores != nil) do return 0
+	before := ui.post_stats(owner.ui).posted
+	prefs_page.import_from(&owner.settings_view, path)
+	if !testing.expect(t, tasks.wait_rest(chores, SETTINGS_TEST_WORKER_BOUND)) do return 0
+	if !testing.expect(t, ui.post_stats(owner.ui).posted > before) do return 0
+	window_invalidate(owner, .Chrome)
+	if !testing.expect(t, app_turn(app)) do return 0
+	applied := settings_test_import_count(&app.prefs)
+	if !testing.expectf(t, applied > 0 && applied < SETTINGS_TEST_IMPORT_ROWS, "First frame applies a proper subset, got {}.", applied) do return 0
+	return applied
+}
+
+@(test)
+settings_visibility_native_close_stops_import_before_build :: proc(t: ^testing.T) {
+	Close :: enum { During_Poll, Before_Pass, Last_Window }
+
+	for close in [Close.During_Poll, .Before_Pass, .Last_Window] {
+		app := settings_test_live_start(t)
+		if app == nil do return
+		defer testing.expect(t, app_stop(app))
+		owner   := app.active
+		variant := close != .Last_Window
+		if variant {
+			other := window_open(app, SETTINGS_TEST_SIZE, show = false)
+			if !testing.expect(t, other != nil) do return
+			window_activate(app, other)
+			_ = tab_open(app, "about:config", origin = .User)
+			window_activate(app, owner)
+		}
+		applied := settings_test_live_import(t, app, owner)
+		if applied == 0 do return
+		if !testing.expect(t, platform.request_close(owner.win)) do return
+		if close == .Before_Pass {
+			_ = platform.poll_events(owner.win, false)
+			if !testing.expect(t, platform.is_closed(owner.win)) do return
+		}
+		window_invalidate(owner, .Chrome)
+		testing.expect_value(t, app_turn(app), variant)
+		testing.expectf(t, settings_test_import_count(&app.prefs) == applied, "{}: the closing window cannot apply the next batch; expected {} rows, got {}.", close, applied, settings_test_import_count(&app.prefs))
+	}
+}
+
+@(test)
+settings_visibility_cancelled_native_close_keeps_import :: proc(t: ^testing.T) {
+	app := settings_test_live_start(t)
+	if app == nil do return
+	defer testing.expect(t, app_stop(app))
+	owner   := app.active
+	applied := settings_test_live_import(t, app, owner)
+	if applied == 0 || !testing.expect(t, platform.request_close(owner.win)) do return
+	_ = platform.poll_events(owner.win, false)
+	if !testing.expect(t, platform.is_closed(owner.win)) do return
+	platform.cancel_close(owner.win)
+	window_invalidate(owner, .Chrome)
+	testing.expect(t, app_turn(app) && owner.settings_visible)
+	testing.expect(t, settings_test_import_count(&app.prefs) > applied)
+}
+
+@(test)
+settings_visibility_native_close_refused_by_setup_preserves_import :: proc(t: ^testing.T) {
+	app := settings_test_live_start(t)
+	if app == nil do return
+	defer testing.expect(t, app_stop(app))
+	owner := app.active
+	if settings_test_other_window(t, app) == nil do return
+	window_activate(app, owner)
+	if app.install.prefs == nil { prefs_page.install_init(&app.install, &app.prefs, setup_config(app)) }
+	if !testing.expect(t, prefs_page.install_rebind(&app.install, owner.ui)) do return
+	applied := settings_test_live_import(t, app, owner)
+	if applied == 0 || !testing.expect(t, platform.request_close(owner.win)) do return
+	window_invalidate(owner, .Chrome)
+	// Setup cannot change State while its dialog is being built.
+	app.install.dialog.building = true
+	running := app_turn(app)
+	app.install.dialog.building = false
+	if !testing.expect(t, running && app.windows.count == 2 && !platform.is_closed(owner.win)) do return
+	testing.expect_value(t, settings_test_import_count(&app.prefs), applied)
+	testing.expect(t, owner.settings_visible && owner.settings_view.import_ticket != nil)
+	window_invalidate(owner, .Chrome)
+	testing.expect(t, app_turn(app) && settings_test_import_count(&app.prefs) > applied)
+}
+
+@(test)
+settings_visibility_moved_tab_applies_its_category_in_the_destination :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	source      := app.active
+	tab         := current_tab(app)
+	destination := window_open(app, SETTINGS_TEST_SIZE, show = false)
+	if !testing.expect(t, destination != nil) do return
+	window_activate(app, destination)
+	_     = tab_open(app, "about:config", origin = .User)
+	path := settings_test_import_file(t, &app.prefs)
+	if path == "" || !settings_test_queue_import(t, source, path) do return
+
+	if !testing.expect(t, tab_move(app, tab, destination)) do return
+	settings_test_frame(app, destination)
+	testing.expect_value(t, destination.settings_view.current, "startpage")
+	testing.expect(t, destination.settings_view.import_ticket == nil)
+	session.frame(view)
+	testing.expect(t, !source.settings_visible && source.settings_view.import_ticket == nil)
+	testing.expect_value(t, settings_test_import_count(&app.prefs), 0)
+
+	privacy := tab_open(app, SETTINGS_URL + "#privacy", origin = .User)
+	session.frame(view)
+	if !settings_test_queue_import(t, destination, path) do return
+	ticket := destination.settings_view.import_ticket
+	if !testing.expect(t, tab_move(app, privacy, destination)) do return
+	settings_test_frame(app, destination)
+	testing.expect_value(t, destination.settings_view.current, "privacy")
+	testing.expect(t, ticket != nil && destination.settings_view.import_ticket == ticket)
+}
+
+@(test)
+settings_visibility_tab_selection_reapplies_the_category_once :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	owner   := app.active
+	start   := current_tab(app)
+	privacy := tab_open(app, SETTINGS_URL + "#privacy", origin = .User)
+	session.frame(view)
+	testing.expect_value(t, owner.settings_view.current, "privacy")
+
+	tab_select(app, SETTINGS_TEST_SETTINGS_TAB)
+	session.frame(view)
+	testing.expect_value(t, owner.settings_view.current, "startpage")
+	prefs_page.show(&owner.settings_view, &app.prefs, settings_options(app, owner), "tabs")
+	session.frame(view)
+	testing.expect_value(t, owner.settings_view.current, "tabs")
+
+	other := settings_test_other_window(t, app)
+	if other == nil do return
+	settings_test_frame(app, other)
+	tab_reveal(app, start)
+	session.frame(view)
+	testing.expect_value(t, owner.settings_view.current, "tabs")
+
+	settings_test_frame(app, other)
+	tab_reveal(app, privacy)
+	session.frame(view)
+	testing.expect_value(t, owner.settings_view.current, "privacy")
+}
+
+@(test)
+settings_visibility_registry_changes_invalidate_another_window :: proc(t: ^testing.T) {
+	app, view := settings_test_start(t)
+	if view == nil do return
+	owner := app.active
+	other := window_open(app, SETTINGS_TEST_SIZE, show = false)
+	if !testing.expect(t, other != nil) do return
+	window_activate(app, other)
+	_ = tab_open(app, "about:config", origin = .User)
+	settings_test_frame(app, other)
+	row: Row_State
+	owner.causes = {}
+	config_apply(&app.config_view, &app.prefs, &row, SETTINGS_TEST_FIELD, SETTINGS_TEST_DRAFT)
+	testing.expect_value(t, config.string_of(&app.prefs, SETTINGS_TEST_FIELD), SETTINGS_TEST_DRAFT)
+	testing.expect(t, .Chrome in owner.causes, "about:config invalidates the settings window.")
+	session.frame(view)
+	testing.expect_value(t, settings_test_field_text(owner), SETTINGS_TEST_DRAFT)
+
+	window_activate(app, other)
+	owner.causes = {}
+	config_apply(&app.config_view, &app.prefs, &row, SETTINGS_TEST_FIELD, SETTINGS_TEST_DRAFT)
+	testing.expect_value(t, owner.causes, Frame_Causes {})
+	OBSERVER_VALUE :: "https://observer.example/"
+	OBSERVER_TRIGGER :: "fixture.settings_observer"
+	watcher := config.watch(&app.prefs, OBSERVER_TRIGGER, proc(_: rawptr, _: string, prefs: ^config.Prefs) {
+			_ = config.set_string(prefs, SETTINGS_TEST_FIELD, OBSERVER_VALUE)
+		}, nil, user_edits = true)
+	defer config.unwatch(&app.prefs, watcher)
+	// The trigger has no effective value. Only the observer's write changes the visible registry.
+	testing.expect_value(t, config.set_user_text(&app.prefs, OBSERVER_TRIGGER, "1"), config.Set_Error.Unknown)
+	testing.expect(t, .Chrome in owner.causes, "A registry edit outside either settings interface also invalidates the window.")
+	session.frame(view)
+	testing.expect_value(t, settings_test_field_text(owner), OBSERVER_VALUE)
+
+	window_activate(app, other)
+	owner.causes = {}
+	config_reset(&app.config_view, &app.prefs, &row, SETTINGS_TEST_FIELD)
+	testing.expect(t, .Chrome in owner.causes, "Reset invalidates the settings window.")
+	session.frame(view)
+	testing.expect_value(t, settings_test_field_text(owner), HOME_URL)
+}

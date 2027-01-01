@@ -452,8 +452,6 @@ shell_user_input_pending :: proc() -> bool { return false }
 
 Native_Hooks :: struct {}
 
-native_hide_all :: proc(_: ^App) {}
-
 native_size_now :: proc(_: ^platform.Window) {}
 
 native_raise :: proc(_: ^platform.Window, _: bool) {}

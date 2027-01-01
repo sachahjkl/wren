@@ -122,7 +122,7 @@ tab_view_forget :: proc(l: ^Layout) {
 }
 
 // `viewport`: size of the page area in physical pixels; `scale`: physical pixels per CSS px. `images_gen` /
-// `fonts_gen`: change counters of the natural sizes of images and of the page's web fonts (lay.Input).
+// `images_gen` tracks intrinsic image sizes. `fonts_gen` tracks web fonts and emoji delivery (lay.Input).
 layout_document :: proc(l: ^Layout, d: ^dom.Document, styled: ^style.Styled, measure: ^Measure, style_settings: ^style.Settings, viewport: draw.Vec2, scale, band_h: f32, images_gen: u64 = 0, fonts_gen: u64 = 0) {
 	input := layout_input(d, styled, measure, style_settings, viewport, scale, band_h, images_gen, fonts_gen)
 	lay.run(l, input)

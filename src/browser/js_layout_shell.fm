@@ -50,7 +50,7 @@ js_layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 	// read the page of the previous frame: another document, or one already freed.
 	prev := images_shell_page_swap(p)
 	defer images_shell_page_swap(prev)
-	fonts_gen := u64(t.web_fonts)
+	fonts_gen := page_font_generation(app, t)
 	// (the sizes this pass reads are the page's now: noted with the generation of the tab's last frame, the next frame would
 	// lay out again what the first read of a new page just laid out)
 	t.image_sizes = page.images_sizes_generation(p)

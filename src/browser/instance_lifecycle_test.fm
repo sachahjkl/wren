@@ -74,9 +74,10 @@ profile_instance_rollback_keeps_then_releases_claim :: proc(t: ^testing.T) {
 		if fail_listener {
 			// Give instance_begin a wake target without opening a native window.
 			window: platform.Window
+			front := Browser_Window {win = &window}
 			app: App
 			app.profile_instance = start
-			app.wake_target.store(uintptr(&window), .Release)
+			app.front = &front
 			testing.expect(t, !instance_begin(&app))
 			testing.expect(t, start.profile.server == nil)
 			testing.expect(t, !profile_instance_pending(&start.profile))

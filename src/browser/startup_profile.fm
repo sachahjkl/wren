@@ -19,8 +19,6 @@ Profile_Folder :: struct {
 	policy:   string,
 	private_mode: bool,
 	prove_installed_window: bool,
-	logger:      Logger,
-	has_log:     bool,
 	move_failed: string,
 }
 
@@ -41,7 +39,6 @@ startup_folder :: proc(data: rawptr) {
 	case: app.profile_dir, load.move_failed = profile_folder_move(context.allocator)
 	}
 	if app.profile_dir == "" do return
-	load.logger, load.has_log = program_log_install(app.profile_dir)
 	if load.private_mode {
 		dir := private_profile_make(app.profile_dir)
 		memory.free(app.profile_dir, context.allocator)
@@ -65,10 +62,20 @@ startup_preferences :: proc(app: ^App, policy: string, ordinary, paths: []string
 	}
 	load := Load {.app, .policy, .ordinary, .paths}
 	started = host.thread_call(proc(data: rawptr) {
-			load        := (^Load)(data)
-			app         := load.app
-			_, _, prefs := profile_paths(app)
-			config.load_file(&app.prefs, prefs, .User)
+			load := (^Load)(data)
+			app  := load.app
+			if app.owns_crash_session {
+				with_log       := context
+				with_log.logger = program_log_start(app)
+				context         = with_log
+			}
+			if app.profile_dir != "" {
+				app.prefs_path = strings.concatenate([]string { app.profile_dir, "/prefs.txt" }, context.allocator) or {
+					load.launch.error = "cannot prepare the preferences path"
+					return
+				}
+				config.load_file(&app.prefs, app.prefs_path, .User)
+			}
 			policy := load.policy
 			if policy == "" { policy = default_policy_file(process.executable_path(context.temp_allocator)) }
 			if policy != "" { config.load_file(&app.prefs, policy, .Policy) }
@@ -91,19 +98,22 @@ startup_preferences :: proc(app: ^App, policy: string, ordinary, paths: []string
 }
 
 @(private)
-startup_profile_state :: proc(app: ^App, owns_profile: bool, storage: ^page.Storage_Prepared) -> bool {
+startup_profile_state :: proc(app: ^App, owns_profile: bool, storage: ^page.Storage_Prepared, snapshot: ^Crash_Settings = &crash_settings) -> bool {
 	Load :: struct {
 		app: ^App,
 		owns_profile: bool,
 		storage:      ^page.Storage_Prepared,
+		snapshot:     ^Crash_Settings,
 	}
-	load := Load {.app, .owns_profile, .storage}
+	load := Load {.app, .owns_profile, .storage, .snapshot}
 	return host.thread_call(proc(data: rawptr) {
 			load := (^Load)(data)
+			profile_prefs_start(load.app, load.snapshot)
 			recovery_start(load.app, load.owns_profile)
 			#if target.OS == .Linux { media.prepare_openh264(&load.app.prefs) }
 			#if target.OS == .Darwin { _ = openh264_settings_check() }
 			views_prepare(load.app)
+			emoji_source_prepare(load.app)
 			browser_toolkit_prepare(load.app)
 			dir := load.app.profile_dir if load.app.cfg.persist_profile else ""
 			load.storage^ = page.storage_manager_prepare(dir)

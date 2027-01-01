@@ -7,7 +7,7 @@ js_code :: #import "wb:js/image/code"
 #import "wb:wasm"
 
 // What the Apps of a process share (docs/architecture.md, Where state lives): the Wasm engine and its host functions, the bytecode cache,
-// the image decoders, the layout threads, the decoded web fonts (page.process_shutdown), the crash session. The first App to start sets it
+// the image decoders, the layout threads, the decoded web fonts (page.process_shutdown). The first App to start sets it
 // up, with its preferences and profile; the last to end lets it go. An App that starts or ends while another sets it up or lets it go
 // waits for that. One atomic word, its states:
 //   0                 off
@@ -46,7 +46,7 @@ process_share_join :: proc(app: ^App) -> bool {
 }
 
 // The App no longer uses what the process shares (every page of it is closed): let go of it when it was the last.
-process_share_leave :: proc() {
+process_share_leave :: proc(app: ^App) {
 	w := &process_share.word
 
 	for {
@@ -54,7 +54,7 @@ process_share_leave :: proc() {
 		assert(v != 0 && v & PROCESS_BUSY == 0, "process_share_leave by an App that did not join")
 		if v == 1 {
 			if _, won := w.compare_exchange(1, PROCESS_BUSY, .Acq_Rel, .Acquire); !won { continue }
-			process_teardown()
+			process_teardown(app)
 			w.store(0, .Release)
 			sync.futex_broadcast(w)
 			return
@@ -78,14 +78,14 @@ process_setup :: proc(app: ^App) -> bool {
 	rs := wasm.runtime_settings_from_prefs(&app.prefs, app.cfg.persist_profile ?app.profile_dir: "") // nothing on disk without a kept profile
 	wasm.configure(rs)
 	wasm.runtime_settings_destroy(&rs)
-	if !page.register_imports() { wasm.runtime_destroy(); crash_report_end(); return false }
+	if !page.register_imports() { wasm.runtime_destroy(); crash_report_end(app); return false }
 	wasm.shipped_set(js_code.CODE)
 	page.js_startup(&app.prefs, app.cfg.persist_profile ?app.profile_dir: "")
 	return true
 }
 
 @(private = "file")
-process_teardown :: proc() {
+process_teardown :: proc(app: ^App) {
 	page.process_shutdown() // the layout threads, the image decoders, the decoded web fonts, the bytecode cache, the Wasm engine
-	crash_report_end() // a clean end (a kill leaves the file: the next start reports it)
+	crash_report_end(app)
 }

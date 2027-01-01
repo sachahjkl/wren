@@ -62,7 +62,7 @@ blocking_init :: proc(p: ^Blocking_Pool, loop: ^Loop, workers: int = 4) {
 
 // Waits for running jobs to finish; queued jobs that never started are dropped: their `done` is not called, their
 // `discard` is (on this thread), so that what they hold is freed.
-blocking_destroy :: proc(p: ^Blocking_Pool) {
+blocking_destroy :: proc(p: ^Blocking_Pool, wait: proc(work: Task_Proc, data: rawptr) = nil) {
 	sync.mutex_lock(&p.mu)
 	incoming  := intrinsics.atomic_exchange(&p.incoming, blocking_closed())
 	waiting   := p.waiting
@@ -72,7 +72,10 @@ blocking_destroy :: proc(p: ^Blocking_Pool) {
 	sync.cond_broadcast(&p.idle)
 	sync.mutex_unlock(&p.mu)
 
-	for t in collections.to_slice(&p.threads) { thread_join(t) }
+	join :: proc(data: rawptr) {
+		for thread in collections.to_slice(&(^Blocking_Pool)(data).threads) { thread_join(thread) }
+	}
+	if wait != nil { wait(join, p) } else { join(p) }
 
 	blocking_discard(waiting)
 	if incoming != blocking_closed() { blocking_discard(blocking_reverse(incoming)) }

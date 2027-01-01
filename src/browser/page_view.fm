@@ -54,7 +54,7 @@ page_view_prepare :: proc(app: ^App, pv: ^Page_View, size: draw.Vec2, scale: f32
 	defer images_shell_page_swap(saved)
 	adopt_web_fonts(t)
 	images_before_layout(t)
-	fonts_gen := u64(t.web_fonts)
+	fonts_gen := page_font_generation(app, t)
 	if layout_stale(&t.layout, p.doc, styled, size, scale, t.image_sizes, fonts_gen) {
 		layout_document(&t.layout, p.doc, styled, &app.measure, &app.page_settings.style, size, scale, app.cfg.layout_band_px, t.image_sizes, fonts_gen)
 	}

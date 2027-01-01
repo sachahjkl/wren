@@ -461,16 +461,18 @@ history_write_done :: proc(data: rawptr) {
 }
 
 // Once the timer and earlier writes have ended, the worker can borrow the final history.
-history_shutdown :: proc(h: ^Global_History) {
+history_shutdown :: proc(h: ^Global_History) -> (saved: bool) {
 	if h.host.blocking != nil {
-		for _ in 0..<50 {
+		for _ in 0..<host.FILE_FLUSH_ROUNDS {
 			if !h.saving do break
 			host.blocking_settle(h.host.blocking) // (a write on its way: its completion frees what it holds)
 		}
 	}
 	if h.timer != base.NIL_HANDLE && h.host.loop != nil { host.clear_timer(h.host.loop, h.timer) }
-	h.timer = base.NIL_HANDLE
-	if h.path != "" && !h.unreadable && !h.saving && (h.compact || h.log_lines > 0) {
+	h.timer  = base.NIL_HANDLE
+	pending := h.path != "" && (h.saving || h.compact || h.log_lines > 0)
+	saved    = !pending
+	if pending && !h.unreadable && !h.saving {
 		Save :: struct { history: ^Global_History, ok: bool }
 		save := Save {history = h}
 		started := host.thread_call(proc(data: rawptr) {
@@ -483,13 +485,15 @@ history_shutdown :: proc(h: ^Global_History) {
 				text   := history_serialize(collections.to_slice(&h.visits))
 				save.ok = host.file_put(h.host.writer, h.path, transmute([]byte) text, flush = true)
 			}, &save, "wren-history-end")
-		host.file_write_report(h.host.writer, &h.health, h.path, started && save.ok, tell = false)
+		saved = started && save.ok
+		host.file_write_report(h.host.writer, &h.health, h.path, saved, tell = false)
 	}
 	visits_destroy(&h.visits)
 	strings.destroy(&h.log)
 	memory.free_string(h.path, context.allocator)
 	memory.free(h.prepared_compact, context.allocator)
 	h^ = {}
+	return
 }
 
 // Records a visit when `address` is recordable and differs from `last_visit^` (updating `last_visit^`).

@@ -16,6 +16,8 @@
 // update.auto on the System page (updates.odin).
 
 fmt :: #import "std:format"
+#import "std:strings"
+#import "trame:config"
 #import "trame:ui"
 lucide :: #import "trame:lucide"
 prefs_page :: #import "trame:prefs_page"
@@ -87,9 +89,60 @@ SETTINGS_PAGES := [12]Settings_Page_Def {
 
 // The settings page of the tab (page_view): the whole room.
 settings_page :: proc(app: ^App) {
+	window := active_window(app)
+	window.settings_visible = true
 	if app.install.prefs != nil { setup_follow_prefs(app) } // (the Installation page's boxes start as the preferences say)
 	ui.next({width = ui.fill(), height = ui.fill()})
-	prefs_page.build(&app.settings_view, &app.prefs, settings_options(app))
+	prefs_page.build(&window.settings_view, &app.prefs, settings_options(app, window))
+}
+
+settings_leave :: proc(window: ^Browser_Window) {
+	window.settings_tab = 0
+	if !window.settings_visible do return
+	window.settings_visible = false
+	prefs_page.leave(&window.settings_view)
+}
+
+settings_page_destroy :: proc(window: ^Browser_Window) {
+	settings_leave(window)
+	prefs_page.destroy(&window.settings_view)
+}
+
+// A selection takes its category from the tab; editing the sidebar does not change the tab address.
+settings_show_tab :: proc(app: ^App, window: ^Browser_Window, tab: ^Tab) {
+	window.settings_tab = tab.id
+	if hash := strings.index_byte(tab.url, '#'); hash >= 0 && hash + 1 < len(tab.url) {
+		prefs_page.show(&window.settings_view, &app.prefs, settings_options(app, window), tab.url[hash + 1:])
+	} else {
+		prefs_page.focus_search(&window.settings_view)
+	}
+}
+
+settings_visibility_check :: proc(app: ^App, window: ^Browser_Window) {
+	if tab := window_current_tab(app, window); tab != nil && tab.kind == .Settings {
+		if tab.id != window.settings_tab { settings_show_tab(app, window, tab) }
+	} else {
+		settings_leave(window)
+	}
+}
+
+// All preference editors share this observer, including about:config and direct registry updates.
+settings_prefs_changed :: proc(user: rawptr, _: string, _: ^config.Prefs) {
+	app := (^App)(user)
+	if app.shutting_down do return
+	if app.bare.settings_visible { window_invalidate(&app.bare, .Chrome) }
+
+	for window in collections.to_slice(&app.windows) {
+		if window.settings_visible { window_invalidate(window, .Chrome) }
+	}
+}
+
+// Before a build, cancel hidden imports before Trame drains its posts.
+// Check again after the build because chrome input can change the selected tab.
+browser_build_frame :: proc(app: ^App, window: ^Browser_Window, params: ui.Build_Params, build: proc(^App)) {
+	settings_visibility_check(app, window)
+	ui.build_frame(window.ui, params, app, build)
+	settings_visibility_check(app, window)
 }
 
 // Once at start, the first window open: the first start of a new version says so, and its click opens What's new.
@@ -103,19 +156,17 @@ whats_new_after_update :: proc(app: ^App) {
 }
 
 // The page's options, its pages in the temporary allocator: the build's, and show_settings' (a page chosen by the address).
-settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
+settings_options :: proc(app: ^App, window: ^Browser_Window) -> prefs_page.Page_Options {
 	pages := (memory.make_slice(prefs_page.Page_Info, len(SETTINGS_PAGES), context.temp_allocator) or_else nil)
 
 	for pg, i in SETTINGS_PAGES { pages[i] = { category = pg.category, title = pg.title, icon = pg.icon, names = pg.names } }
 
-	_, _, prefs_file := profile_paths(app)
 	return {
 		user = app,
 		task = browser_settings_task, page_lead = browser_settings_lead, row_pad = 0.34,
 		.pages,
 		icon_font = app.lucide, search_icon = lucide.SEARCH, reset_icon = lucide.ROTATE_CCW,
-		file    = app.cfg.persist_profile ?prefs_file: "", // (a profile that is not kept has no file)
-		changed = proc(user: rawptr, _: string) { request_frames((^App)(user), 2) },
+		file    = app.cfg.persist_profile ?app.prefs_path: "", // Do not expose the path when profile persistence is off.
 		choices = settings_choices,
 		themes = collections.to_slice(&app.themes_file.all), themes_light = app.theme_shown.light,
 		themes_file = app.cfg.persist_profile ? & app.themes_file: nil, // (a profile that is not kept has no file of themes)
@@ -127,7 +178,7 @@ settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
 		// (updates.odin; nil where Wren does not update itself: no line under update.auto, which is not registered there)
 		updater = app.updates.updater, restart = updates_restart,
 		// (the window the page is built in: its renderer is every window's, its frames its own)
-		diagnostics = settings_diagnostics(app),
+		diagnostics = settings_diagnostics(app, window),
 	}
 }
 
@@ -148,10 +199,9 @@ browser_settings_lead :: proc(user: rawptr, category: string, em: f32) {
 
 // What the Diagnostics page reads: Wren's renderer, the window being built and its frame ring (main.odin frame).
 @(private = "file")
-settings_diagnostics :: proc(app: ^App) -> prefs_page.Diagnostics_Source {
+settings_diagnostics :: proc(app: ^App, window: ^Browser_Window) -> prefs_page.Diagnostics_Source {
 	if .Renderer not_in app.made do return {}
-	w := active_window(app)
-	return {renderer = &app.r, window = w.win, frames = &w.frames, partial_redraw = app.cfg.partial_redraw}
+	return {renderer = &app.r, window = window.win, frames = &window.frames, partial_redraw = app.cfg.partial_redraw}
 }
 
 // The values of a String preference without its own choices: the default search engine among the profile's engines.

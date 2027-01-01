@@ -57,8 +57,10 @@ profile_recovery_startup_failure_keeps_previous_crash :: proc(t: ^testing.T) {
 
 		// The listener refuses startup after the recovery worker opens the crash session.
 		window: platform.Window
-		app.wake_target.store(uintptr(&window), .Release)
+		front    := Browser_Window {win = &window}
+		app.front = &front
 		testing.expect(t, !instance_begin(app))
+		app.front = nil
 		recovery_end(app)
 		saved_marker, mark_ok   := read_bounded(marker, MARKER_MAX_BYTES)
 		saved_snapshot, snap_ok := read_bounded(snapshot, SNAPSHOT_MAX_BYTES)
@@ -128,6 +130,71 @@ profile_recovery_deletes_only_after_session_write :: proc(t: ^testing.T) {
 			saved, read := os.read_entire_file(session_file, context.temp_allocator)
 			testing.expect_value(t, read, os.Error.None)
 			testing.expect_value(t, string(saved), text)
+		}
+	}
+}
+
+@(test)
+profile_recovery_finalize_selects_the_latest_session :: proc(t: ^testing.T) {
+	Outcome :: enum { Retry_Saved, Session_Blocked, Marker_Blocked }
+	OLD\  _SESSION :: "wren-session 2\ncurrent 0\ntab data:text/plain,old\n"
+	LATEST_SESSION :: "wren-session 2\ncurrent 0\ntab data:text/plain,latest\n"
+
+	for outcome in ([]Outcome { .Retry_Saved, .Session_Blocked, .Marker_Blocked }) {
+		folder, error := os.make_directory_temp("", "wren-recovery-retry-*", context.temp_allocator)
+		if !testing.expect_value(t, error, os.Error.None) do return
+		defer testing.expect_value(t, os.remove_all(folder), os.Error.None)
+		app := app_make()
+		_    = app_prefs_init(app)
+		app_loop_init(app)
+		app_pools_init(app, 1)
+		app.profile_dir = folder
+		defer {
+			recovery_destroy()
+			app_free(app)
+		}
+		app.cfg.persist_profile        = true
+		app.session_cfg.crash_recovery = true
+		recovery_start(app, true)
+		recovery_ready(app)
+		recovery_stop_updates(app)
+
+		marker   := path.join(folder, MARKER_FILE, allocator = context.temp_allocator)
+		snapshot := path.join(folder, SNAPSHOT_FILE, allocator = context.temp_allocator)
+		session  := session_path(app)
+		if !testing.expect_value(t, os.write_entire_file(snapshot, transmute([]byte) OLD_SESSION), os.Error.None) do return
+		if !testing.expect_value(t, os.make_directory(session), os.Error.None) do return
+		host.profile_file_init(&app.recovery.writes.session, &app.writer, session)
+		host.profile_file_write(&app.recovery.writes.session, LATEST_SESSION)
+		host.file_writer_flush(&app.writer)
+		testing.expect(t, !host.file_writer_saved(&app.writer), "The first write must fail.")
+
+		if outcome != .Session_Blocked {
+			if !testing.expect_value(t, os.remove(session), os.Error.None) do return
+		}
+		if outcome == .Marker_Blocked {
+			if !testing.expect_value(t, os.remove(marker), os.Error.None) do return
+			if !testing.expect_value(t, os.make_directory(marker), os.Error.None) do return
+			child := path.join(marker, "blocker", allocator = context.temp_allocator)
+			if !testing.expect_value(t, os.write_entire_file(child, {}), os.Error.None) do return
+		}
+
+		saved := profile_finish(app)
+		testing.expect_value(t, saved, outcome == .Retry_Saved)
+		relaunched := browser_shutdown_relaunch({executable = "test replacement"}, 0, false, saved,
+			proc(_: string, _: []string, _: string) -> bool { return true })
+		testing.expect_value(t, relaunched, outcome == .Retry_Saved)
+		if !saved { testing.expect(t, os.exists(snapshot), "The recovery snapshot must remain available.") }
+		next := recovery_plan(folder, true, nil, recovery_limits(app))
+		defer recovery_plan_destroy(&next)
+		if outcome == .Retry_Saved {
+			testing.expect_value(t, next.kind, Start_Kind.Clean)
+			text, read := os.read_entire_file(session, context.temp_allocator)
+			testing.expect_value(t, read, os.Error.None)
+			testing.expect_value(t, string(text), LATEST_SESSION)
+		} else {
+			testing.expect_value(t, next.kind, Start_Kind.Crashed)
+			testing.expect_value(t, next.text, OLD_SESSION)
 		}
 	}
 }

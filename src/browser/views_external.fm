@@ -26,8 +26,10 @@ View_Window :: struct {
 	surf:     render.Surface,
 	has_surf: bool, // a swap chain of its own (a headless Wren's draws into the one offscreen target)
 	owner:    int, // the Browser_Window.id whose State owns the view (ids are never reused: it cannot dangle)
-	shown:    bool, // the toolkit's step showed it: from now on its frames draw (before, its layouts are unseen)
-	busy:     bool, // The first layout or show needs a pass.
+	retiring_owner: ^Browser_Window,
+	retired_next:   ^View_Window,
+	shown: bool, // the toolkit's step showed it: from now on its frames draw (before, its layouts are unseen)
+	busy:  bool, // The first layout or show needs a pass.
 	picture_pending: bool,
 	closing:         bool, // the system asked it to close: the view went back home, the next step closes it
 	in_frame:        bool, // Native paint can reenter the browser while this window is polling.
@@ -133,17 +135,21 @@ view_window_hide :: proc(user: rawptr, handle: rawptr) {
 view_window_close :: proc(user: rawptr, handle: rawptr) {
 	app := (^App)(user)
 	vw  := (^View_Window)(handle)
+	vw.win.on_frame = nil
+	ui.post_close(&vw.state)
 	ui.clipboard_cancel(&vw.state)
 
 	for x, i in collections.to_slice(&app.view_windows) {
 		if x == vw { collections.ordered_remove(&app.view_windows, i); break }
 	}
 
-	ui.destroy(&vw.state)
-	if vw.has_surf { render.surface_destroy(&app.r, &vw.surf) }
-	platform.destroy_window(vw.win)
-	clipboard_order_forget(app, vw.win)
-	memory.free(vw, context.allocator)
+	owner := window_by_id(app, vw.owner)
+	vw.retiring_owner = owner
+	if owner != nil { owner.retired_children += 1 }
+	ui.file_pickers_destroy_begin(&vw.state, &app.retired_storage)
+	ui.destroy_begin(&vw.state)
+	if !app.windows_withdrawn { platform.withdraw_window(vw.win) }
+	vw.retired_next, app.retired_views = app.retired_views, vw
 	if a := app.active; a != nil && a.ui != nil { ui.use(a.ui) }
 }
 

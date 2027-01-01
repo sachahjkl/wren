@@ -1,0 +1,35 @@
+#module browser
+
+#import "std:testing"
+#import "trame:font"
+#import "wb:dom"
+#import "wb:host"
+#import "wb:style"
+
+@(test)
+web_layout_replaces_provisional_emoji_metrics_after_delivery :: proc(t: ^testing.T) {
+	// Any valid face can test delivery. The geometry check does not depend on system fonts.
+	face_bytes :: #load(TRAME_ROOT + "/src/font/data/Roboto-Regular.ttf")
+	app := test_app(t)
+	app_fonts_init(app)
+	font.set_emoji_source(&app.fonts, data = face_bytes)
+	tab: Tab
+	document: dom.Document
+	styled: style.Styled
+	before := page_font_generation(app, &tab)
+	tab.layout.valid         = true
+	tab.layout.inc.fonts_gen = before
+	testing.expect(t, !layout_stale(&tab.layout, &document, &styled, {}, 0, fonts_gen = before))
+	if !testing.expect(t, host.thread_call(proc(data: rawptr) {
+				_ = font.emoji_face((^font.State)(data))
+			}, &app.fonts, "test emoji delivery")) do return
+	after := page_font_generation(app, &tab)
+	testing.expect(t, layout_stale(&tab.layout, &document, &styled, {}, 0, fonts_gen = after),
+		"The delivered face invalidates the provisional layout.")
+	tab.layout.inc.fonts_gen = after
+	font.clear_word_cache(&app.fonts)
+	testing.expect_value(t, page_font_generation(app, &tab), after)
+	testing.expect(t, !layout_stale(&tab.layout, &document, &styled, {}, 0, fonts_gen = after))
+	tab.web_fonts += 1
+	testing.expect(t, page_font_generation(app, &tab) != after, "A downloaded web font still invalidates the layout.")
+}

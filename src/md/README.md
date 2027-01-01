@@ -27,6 +27,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   The chrome requests the system role on Windows and Segoe UI by name on Linux.
   On macOS, or if the system lookup fails, the chrome uses the embedded UI face.
   If the font worker cannot start, load only embedded chrome fonts.
+  Resolve the configured emoji path on the startup worker. A Web layout samples the published emoji face along with
+  the tab's web-font count before measuring. A later layout can then replace provisional metrics after delivery.
+  Do not use the shared text-cache epoch for this: cache maintenance does not change font metrics.
 
 - **Measure emphasis placement with a known glyph.** Roboto lacks U+25E6. A system font can render the open dot
   too lightly for the pixel test. Load the embedded monospace font as a web font for the left column only.
@@ -377,6 +380,7 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - [features/appearance-caches.md](features/appearance-caches.md): system colours and the browser theme across window updates.
 - [features/newtab-art-cache.md](features/newtab-art-cache.md): painting inventory ownership and request invalidation.
 - [infrastructure/browser-shutdown.md](infrastructure/browser-shutdown.md): profile ownership, final writes and window teardown.
+- [infrastructure/loop-wake.md](infrastructure/loop-wake.md): keep the loop's wake target valid when a window closes.
 - [infrastructure/poison-allocator.md](infrastructure/poison-allocator.md): delayed releases and checks with or without allocation tracking.
 - [infrastructure/media-capture.md](infrastructure/media-capture.md): decoded channels and playback timing for Web Audio.
 - [infrastructure/video-callbacks.md](infrastructure/video-callbacks.md): video frame callback identity, cancellation and ownership.
