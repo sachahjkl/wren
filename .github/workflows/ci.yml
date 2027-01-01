@@ -383,7 +383,8 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # A cold setup can take ten minutes before the two bounded steps.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:

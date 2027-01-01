@@ -13,7 +13,7 @@ Semantic Versioning, since a patch version can add or remove features.
 ## [0.19.3] - 2027-01-01
 
 ### Added
-- **Seven-day trial.** The Licence page shows the time left. You can still save your work and close the application after the trial ends.
+- **Seven-day trial.** The Licence page shows the time left. All features remain available after the trial ends.
 - **Check Wren against a Trame candidate.** Trame can build and test Wren in an isolated checkout.
 The tests verify Wren's recorded toolkit pin and the candidate checkout separately.
 

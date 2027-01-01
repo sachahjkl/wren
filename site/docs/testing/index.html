@@ -250,6 +250,7 @@
 <li><a href="../../docs/releases/v0.19.0/">V0.19.0</a></li>
 <li><a href="../../docs/releases/v0.19.1/">V0.19.1</a></li>
 <li><a href="../../docs/releases/v0.19.2/">V0.19.2</a></li>
+<li><a href="../../docs/releases/v0.19.3/">V0.19.3</a></li>
 <li><a href="../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -423,6 +424,33 @@ left it. A result lasts 7 days: what no file says (a certificate that expires, a
 <li><strong>the CI never takes a result on master</strong> (a pull request does: <code>.github/workflows/ci.yml</code>, by that pull request's earlier runs);</li>
 <li>a full run, <code>-Perf</code> and <code>-NoCache</code> take none; <code>WREN_TEST_CACHE=0</code> is <code>-NoCache</code> for a whole session.</li>
 </ul>
+<h2 id="check-a-trame-candidate"><a class="anchor" href="#check-a-trame-candidate" aria-hidden="true">#</a>Check a Trame candidate</h2>
+<p>Trame detects <code>tools/trame_check/main.fm</code> and runs the adapter from an isolated Wren checkout.
+Trame prepares <code>ext/lexbor</code> and <code>ext/trame</code> before the check. The adapter leaves the pins unchanged.
+It takes a mode and the absolute path to the Trame checkout to use for the build.</p>
+<div class="table-box"><table>
+<thead><tr><th>Mode</th><th>Wren command</th><th>Run <code>test_all -Quick -NoCache</code></th></tr></thead>
+<tbody>
+<tr><td><code>views</code></td><td><code>wrentool build deps</code></td><td>Yes</td></tr>
+<tr><td><code>coordinate</code></td><td><code>wrentool build</code></td><td>Yes</td></tr>
+<tr><td><code>test</code></td><td><code>wrentool build</code></td><td>Yes</td></tr>
+<tr><td><code>build-only</code></td><td><code>wrentool build</code></td><td>No</td></tr>
+</tbody>
+</table></div>
+<p>Every mode requires a nonempty <code>build/js/wren_js.wasm</code> and builds <code>test_all</code>.
+The adapter disables UI, performance and fuzz tests. On failure it reads and prints only the last 2 KiB of each <code>build/logs/deps_*.log</code>.
+This keeps the final diagnostics in the report without loading large logs into memory.
+In <code>coordinate</code> mode, Trame supplies an absolute <code>FORMULA_BIN</code> inside the locked development shell.
+Other modes use <code>formula</code> from <code>PATH</code>.</p>
+<p>In <code>test</code> mode, Trame replaces the <code>ext/trame</code> checkout and retains Wren's gitlink and <code>flake.lock</code>.
+The adapter records the candidate commit before building and passes it to <code>test_all</code>.
+The lint checks that <code>flake.lock</code> matches Wren's gitlink and that <code>ext/trame</code> matches the candidate commit.
+Ordinary, CI, <code>views</code> and <code>coordinate</code> runs compare <code>flake.lock</code> with the <code>ext/trame</code> checkout.</p>
+<p>To check the command plans on Linux, enter <code>nix develop</code>. Set <code>kit</code> to the absolute Trame path.</p>
+<div class="code"><div class="file">Shell</div><pre><code>mkdir -p build
+formula build --test --emit obj --collection trame=<span class="s">"$kit/src"</span> --collection vendor=<span class="s">"$kit/vendor"</span> tools/trame_check -o build/check_tests.o
+cc -no-pie build/check_tests.o -lm -ldl -lpthread -o build/check_tests
+./build/check_tests</code></pre></div>
 <h2 id="the-shared-code-of-test-processes"><a class="anchor" href="#the-shared-code-of-test-processes" aria-hidden="true">#</a>The shared code of test processes</h2>
 <p>The JavaScript engine's image compiles in 5 s of CPU, once in each process, and a run starts hundreds of them, each
 without a profile or with a throwaway one. <code>src\tools\test_all\env.odin</code> sets <code>WREN_TEST_WASM_CACHE</code> to <code>build\wasm_cache</code>: all
@@ -657,6 +685,7 @@ build\wrentool desktop build\wrentool.exe replay run -Sites https://www.cnn.com/
 <li><a href="#what-runs-in-what-order">What runs, in what order</a></li>
 <li><a href="#the-ci">The CI</a></li>
 <li><a href="#the-result-cache">The result cache</a></li>
+<li><a href="#check-a-trame-candidate">Check a Trame candidate</a></li>
 <li><a href="#the-shared-code-of-test-processes">The shared code of test processes</a></li>
 <li><a href="#wpt">WPT</a></li>
 <li><a href="#writing-an-end-to-end-test">Writing an end-to-end test</a></li>
