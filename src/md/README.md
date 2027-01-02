@@ -73,6 +73,12 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   The same allocator ABI applies to test trackers and the JavaScript engine. Native callbacks without
   a Formula caller pass an empty source location. Keep profiler and poisoned-memory builds on the same
   foreign declaration rules as the default build.
+- **Interpose the Linux heap at the ELF link.** Formula imports `free` and `realloc` for the runtime.
+  Export Wren's hooks under separate names so Formula can emit the object without a symbol collision.
+  In a poison build, alias the heap symbols to the hooks and export both aliases in the executable's
+  dynamic symbol table. Linker wrapping would only redirect references from objects in the link.
+  The dynamic aliases also intercept calls that shared libraries resolve through the loader.
+  Keep the hooks' calls to glibc's `__libc_*` entries so quarantine eviction bypasses interposition.
 - **Keep docked developer tools visible.** A single view needs a permanent header for its controls.
   Rendering comparisons need the same glyphs on both paths. Finish queued raster jobs after warming
   the atlas, including after a reset, before comparing pictures with direct drawing.

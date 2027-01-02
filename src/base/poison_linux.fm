@@ -1,8 +1,8 @@
 #+build linux
 #module base
 
-// The heap's free and realloc of the whole program (poison.odin): an executable's own symbols come before glibc's, for the
-// Rust library, the C libraries and libc itself; glibc's are still there under __libc_*.
+// The ELF link aliases free and realloc to these hooks so shared libraries also see them.
+// The hooks use glibc's __libc_* entries to bypass the aliases.
 
 #import "std:memory"
 
@@ -22,14 +22,14 @@
 		__libc_free(p)
 	}
 
-	@(private, export, link_name = "free")
+	@(private, export, link_name = "wren_poison_free")
 	poison_free :: proc "c" (p: rawptr) {
 		if p == nil do return
 		if poison_pointer(p) { poison_fail("double free", p, 0) } // (the runtime read the block's start in the header of a freed block)
 		quarantine_put(nil, p, int(malloc_usable_size(p)))
 	}
 
-	@(private, export, link_name = "realloc")
+	@(private, export, link_name = "wren_poison_realloc")
 	poison_realloc :: proc "c" (p: rawptr, size: uint) -> rawptr {
 		if p == nil do return __libc_malloc(size)
 		if size == 0 { poison_free(p); return nil }

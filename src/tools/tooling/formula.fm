@@ -146,8 +146,22 @@ formula_build_plan :: proc(o: Formula_Options, allocator: Allocator = context.te
 	} else {
 		for flag in o.extra_link_flags { _ = collections.append(&link_flags, flag) }
 
-		if eff_target == "linux" && o.link_native {
-			_ = collections.append_slice(&link_flags, []string {"-lopus", "-lasound"})
+		if eff_target == "linux" {
+			poison_memory := false
+			for d in o.defines {
+				define := toolbox.strip_define_prefix(d)
+				if strings.has_prefix(define, "WREN_POISON_MEMORY=") {
+					poison_memory = define == "WREN_POISON_MEMORY=true"
+				}
+			}
+			if poison_memory {
+				// Export the aliases for shared libraries that resolve heap calls through the loader.
+				_ = collections.append_slice(&link_flags, []string {
+					"-Wl,--defsym,free=wren_poison_free,--export-dynamic-symbol,free",
+					"-Wl,--defsym,realloc=wren_poison_realloc,--export-dynamic-symbol,realloc",
+				})
+			}
+			if o.link_native { _ = collections.append_slice(&link_flags, []string {"-lopus", "-lasound"}) }
 		}
 		if eff_target == "darwin" && o.link_native {
 			// Keep executable symbols visible to Wasmtime's native runtime.

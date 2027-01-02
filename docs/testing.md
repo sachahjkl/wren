@@ -352,14 +352,20 @@ If the pixel check fails, the command keeps the PNG and exits with an error.
 
 ## Freed memory made loud
 
-A read of freed memory is silent on Windows: the heap and the arenas hand the same addresses out again, the bytes stay readable. `-define:WREN_POISON_MEMORY=true` makes it loud (`src/base/poison.odin`). `build.bat check` (`build\wren_check.exe`), `./build.sh wren-check` and `build\e2e_test.exe` have it; a normal build has nothing of it: `base.Arena` and its calls are then `core:mem/virtual`'s own names.
+A read of freed memory can go unnoticed while the heap and arenas still leave those bytes readable.
+`WREN_POISON_MEMORY=true` enables the checks in `src/base/poison.fm`.
+Use `build.bat check` on Windows or `./build.sh check` on Linux.
+The end-to-end test runner also enables the checks.
 
 - **Every block freed** is filled with `0xDD` and stays out of the heap (the quarantine: 1 GiB or a million blocks, oldest out first). A pointer read from it is not canonical: the read through it faults at once, and the crash report says `reading address 0xFFFFFFFFFFFFFFFF (not canonical: a pointer read from freed memory)`. A block that grows always moves, so a pointer into a dynamic array kept across an `append` sees the same.
-- **The C heap** of the whole program goes through it: on Windows `HeapFree` and `HeapReAlloc` are replaced in the import table of the executable (the Odin runtime, the Rust library, Lexbor, the static C runtime; the system's DLLs keep their own), on Linux `free` and `realloc` are the executable's own symbols, in front of glibc's. It starts in a second, where AddressSanitizer stalls for a minute in the Direct3D device.
+- **The C heap** goes through the checks. On Windows, Wren replaces `HeapFree` and `HeapReAlloc` in the
+  executable's import table. On Linux, Wren's linker exports aliases for `free` and `realloc` from the
+  executable. The aliases also cover shared-library calls that use those symbols through the loader.
 - **Arenas**: `base.Arena` takes its chunks from the heap: `arena_free_all`, `arena_destroy`, a rolled back `arena_temp_end`, `free_all(context.temp_allocator)` of a `base.process_context()`, `base.scope_close`, a style arena emptied or recycled send their memory through the quarantine, and the next pass has other addresses. A removed `base.Pool` slot is poison too.
 - **Fatal at once**, with a crash report (`memory: fatal: ...` on the standard error): a double free, a free or a resize of what the heap does not know, and a write to a block in quarantine, seen when it leaves or at `base.mem_report`. `WREN_MEMTRACK_STACK=1` adds the stack of the free.
 
-It does not see the system's DLLs, the pools inside Lexbor, the toolkit's own arenas (`ui`, `font`, `dbus`), Wasm linear memories, or a read of a plain number from a freed block (it gets `0xDD...`, wrong but not fatal; a write to it is seen).
+The checks do not cover the Windows system DLLs, Lexbor's pools, Trame's own arenas (`ui`, `font`, `dbus`) or Wasm linear memory.
+A read of a plain number from a freed block returns `0xDD...` and does not fault.
 
 **`WREN_POISON_PAGES=1`** (Windows, the same builds) sees those too: every block of the executable's heap has pages of its own, taken away when it is freed and never given out again, what the system's PageHeap does without its key in `HKLM\...\Image File Execution Options`. Any read or write of a freed block, or of an arena that was emptied, faults at that instruction with the block's address in the crash report. It costs a system call per allocation and a page per block: the pages of `tools/sweep_local.txt` take a minute and a half instead of one and a quarter.
 

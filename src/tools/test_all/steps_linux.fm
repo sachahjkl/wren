@@ -94,6 +94,12 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 		}
 		linux_unit(&t, p, defines, "unit tests on poisoned memory", "_poison_test")
 	}
+	_ = collections.append(&t, Step {
+			name = "Linux plan: poisoned heap aliases",
+			actions = formula_test_actions("src/tools/tooling", "build/linux/tooling_test",
+				link_native = false, link_lexbor = false, stack = false, target_os = "linux",
+				env = strs("FORMULA_TEST_FILTER=linux_poison_link_exports_heap_aliases_when_enabled")),
+		})
 
 	// browser: every portable test of src/browser on Linux, with the text backend Wren has there (build/native-linux built with -Features text)
 	linux_unit(&t, "browser", {"FONT_BACKEND=native", "FONT_NATIVE_LINK=false"})

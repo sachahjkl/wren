@@ -1,0 +1,44 @@
+#+build linux
+#module base
+
+@(require) #import "std:testing"
+
+#if POISON_MEMORY {
+	libc :: #foreign "system:c"
+	@(private = "file", default_calling_convention = "c")
+	#foreign _ {
+		@(link_name = "malloc") c_malloc :: proc "c" (size: uint) -> rawptr ---
+		@(link_name = "dlsym") c_dlsym :: proc "c" (handle: rawptr, sym: cstring) -> rawptr ---
+		@(link_name = "reallocarray") c_reallocarray :: proc "c" (p: rawptr, count, size: uint) -> rawptr ---
+	}
+
+	@(private = "file")
+	c_free :: proc(p: rawptr) {
+		free := transmute(proc "c" (rawptr))(c_dlsym(nil, "free"))
+		free(p)
+	}
+
+	@(test)
+	what_the_c_runtime_frees_is_poison :: proc(t: ^testing.T) {
+		p := c_malloc(POISON_TEST_BYTES)
+		if !testing.expect(t, p != nil) do return
+		c_free(p)
+		if !testing.expect(t, poison_in_quarantine(p)) do return
+		testing.expect(t, all_poison(p, POISON_TEST_BYTES))
+	}
+
+	@(test)
+	what_glibc_reallocates_is_poison :: proc(t: ^testing.T) {
+		p := c_malloc(POISON_TEST_BYTES)
+		if !testing.expect(t, p != nil) do return
+		(^u8)(p)^ = 42
+
+		// glibc resolves reallocarray's call to realloc through the dynamic symbol table.
+		moved := c_reallocarray(p, 2, POISON_TEST_BYTES)
+		if !testing.expect(t, moved != nil) { c_free(p); return }
+		defer c_free(moved)
+		if !testing.expect(t, moved != p && poison_in_quarantine(p)) do return
+		testing.expect_value(t, (^u8)(moved)^, u8(42))
+		testing.expect(t, all_poison(p, POISON_TEST_BYTES))
+	}
+}
