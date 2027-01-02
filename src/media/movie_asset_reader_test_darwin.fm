@@ -119,7 +119,7 @@ movie_probe_asset_samples :: proc(asset, track, settings: rawptr, label: string,
 		return
 	}
 	ASSET_READER_READING :: uint(1) // AVAssetReaderStatusReading.
-	defer if objc.status(reader, objc.sel_registerName("status")) == ASSET_READER_READING {
+	defer if objc.get_unsigned(reader, objc.sel_registerName("status")) == ASSET_READER_READING {
 		objc.send(reader, objc.sel_registerName("cancelReading"))
 	}
 
@@ -154,7 +154,7 @@ movie_probe_asset_samples :: proc(asset, track, settings: rawptr, label: string,
 	}
 
 	fmt.println("quad.mp4 native probe: {}, no {} in {} buffers, reader status {}",
-		label, expected_sample, limit, objc.status(reader, objc.sel_registerName("status")))
+		label, expected_sample, limit, objc.get_unsigned(reader, objc.sel_registerName("status")))
 }
 
 @(private = "file")
@@ -163,7 +163,7 @@ movie_probe_asset_error :: proc(label, operation: string, reader, error: rawptr)
 	message     := asset_reader_utf8(description, objc.sel_registerName("UTF8String"))
 	detail      := message == nil ?"no NSError": string(message)
 	fmt.println("quad.mp4 native probe: {}, {} failed, reader status {}: {}",
-		label, operation, objc.status(reader, objc.sel_registerName("status")), detail)
+		label, operation, objc.get_unsigned(reader, objc.sel_registerName("status")), detail)
 }
 
 @(private = "file")
