@@ -10,6 +10,14 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.19.4] - 2027-01-02
+
+### Changed
+- **Manage your licence in Settings.** Select the trial status to open Licence. You can replace your licence or confirm its removal. If verification fails, your current licence stays active.
+
+### Fixed
+- **Linux memory checks build again** with Formula 0.24.0 and still intercept heap releases and resizes from shared libraries.
+
 ## [0.19.3] - 2027-01-01
 
 ### Added
@@ -2069,7 +2077,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.19.3...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.19.4...HEAD
+[0.19.4]: https://github.com/sachahjkl/wren/compare/v0.19.3...v0.19.4
 [0.19.3]: https://github.com/sachahjkl/wren/compare/v0.19.2...v0.19.3
 [0.19.2]: https://github.com/sachahjkl/wren/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/sachahjkl/wren/compare/v0.19.0...v0.19.1
