@@ -53,7 +53,7 @@ VARIANTS := [Variant]Variant_Spec {
 	.Debug = {name = "debug", about = "debug checks, no optimisation                      -> build/wren", program = "wren", debug = true, channel_file = true},
 	.Profile = {name = "profile", about = "optimised, the built-in profiler (bench perf)      -> build/wren_prof", program = "wren_prof", defines = {"PROFILE=true", "D3D_DEBUG=false"}, release = true, debug = true, native_release = true},
 	.Check = {name = "check", about = "debug, allocations tracked, freed memory poisoned  -> build/wren_check", program = "wren_check", defines = {"WREN_TRACK_MEMORY=true", "WREN_POISON_MEMORY=true"}, debug = true},
-	.Release = {name = "release", about = "what the release packages (optimised, amber icon)  -> build/wren", program = "wren", release = true, native_release = true, release_channel = true, store_symbols = true, channel_file = true},
+	.Release = {name = "release", about = "what the release packages (optimised, amber icon)  -> build/wren", program = "wren", defines = {"DEBUG=false", "TRAME_DEVTOOLS=false", "TRAME_DEBUG_WINDOW=false"}, release = true, native_release = true, release_channel = true, store_symbols = true, channel_file = true},
 	.Bench = {name = "bench", about = "release code with the bench's hooks, dev channel   -> build/wren_bench", program = "wren_bench", release = true, native_release = true},
 }
 
@@ -267,7 +267,15 @@ common_build_args :: proc(o: Options, spec: Variant_Spec) -> (defines: []string,
 	extra_defs, extra_lflags, rel := tooling.formula_split_extra_flags(o.formula_extra)
 	extra_release = rel
 
-	for d in extra_defs { _ = collections.append(&defs, d) }
+	for d in extra_defs {
+		if spec.release_channel {
+			name, _, _ := strings.cut(d, "=")
+			switch name {
+			case "DEBUG", "TRAME_DEVTOOLS", "TRAME_DEBUG_WINDOW": continue
+			}
+		}
+		_ = collections.append(&defs, d)
+	}
 
 	// text: the toolkit's native text backend (Fontations, HarfRust and ICU4X, built into Wren's Rust library by deps: a program links one Rust static library at most) shapes, breaks and reads the
 	// fonts (the system's fonts and their fallback come from DirectWrite in both)

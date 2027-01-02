@@ -30,7 +30,7 @@ darwin_package_release_uses_public_channel :: proc(test: ^testing.T) {
 
 	for required in ([]string {
 			"src/browser", "--release", "WREN_CHANNEL=release",
-			"TRAME_DEVTOOLS=false", "TRAME_DEBUG_WINDOW=false", "WREN_SHIPPED_CODE=true",
+			"DEBUG=false", "TRAME_DEVTOOLS=false", "TRAME_DEBUG_WINDOW=false", "WREN_SHIPPED_CODE=true",
 			"FONT_BACKEND=native", "FONT_NATIVE_LINK=false",
 		}) {
 		testing.expect(test, slice.contains(plan.compile_cmd, required))

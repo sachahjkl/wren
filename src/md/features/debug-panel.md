@@ -75,8 +75,10 @@ user's layer as for any other change. The switches:
 
 ## Builds
 
-Since `trame` v0.368.0, the debug window is compiled in when `TOOLKIT_DEBUG_WINDOW` is true (the default in
-every build, releases included). The remote endpoint (`tk cdp debug`) stays behind `TRAME_DEVTOOLS`.
+Trame enables the debug window by default, even with Formula optimizations. The release channel explicitly sets
+`DEBUG`, `TRAME_DEVTOOLS` and `TRAME_DEBUG_WINDOW` to `false` on every platform, including the Nix package.
+Extra compiler defines cannot override these three settings in a release build.
+Development and automation builds keep their debug settings. Wren's page developer tools are independent of these defines.
 
 ## Refused
 

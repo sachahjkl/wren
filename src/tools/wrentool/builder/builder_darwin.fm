@@ -18,8 +18,7 @@ darwin_browser_plan :: proc(build: Build_Kind, options: Options) -> (program: to
 		if options.label != "" do return {}, "WREN_VERSION_LABEL"
 		if options.dwrite do return {}, "WREN_TEXT=dwrite"
 		if options.tracy do return {}, "WREN_TRACY"
-		spec         = VARIANTS[.Release]
-		spec.defines = {"TRAME_DEVTOOLS=false", "TRAME_DEBUG_WINDOW=false"}
+		spec = VARIANTS[.Release]
 	}
 
 	defines, link_flags, extra_release := common_build_args(options, spec)

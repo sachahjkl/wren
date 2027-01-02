@@ -1,0 +1,26 @@
+#module builder
+
+#import "std:slice"
+#import "std:testing"
+
+@(test)
+release_debug_defines_cannot_be_overridden :: proc(t: ^testing.T) {
+	options := Options {
+		formula_extra = "-D DEBUG=true --define=TRAME_DEVTOOLS=true -define:TRAME_DEBUG_WINDOW=true -D TRAME_ELEVATED_UNRESTRICTED=true --release",
+	}
+	release, _, _         := common_build_args(options, VARIANTS[.Release])
+	dev, _, dev_optimized := common_build_args(options, VARIANTS[.Dev])
+
+	for define in ([]string { "DEBUG=false", "TRAME_DEVTOOLS=false", "TRAME_DEBUG_WINDOW=false" }) {
+		testing.expect(t, slice.contains(release, define))
+		testing.expect(t, !slice.contains(dev, define))
+	}
+
+	for define in ([]string { "DEBUG=true", "TRAME_DEVTOOLS=true", "TRAME_DEBUG_WINDOW=true" }) {
+		testing.expect(t, !slice.contains(release, define))
+		testing.expect(t, slice.contains(dev, define))
+	}
+
+	testing.expect(t, slice.contains(release, "TRAME_ELEVATED_UNRESTRICTED=true"))
+	testing.expect(t, dev_optimized)
+}
