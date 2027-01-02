@@ -82,19 +82,19 @@ linux_link_keeps_its_archives_and_system_libraries :: proc(test: ^testing.T) {
 @(test)
 linux_poison_link_exports_heap_aliases_when_enabled :: proc(test: ^testing.T) {
 	options := Formula_Options {pkg = "src/base", out = "build/base_test", target = "linux", test = true}
-	plain := formula_build_plan(options)
+	plain   := formula_build_plan(options)
 	options.defines = {"-define:WREN_POISON_MEMORY=true"}
-	poison := formula_build_plan(options)
+	poison         := formula_build_plan(options)
 	options.defines = {"WREN_POISON_MEMORY=true", "--define=WREN_POISON_MEMORY=false"}
-	disabled := formula_build_plan(options)
-	options.target = "windows"
+	disabled       := formula_build_plan(options)
+	options.target  = "windows"
 	options.defines = {"WREN_POISON_MEMORY=true"}
-	windows := formula_build_plan(options)
+	windows        := formula_build_plan(options)
 
 	for flag in ([]string {
-		"-Wl,--defsym,free=wren_poison_free,--export-dynamic-symbol,free",
-		"-Wl,--defsym,realloc=wren_poison_realloc,--export-dynamic-symbol,realloc",
-	}) {
+			"-Wl,--defsym,free=wren_poison_free,--export-dynamic-symbol,free",
+			"-Wl,--defsym,realloc=wren_poison_realloc,--export-dynamic-symbol,realloc",
+		}) {
 		testing.expect(test, slice.contains(poison.link_cmd, flag))
 		testing.expect(test, !slice.contains(plain.link_cmd, flag))
 		testing.expect(test, !slice.contains(disabled.link_cmd, flag))

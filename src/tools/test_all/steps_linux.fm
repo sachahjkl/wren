@@ -94,6 +94,7 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 		}
 		linux_unit(&t, p, defines, "unit tests on poisoned memory", "_poison_test")
 	}
+
 	_ = collections.append(&t, Step {
 			name = "Linux plan: poisoned heap aliases",
 			actions = formula_test_actions("src/tools/tooling", "build/linux/tooling_test",
